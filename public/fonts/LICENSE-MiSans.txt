@@ -1,0 +1,97 @@
+>
+> ⚠️ 此页面非字体下载页，仅为开发识别字体名称使用
+>
+> ⚠️ This page is not for downloading fonts; it is only used by developers to identify font names.
+
+# MiSans
+
+## 📦 Package Info
+
+| Property | Value |
+|----------|-------|
+| Package Name | `@fontpkg/mi-sans` |
+| Display Name | MiSans |
+| Version | 4.003.0 |
+| Total Size | 62.65 MB |
+| File Count | 10 |
+
+## 📁 Included Files
+
+| File | Format | Size | Style |
+|------|--------|------|-------|
+| MiSans-Heavy.otf | OTF | 6.30 MB | Heavy |
+| MiSans-Demibold.otf | OTF | 6.16 MB | Demibold |
+| MiSans-Light.otf | OTF | 6.32 MB | Light |
+| MiSans-Regular.otf | OTF | 6.20 MB | Regular |
+| MiSans-Medium.otf | OTF | 6.18 MB | Medium |
+| MiSans-Normal.otf | OTF | 6.28 MB | Normal |
+| MiSans-Semibold.otf | OTF | 6.16 MB | Semibold |
+| MiSans-Thin.otf | OTF | 6.41 MB | Thin |
+| MiSans-ExtraLight.otf | OTF | 6.37 MB | ExtraLight |
+| MiSans-Bold.otf | OTF | 6.27 MB | Bold |
+
+## 🏷️ Font Names
+
+| Field | en | zh |
+|-------|-------|-------|
+| preferredFamily | MiSans | MiSans |
+| fontFamily | MiSans Heavy | MiSans Heavy |
+| fullName | MiSans Heavy | MiSans Heavy |
+| postscriptName | MiSans-Heavy | - |
+
+## ℹ️ Font Information
+
+| Property | Value |
+|----------|-------|
+| Version | Version 4.003 |
+| Manufacturer | 汉仪字库 |
+| Copyright | Copyright © 2020-2023 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved. |
+
+## 🌍 Multi-language Names
+
+### preferredFamily
+
+- **en**: MiSans
+- **zh**: MiSans
+
+### preferredSubfamily
+
+- **en**: Heavy
+- **zh**: Heavy
+
+### fullName
+
+- **en**: MiSans Heavy
+- **zh**: MiSans Heavy
+
+### postscriptName
+
+- **en**: MiSans-Heavy
+
+### fontFamily
+
+- **en**: MiSans Heavy
+- **zh**: MiSans Heavy
+
+### fontSubfamily
+
+- **en**: Regular
+- **zh**: Regular
+
+### uniqueSubfamily
+
+- **en**: 4.003;HNYI;MiSans-Heavy
+
+### version
+
+- **en**: Version 4.003
+
+### manufacturer
+
+- **en**: Hanyi Fonts
+- **zh**: 汉仪字库
+
+### copyright
+
+- **en**: Copyright © 2020-2023 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+

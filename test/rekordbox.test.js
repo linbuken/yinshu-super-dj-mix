@@ -1,0 +1,65 @@
+'use strict';
+const assert = require('node:assert');
+const rb = require('../src/rekordbox');
+
+// 1) 时钟解析：单个 / 双盘 / 脏数据
+{
+  const one = rb.parseDeckClocks(['-03:03', '.4', '01:55', '.7']);
+  assert.strictEqual(one.length, 1);
+  assert.ok(Math.abs(one[0].position - 115.7) < 0.01);
+  assert.ok(Math.abs(one[0].duration - 299.1) < 0.01);
+  assert.strictEqual(one[0].hasGeo, false);
+
+  const legacy = rb.parseDeckClock(['-00:00', '.0', '03:59', '.4']);
+  assert.ok(legacy && Math.abs(legacy.position - 239.4) < 0.01);
+
+  assert.deepStrictEqual(rb.parseDeckClocks(['hello', 'world']), []);
+  assert.strictEqual(rb.parseDeckClock(['00:12', '01:00']), null, '没有负计时不误判');
+}
+
+// 2) 双盘几何：左盘在播（短歌 4:59），右盘暂停（长歌 5:40）
+const nodes = [
+  { t: 'rekordbox', x: 10, y: 10, w: 100, h: 20 },
+  { t: '七里香', x: 80, y: 200, w: 70, h: 20 },
+  { t: '周杰伦', x: 80, y: 226, w: 50, h: 20 },
+  { t: '142.20', x: 80, y: 252, w: 50, h: 20 },
+  { t: 'Eb', x: 80, y: 278, w: 24, h: 20 },
+  { t: '-03:03', x: 260, y: 320, w: 50, h: 20 },
+  { t: '.4', x: 314, y: 320, w: 16, h: 20 },
+  { t: '01:55', x: 334, y: 320, w: 50, h: 20 },
+  { t: '.7', x: 388, y: 320, w: 16, h: 20 },
+  { t: '晴天', x: 1120, y: 200, w: 50, h: 20 },
+  { t: '周杰伦', x: 1120, y: 226, w: 50, h: 20 },
+  { t: '128.00', x: 1120, y: 252, w: 50, h: 20 },
+  { t: 'Am', x: 1120, y: 278, w: 28, h: 20 },
+  { t: '-00:10', x: 1280, y: 320, w: 50, h: 20 },
+  { t: '.0', x: 1334, y: 320, w: 16, h: 20 },
+  { t: '05:30', x: 1354, y: 320, w: 50, h: 20 },
+  { t: '.0', x: 1408, y: 320, w: 16, h: 20 },
+  { t: 'Collection', x: 100, y: 700, w: 80, h: 20 },
+  { t: '周杰伦 - 一路向北', x: 100, y: 760, w: 200, h: 20 }
+];
+{
+  const clocks = rb.parseDeckClocks(nodes);
+  assert.strictEqual(clocks.length, 2, '应解析出左右两个盘时钟');
+  const left = clocks.find(c => Math.abs(c.duration - 299.1) < 0.2);
+  const right = clocks.find(c => Math.abs(c.duration - 340) < 0.2);
+  assert.ok(left && right, '两个时钟的时长应对得上');
+  assert.ok(left.hasGeo && right.hasGeo);
+  const pLeft = rb.pickTrackFromNodes(nodes, left);
+  assert.ok(pLeft && pLeft.title === '七里香' && pLeft.artist === '周杰伦', '应选中左盘正在播放的歌曲: ' + JSON.stringify(pLeft));
+  const pRight = rb.pickTrackFromNodes(nodes, right);
+  assert.ok(pRight && pRight.title === '晴天' && pRight.artist === '周杰伦', '应选中右盘的歌曲: ' + JSON.stringify(pRight));
+}
+
+// 3) 旧文本接口兼容
+{
+  assert.deepStrictEqual(rb.parseTrack('rekordbox - 周杰伦 - 晴天'), { artist: '周杰伦', title: '晴天' });
+  const p1 = rb.pickFromTexts(['rekordbox', 'PERFORMANCE', '00:12', '林俊杰 - 江南', 'Export']);
+  assert.ok(p1 && p1.artist === '林俊杰' && p1.title === '江南');
+  const p2 = rb.pickFromTexts(['PERFORMANCE', '七里香', '周杰伦', '142.20', 'Eb', 'BEAT\nSYNC', 'Not Loaded.']);
+  assert.ok(p2 && p2.title === '七里香' && p2.artist === '周杰伦');
+  assert.strictEqual(rb.pickFromTexts(['HidePaletteButton', 'ShowHideAutomixBrowseButton', '50', 'Eb']), null);
+}
+
+console.log('rekordbox 解析测试：全部通过');

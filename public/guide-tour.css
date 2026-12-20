@@ -1,0 +1,206 @@
+/* 新手引导教程：首次注册进入系统自动展示，也可从侧栏「引导教程」手动重放 */
+.gtRoot {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+}
+.gtLock {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  cursor: default;
+}
+.gtSpot {
+  position: fixed;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 9999px rgba(3, 7, 18, .74),
+    0 0 0 2px var(--accent-soft, #b7a6ff),
+    0 0 30px rgba(124, 92, 255, .5);
+  transition: left .22s cubic-bezier(.2, .8, .2, 1), top .22s cubic-bezier(.2, .8, .2, 1),
+    width .22s cubic-bezier(.2, .8, .2, 1), height .22s cubic-bezier(.2, .8, .2, 1);
+}
+html[data-theme="light"] .gtSpot {
+  box-shadow:
+    0 0 0 9999px rgba(15, 23, 42, .52),
+    0 0 0 2px var(--accent, #6b4de6),
+    0 0 24px rgba(107, 77, 230, .35);
+}
+.gtPop {
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  width: min(392px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 18px 18px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line-strong, var(--line, #33415f));
+  background: var(--surface, #131f36);
+  color: var(--text, #eef3ff);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .03) inset;
+  transition: left .2s ease, top .2s ease, opacity .16s ease;
+}
+html[data-theme="light"] .gtPop {
+  background: var(--surface, #ffffff);
+  color: var(--text, #1c2536);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, .24);
+}
+.gtPop * { box-sizing: border-box; }
+.gtHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.gtBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border, rgba(145, 120, 255, .45));
+  background: var(--accent-tint, rgba(124, 92, 255, .14));
+  color: var(--accent-soft, #b7a6ff);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .3px;
+}
+html[data-theme="light"] .gtBadge { color: var(--accent, #5b3fd0); }
+.gtSkip {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted, #8b9ab8);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.gtSkip:hover { background: var(--hover, rgba(255, 255, 255, .06)); color: var(--text, #eef3ff); }
+.gtTitle {
+  margin: 0 0 8px;
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+.gtDesc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--text-2, #c7d3ea);
+  overflow-wrap: anywhere;
+}
+html[data-theme="light"] .gtDesc { color: var(--text-2, #44506a); }
+.gtList {
+  margin: 10px 0 0;
+  padding: 0 0 0 2px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2, #c7d3ea);
+}
+html[data-theme="light"] .gtList { color: var(--text-2, #44506a); }
+.gtList li {
+  position: relative;
+  padding-left: 16px;
+}
+.gtList li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-soft, #b7a6ff);
+}
+.gtCtaRow {
+  display: flex;
+  margin-top: 12px;
+}
+.gtCtaRow .gtBtn {
+  flex: 1 1 auto;
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gtFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #2c3951);
+}
+.gtProgress {
+  font-size: 11.5px;
+  color: var(--muted, #8b9ab8);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gtDots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+}
+.gtDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line-strong, rgba(139, 154, 184, .35));
+  transition: width .18s ease, background .18s ease;
+}
+.gtDot.on {
+  width: 16px;
+  background: var(--accent-soft, #b7a6ff);
+}
+.gtActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.gtBtn {
+  appearance: none;
+  min-height: 34px;
+  padding: 6px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--line, #2c3951);
+  background: var(--surface-2, #17253d);
+  color: var(--text, #eef3ff);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, transform .12s ease, filter .15s ease;
+}
+.gtBtn:hover { border-color: var(--line-strong, #43557a); filter: brightness(1.06); }
+.gtBtn:active { transform: translateY(1px); }
+.gtBtn[disabled] { opacity: .4; cursor: not-allowed; transform: none; }
+.gtBtn.primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #5b79ff));
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(106, 76, 240, .28);
+}
+html[data-theme="light"] .gtBtn { background: #f4f6fc; color: #1c2536; }
+html[data-theme="light"] .gtBtn.primary { background: linear-gradient(135deg, var(--accent, #6b4de6), var(--accent-2, #4e7bff)); color: #fff; }
+@media (max-width: 640px) {
+  .gtPop { width: calc(100vw - 20px); padding: 15px 14px 12px; }
+  .gtDots { display: none; }
+  .gtFoot { justify-content: space-between; }
+}

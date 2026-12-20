@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · 意见建议</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<style>
+  .fbLayout{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:16px;align-items:start;}
+  .fbItem{border:1px solid var(--line,#2c3951);border-radius:10px;background:var(--surface-2,#16233a);padding:11px 12px;display:flex;flex-direction:column;gap:6px;}
+  .fbItem .fbTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .fbItem .fbTitle{font-size:12.5px;font-weight:650;color:var(--text,#e8ecf5);}
+  .fbItem .fbBody{font-size:11.5px;color:var(--text-2,#c5cfdf);line-height:1.7;white-space:pre-wrap;word-break:break-word;}
+  .fbItem .fbMeta{font-size:10.5px;color:var(--muted,#a3b1c9);}
+  @media(max-width:900px){.fbLayout{grid-template-columns:1fr;}}
+</style>
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head><body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>意见建议</h1>
+        <p id="fbIntro">告诉我们对功能、界面或使用体验的建议与问题；提交后会记录在本机，便于后续版本改进与回访。</p>
+      </div>
+      <div class="pageActions">
+        <a class="btn" href="/support.html">在线客服</a>
+        <a class="btn" href="/logs.html">导出诊断包</a>
+      </div>
+    </header>
+
+    <div class="fbLayout">
+      <section class="pageCard">
+        <h2>提交意见</h2>
+        <form id="fbForm" class="formStack" autocomplete="off">
+          <label class="field"><span>意见类型</span>
+            <select class="select" id="fbType" name="type">
+              <option value="功能建议">功能建议</option>
+              <option value="问题反馈">问题反馈</option>
+              <option value="界面体验">界面体验</option>
+              <option value="其他">其他</option>
+            </select>
+          </label>
+          <label class="field"><span>标题</span><input class="input" id="fbTitle" name="title" maxlength="80" placeholder="用一句话概括你的建议或问题" /></label>
+          <label class="field"><span>详细说明</span><textarea class="textarea" id="fbContent" name="content" maxlength="1200" rows="6" placeholder="请描述使用场景、操作步骤与期望结果；如为问题，请说明出现的提示或现象"></textarea></label>
+          <label class="field"><span>联系方式（选填）</span><input class="input" id="fbContact" name="contact" maxlength="80" placeholder="微信 / 邮箱 / 手机号，便于我们回访" /></label>
+          <div class="formRow">
+            <button class="btn primary" id="fbSubmit" type="submit">提交意见</button>
+            <span class="pageHint" id="fbStatus" role="status">填写完成后点击提交。</span>
+          </div>
+        </form>
+      </section>
+
+      <section class="pageCard">
+        <div class="sectionHead">
+          <div><h2>我的提交记录</h2><p class="pageHint" id="fbMeta">加载中…</p></div>
+          <button class="btn sm" id="fbRefresh" type="button">刷新</button>
+        </div>
+        <div class="pageTable" id="fbList"><div class="emptyBox">正在读取提交记录…</div></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var SP = window.SubPage || { api: function(p,o){ return fetch(p,o).then(function(r){ return r.json(); }); }, esc: String, fmtTime: function(t){ return t ? new Date(t).toLocaleString() : '—'; }, toast: function(m){ alert(m); } };
+  function typeBadge(t){ return t === '问题反馈' ? 'err' : t === '功能建议' ? 'purple' : t === '界面体验' ? 'warn' : ''; }
+  function render(items){
+    if ($('fbMeta')) $('fbMeta').textContent = '共 ' + items.length + ' 条记录';
+    if (!items.length) { $('fbList').innerHTML = '<div class="emptyBox">还没有提交记录。欢迎写下你的第一条建议。</div>'; return; }
+    $('fbList').innerHTML = items.map(function(x){
+      return '<div class="fbItem">' +
+        '<div class="fbTop"><span class="badge ' + typeBadge(x.type) + '">' + SP.esc(x.type) + '</span>' +
+        '<span class="fbTitle">' + SP.esc(x.title) + '</span><span class="badge ok">' + SP.esc(x.status || '已收到') + '</span></div>' +
+        '<div class="fbBody">' + SP.esc(x.content) + '</div>' +
+        (x.reply ? '<div class="fbBody" style="color:#86efac">官方回复：' + SP.esc(x.reply) + '</div>' : '') +
+        '<div class="fbMeta">' + SP.esc(SP.fmtTime(x.createdAt)) + (x.contact ? ' · 联系方式：' + SP.esc(x.contact) : '') + '</div>' +
+        '</div>';
+    }).join('');
+  }
+  async function load(){
+    try { var r = await SP.api('/api/feedback'); if (r.source === 'cloud' && $('fbIntro')) $('fbIntro').textContent = '提交后可在此查看处理状态与官方回复。'; render(r.items || []); }
+    catch(e) { $('fbList').innerHTML = '<div class="emptyBox">读取失败：' + SP.esc(e.message) + '</div>'; }
+  }
+  document.addEventListener('DOMContentLoaded', function(){
+    $('fbRefresh').addEventListener('click', function(){ load(); SP.toast('提交记录已刷新'); });
+    $('fbForm').addEventListener('submit', async function(e){
+      e.preventDefault();
+      var title = ($('fbTitle').value || '').trim();
+      var content = ($('fbContent').value || '').trim();
+      if (!title) { $('fbStatus').textContent = '请填写意见标题'; SP.toast('请填写意见标题'); $('fbTitle').focus(); return; }
+      if (!content) { $('fbStatus').textContent = '请填写详细说明'; SP.toast('请填写详细说明'); $('fbContent').focus(); return; }
+      var btn = $('fbSubmit');
+      btn.disabled = true;
+      $('fbStatus').textContent = '正在提交…';
+      try {
+        var r = await SP.api('/api/feedback', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: $('fbType').value, title: title, content: content, contact: ($('fbContact').value || '').trim() })
+        });
+        if (r.ok === false) throw new Error(r.error || '提交失败');
+        $('fbForm').reset();
+        $('fbStatus').textContent = '提交成功，已记录你的意见。';
+        SP.toast('意见已提交，感谢反馈');
+        render(r.items || []);
+      } catch(err) {
+        $('fbStatus').textContent = '提交失败：' + err.message;
+        SP.toast(err.message);
+      } finally { btn.disabled = false; }
+    });
+    load();
+  });
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

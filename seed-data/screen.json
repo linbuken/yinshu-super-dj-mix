@@ -1,0 +1,86 @@
+{
+  "welcome": {
+    "show": false,
+    "text": "欢迎来到我的现场\n扫码点歌 · 今晚一起嗨",
+    "sub": "",
+    "startedAt": 1797422341378,
+    "repeat": false,
+    "settings": {
+      "font": "PingFang SC",
+      "color": "#ffd576",
+      "size": 88,
+      "duration": 25,
+      "interval": 30,
+      "y": 50,
+      "segmentSeconds": 10,
+      "motion": "still",
+      "displayMode": "legacy",
+      "text": "欢迎来到我的现场\n扫码点歌 · 今晚一起嗨"
+    }
+  },
+  "blessing": {
+    "show": true,
+    "mode": "album",
+    "startedAt": 1797422407720,
+    "repeat": false,
+    "order": "above",
+    "text": "",
+    "settings": {
+      "text": "",
+      "font": "PingFang SC",
+      "size": 88,
+      "color": "#ffd576",
+      "motion": "fade",
+      "duration": 0,
+      "interval": 30,
+      "x": 50,
+      "y": 30,
+      "width": 88
+    },
+    "photoSettings": {
+      "motion": "polaroid",
+      "interval": 4,
+      "transition": 0.85,
+      "x": 50,
+      "y": 50,
+      "width": 52,
+      "height": 64,
+      "frame": true,
+      "rounded": true,
+      "shadow": true,
+      "fit": "contain"
+    },
+    "photos": [
+      {
+        "id": "399c549a-e6ba-4cf2-9835-6b9655a819e1",
+        "name": "0bae9917d06f4677986283710a364e68.jpg"
+      },
+      {
+        "id": "9a7f7fc9-cd17-4cca-b64e-04b982f54397",
+        "name": "0e495d2ff483455f94ae704d24370458.jpg"
+      },
+      {
+        "id": "3cdbba29-538e-4e4c-b623-901d0d7580c7",
+        "name": "2f32f174411e40a4af6f1e0d0ce37274.jpg"
+      },
+      {
+        "id": "2307b98a-967e-4626-b96a-e2423a617cd0",
+        "name": "4df0aa4cb84149c6a7e85bae53c0d4f2.jpg"
+      },
+      {
+        "id": "794615c0-eb41-4650-b55f-eabfc2ec5a7e",
+        "name": "5a90e5262cf243e1bc9d337315d3c4c5.jpg"
+      }
+    ],
+    "album": {
+      "paused": false,
+      "anchor": 1797422407720,
+      "baseElapsed": 0,
+      "offset": 0
+    }
+  },
+  "blackout": false,
+  "brightness": 45,
+  "blessings": [],
+  "updatedAt": 1797440628752
+}

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · 在线客服</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<style>
+  .spContactGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
+  .spContactCard{display:flex;flex-direction:column;gap:6px;}
+  .spContactCard .k{font-size:11px;color:var(--muted,#a3b1c9);}
+  .spContactCard .v{font-size:16px;font-weight:650;color:var(--text,#e8ecf5);word-break:break-all;}
+  .spContactCard .btn{align-self:flex-start;margin-top:4px;}
+  .spFaq{display:flex;flex-direction:column;gap:8px;}
+  .spFaq details{border:1px solid var(--line,#2c3951);border-radius:10px;padding:9px 12px;background:var(--surface-2,#16233a);}
+  .spFaq summary{cursor:pointer;font-size:12.5px;color:var(--text,#e8ecf5);}
+  .spFaq p{margin:7px 0 0;color:var(--muted,#a3b1c9);font-size:11.5px;line-height:1.7;}
+  @media(max-width:720px){.spContactGrid{grid-template-columns:1fr;}}
+</style>
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head><body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>在线客服</h1>
+        <p>遇到识别、导出、大屏同步或账户问题时，可以通过下面的方式联系音术 Super DJ Mix 客服；建议先准备好诊断包与问题截图。</p>
+      </div>
+      <div class="pageActions">
+        <a class="btn" href="/logs.html">导出诊断包</a>
+        <a class="btn primary" href="/feedback.html">提交意见建议</a>
+      </div>
+    </header>
+
+    <div class="spContactGrid">
+      <section class="pageCard">
+        <h2>客服联系方式</h2>
+        <div class="spContactGrid" style="grid-template-columns:1fr 1fr">
+          <div class="spContactCard"><span class="k">客服微信</span><span class="v" id="supWechat">读取中…</span><button class="btn sm" type="button" data-copy="supWechat">复制微信号</button></div>
+          <div class="spContactCard"><span class="k">客服邮箱</span><span class="v" id="supEmail">读取中…</span><button class="btn sm" type="button" data-copy="supEmail">复制邮箱</button></div>
+          <div class="spContactCard"><span class="k">服务时间</span><span class="v" id="supHours" style="font-size:14px">读取中…</span></div>
+          <div class="spContactCard"><span class="k">联系提示</span><span class="v" id="supNote" style="font-size:12px;font-weight:400;line-height:1.65">读取中…</span></div>
+        </div>
+        <div class="spQrRow" style="display:flex;gap:16px;align-items:flex-start;margin-top:14px;flex-wrap:wrap">
+          <div id="supQrBox" hidden style="text-align:center">
+            <img id="supQrImg" alt="客服二维码" width="132" height="132" style="border-radius:12px;background:#fff;padding:6px" />
+            <div style="font-size:12px;color:var(--text-2,#8fa0b8);margin-top:6px">扫码添加客服</div>
+          </div>
+          <div style="flex:1;min-width:260px">
+            <button class="btn sm" type="button" id="supEditToggle">编辑客服信息</button>
+            <div id="supEditBox" hidden style="margin-top:10px;display:grid;gap:8px;max-width:420px">
+              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服微信
+                <input id="supInWechat" type="text" maxlength="60" placeholder="例如 yinshu-dj" style="width:100%;margin-top:4px" />
+              </label>
+              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服邮箱
+                <input id="supInEmail" type="text" maxlength="120" placeholder="例如 support@example.com" style="width:100%;margin-top:4px" />
+              </label>
+              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服电话（选填）
+                <input id="supInPhone" type="text" maxlength="40" placeholder="选填" style="width:100%;margin-top:4px" />
+              </label>
+              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">服务时间
+                <input id="supInHours" type="text" maxlength="60" placeholder="例如 每天 10:00–23:00" style="width:100%;margin-top:4px" />
+              </label>
+              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">联系提示
+                <input id="supInNote" type="text" maxlength="160" placeholder="例如 请附上诊断包与问题截图" style="width:100%;margin-top:4px" />
+              </label>
+              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服二维码（PNG/JPG，≤600KB）
+                <input id="supInQr" type="file" accept="image/png,image/jpeg,image/webp" style="width:100%;margin-top:4px" />
+              </label>
+              <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+                <button class="btn primary sm" type="button" id="supSave">保存</button>
+                <button class="btn sm" type="button" id="supClearQr">移除二维码</button>
+                <span id="supMsg" style="font-size:12px;color:var(--text-2,#8fa0b8)"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="pageCard">
+        <h2>服务范围</h2>
+        <div class="kvList">
+          <dt>歌曲识别</dt><dd>上传失败、曲库扫描、识别积分与缓存问题</dd>
+          <dt>制作台导出</dt><dd>MP4 导出失败、素材缺失、字体与样式异常</dd>
+          <dt>现场大屏</dt><dd>歌词不同步、欢迎词、祝福与动感相册上屏问题</dd>
+          <dt>账户与投屏</dt><dd>充值记录、订单查询、投屏设备购买与授权</dd>
+        </div>
+        <p class="pageHint" style="margin-top:10px">咨询时请说明：系统版本、操作步骤、出现的提示文字，并附上「导出日志」生成的脱敏诊断包（不含密钥、音频和歌词正文）。</p>
+      </section>
+    </div>
+
+    <section class="pageCard" style="margin-top:14px">
+      <h2>常见问题快速排查</h2>
+      <div class="spFaq">
+        <details open><summary>识别不出歌词或识别很慢？</summary><p>确认音频文件可正常播放且未超过 300MB。识别由云端服务统一处理，请先确认已登录且网络正常；也可在「诊断与维护」中查看运行状态。</p></details>
+        <details><summary>大屏欢迎词 / 祝福没有显示？</summary><p>请确认在「现场首页 → 大屏互动」中点击了「上大屏」，并检查是否开启了黑场；打开独立大屏窗口后，状态会通过本机服务实时同步。</p></details>
+        <details><summary>导出 MP4 失败或卡住？</summary><p>请检查磁盘剩余空间与 ffmpeg 是否可用；建议先导出 1080p，或导出诊断包后联系客服定位具体原因。</p></details>
+        <details><summary>积分与充值记录在哪里查看？</summary><p>可在「账号 → 充值」选择套餐后使用微信扫码支付，支付成功后积分自动到账；充值与消费流水可在「账号 → 订单管理」查看。</p></details>
+      </div>
+    </section>
+
+    <section class="pageCard" style="margin-top:14px">
+      <h2>更多帮助</h2>
+      <div class="quickLinks">
+        <a href="/help.html">帮助与协议</a>
+        <a href="/feedback.html">意见建议</a>
+        <a href="/system.html">系统信息</a>
+        <a href="/orders.html">订单管理</a>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var SP = window.SubPage || { api: function(p){ return fetch(p).then(function(r){ return r.json(); }); }, toast: function(m){ alert(m); } };
+  async function load(){
+    try {
+      var r = await SP.api('/api/help');
+      var s = r.support || {};
+      if ($('supWechat')) $('supWechat').textContent = s.wechat || 'yinshu-dj';
+      if ($('supEmail')) $('supEmail').textContent = s.email || 'support@yinshu.local';
+      if ($('supHours')) $('supHours').textContent = s.hours || '每天 10:00–23:00';
+      if ($('supNote')) $('supNote').textContent = s.note || '请附上诊断包与问题截图，便于快速定位';
+      if ($('supInWechat')) $('supInWechat').value = s.wechat || '';
+      if ($('supInEmail')) $('supInEmail').value = s.email || '';
+      if ($('supInPhone')) $('supInPhone').value = s.phone || '';
+      if ($('supInHours')) $('supInHours').value = s.hours || '';
+      if ($('supInNote')) $('supInNote').value = s.note || '';
+      var box = $('supQrBox'), img = $('supQrImg');
+      if (box && img) {
+        if (s.qr) { img.src = s.qr; box.hidden = false; }
+        else { box.hidden = true; img.removeAttribute('src'); }
+      }
+    } catch(e) {
+      if ($('supWechat')) $('supWechat').textContent = 'yinshu-dj';
+      if ($('supEmail')) $('supEmail').textContent = 'support@yinshu.local';
+      if ($('supHours')) $('supHours').textContent = '每天 10:00–23:00';
+      if ($('supNote')) $('supNote').textContent = '请附上诊断包与问题截图，便于快速定位';
+    }
+  }
+  function readFileDataUrl(file){
+    return new Promise(function(resolve, reject){
+      var fr = new FileReader();
+      fr.onload = function(){ resolve(String(fr.result || '')); };
+      fr.onerror = function(){ reject(new Error('读取图片失败')); };
+      fr.readAsDataURL(file);
+    });
+  }
+  async function save(){
+    var msg = $('supMsg');
+    var payload = {
+      wechat: ($('supInWechat') && $('supInWechat').value || '').trim(),
+      email: (($('supInEmail') && $('supInEmail').value) || '').trim(),
+      phone: (($('supInPhone') && $('supInPhone').value) || '').trim(),
+      hours: (($('supInHours') && $('supInHours').value) || '').trim(),
+      note: (($('supInNote') && $('supInNote').value) || '').trim()
+    };
+    try {
+      var f = $('supInQr') && $('supInQr').files && $('supInQr').files[0];
+      if (f) {
+        if (f.size > 600 * 1024) throw new Error('二维码图片请小于 600KB');
+        payload.qr = await readFileDataUrl(f);
+      }
+      if (msg) msg.textContent = '保存中…';
+      var r = await fetch('/api/support', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      }).then(function(x){ return x.json(); });
+      if (!r.ok) throw new Error(r.error || '保存失败');
+      if (msg) msg.textContent = '已保存';
+      if (f && $('supInQr')) $('supInQr').value = '';
+      await load();
+      SP.toast('客服信息已保存');
+    } catch(e) {
+      if (msg) msg.textContent = e.message || '保存失败';
+      SP.toast(e.message || '保存失败');
+    }
+  }
+  async function clearQr(){
+    try {
+      var r = await fetch('/api/support', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qr: '' })
+      }).then(function(x){ return x.json(); });
+      if (!r.ok) throw new Error(r.error || '操作失败');
+      await load();
+      SP.toast('已移除客服二维码');
+    } catch(e) { SP.toast(e.message || '操作失败'); }
+  }
+  document.addEventListener('DOMContentLoaded', function(){
+    document.addEventListener('click', function(e){
+      var btn = e.target.closest('[data-copy]');
+      if (!btn) return;
+      var el = $(btn.getAttribute('data-copy'));
+      var text = el ? el.textContent : '';
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function(){ SP.toast('已复制：' + text); }).catch(function(){ SP.toast('复制失败，请手动选择复制'); });
+      } else { SP.toast('请手动复制：' + text); }
+    });
+    var toggle = $('supEditToggle'), box = $('supEditBox');
+    if (toggle && box) toggle.addEventListener('click', function(){
+      box.hidden = !box.hidden;
+      toggle.textContent = box.hidden ? '编辑客服信息' : '收起编辑';
+    });
+    if ($('supSave')) $('supSave').addEventListener('click', save);
+    if ($('supClearQr')) $('supClearQr').addEventListener('click', clearQr);
+    load();
+  });
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

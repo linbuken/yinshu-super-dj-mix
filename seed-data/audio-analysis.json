@@ -1,0 +1,38 @@
+{
+  "81c4043b1ee2a7ef:32618:1797313177102": {
+    "bpm": 0,
+    "bpmConfidence": 0,
+    "key": "E",
+    "camelot": "12B",
+    "keyConfidence": 0.68,
+    "energy": 27,
+    "analyzedSeconds": 4
+  },
+  "0fdb75a7c0ca1ce2:32618:1797313177009": {
+    "bpm": 0,
+    "bpmConfidence": 0,
+    "key": "Am",
+    "camelot": "8A",
+    "keyConfidence": 0.68,
+    "energy": 27,
+    "analyzedSeconds": 4
+  },
+  "4d911b8254ca34d3:56442:1797311610720": {
+    "bpm": 129.2,
+    "bpmConfidence": 0.66,
+    "key": "Em",
+    "camelot": "9A",
+    "keyConfidence": 0.68,
+    "energy": 27,
+    "analyzedSeconds": 7
+  },
+  "b5aac1cce87d1c69:24468:1797311281924": {
+    "bpm": 0,
+    "bpmConfidence": 0,
+    "key": "Am",
+    "camelot": "8A",
+    "keyConfidence": 0.68,
+    "energy": 27,
+    "analyzedSeconds": 3
+  }
+}

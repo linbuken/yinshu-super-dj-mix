@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>购买投屏设备 · 音术 Super DJ Mix</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<script src="/ui.js?v=20261218a" defer></script>
+<link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>
+  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>购买投屏设备</h1>
+        <p>微信扫码打开小程序下单购买，收到设备后默认使用 HDMI 线连接大屏。</p>
+      </div>
+      <div class="pageActions">
+        <a class="btn" href="/support.html">在线客服</a>
+      </div>
+    </header>
+
+    <section class="pageCard" style="max-width:460px;margin:24px auto;text-align:center;padding:28px 22px">
+      <h2 style="margin:0 0 8px">扫码下单购买</h2>
+      <p class="pageHint" id="castBuyHint" style="margin:0 0 16px">微信扫码打开小程序下单购买</p>
+      <div id="castQrBox" style="display:inline-flex;align-items:center;justify-content:center;min-width:220px;min-height:220px;padding:10px;border-radius:14px;background:#fff">
+        <span style="color:#5a6478;font-size:13px">正在读取二维码…</span>
+      </div>
+      <p class="pageHint" style="margin:16px 0 0;line-height:1.8">设备默认使用 HDMI 线连接大屏；如需帮助可前往「在线客服」。</p>
+    </section>
+  </main>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(async function () {
+  var box = document.getElementById('castQrBox');
+  var hintEl = document.getElementById('castBuyHint');
+  try {
+    var h = (window.SubPage && window.SubPage.api)
+      ? await window.SubPage.api('/api/help')
+      : await fetch('/api/help').then(function (r) { return r.json(); });
+    var cast = (h && h.cast) || {};
+    var qr = cast.qr || cast.qrUrl || '';
+    if (hintEl) hintEl.textContent = cast.hint || '微信扫码打开小程序下单购买';
+    if (qr) {
+      var img = document.createElement('img');
+      img.src = qr;
+      img.alt = '购买投屏设备二维码';
+      img.style.cssText = 'width:220px;height:220px;object-fit:contain;display:block';
+      box.innerHTML = '';
+      box.appendChild(img);
+    } else {
+      box.innerHTML = '<span style="color:#b45309;font-size:13px">购买二维码暂未配置，请联系在线客服</span>';
+    }
+  } catch (e) {
+    if (box) box.innerHTML = '<span style="color:#b45309;font-size:13px">读取二维码失败，请刷新重试</span>';
+  }
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

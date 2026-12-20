@@ -1,0 +1,3 @@
+# 二进制不进仓库，由 tools/fetch-ffmpeg.ps1 或打包脚本放入
+*.exe
+*.dll

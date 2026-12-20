@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>音术 Super DJ Mix · 登录</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
+<link rel="stylesheet" href="/fonts/fonts.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body.loginBody {
+    min-height: 100vh;
+    background: #070b15;
+    color: #eef2ff;
+    font-family: "PingFang SC", "Microsoft YaHei", "HarmonyOS Sans SC", system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 20px;
+    position: relative;
+    overflow-x: hidden;
+  }
+  .loginAura {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(680px 520px at 16% 12%, rgba(116, 87, 255, .30), transparent 64%),
+      radial-gradient(720px 560px at 88% 86%, rgba(48, 132, 255, .24), transparent 62%),
+      radial-gradient(480px 380px at 62% 8%, rgba(216, 96, 255, .14), transparent 68%),
+      linear-gradient(160deg, #080d1a 0%, #0b1122 48%, #070b15 100%);
+  }
+  .loginGrid {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: .26;
+    background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse at center, #000 20%, transparent 78%);
+    -webkit-mask-image: radial-gradient(ellipse at center, #000 20%, transparent 78%);
+  }
+  .loginShell {
+    position: relative;
+    z-index: 1;
+    width: min(1060px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 440px);
+    align-items: center;
+    gap: 64px;
+  }
+  .loginBrand { padding: 10px 0; }
+  .loginMark {
+    width: 104px; height: 104px;
+    border-radius: 26px;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(120% 120% at 30% 20%, rgba(139,92,246,.28), rgba(12,21,37,.9));
+    box-shadow: 0 18px 46px rgba(0, 0, 0, .46), inset 0 1px 0 rgba(255,255,255,.12);
+    margin-bottom: 22px;
+  }
+  .loginMarkImg { width: 88%; height: 88%; object-fit: contain; display: block; }
+  .loginBrand h1 {
+    margin: 0 0 10px;
+    font-size: clamp(34px, 4.4vw, 52px);
+    line-height: 1.08;
+    letter-spacing: -.5px;
+    font-weight: 800;
+    background: linear-gradient(120deg, #ffffff 12%, #c8b8ff 58%, #8fb7ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .loginBrand p {
+    margin: 0;
+    color: #96a6c4;
+    font-size: 15px;
+    letter-spacing: 1px;
+  }
+  .loginFeatures {
+    display: flex; flex-wrap: wrap; gap: 10px;
+    margin-top: 28px;
+  }
+  .loginFeatures span {
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(145, 132, 255, .24);
+    background: rgba(255,255,255,.035);
+    color: #b7c4dd;
+    font-size: 12.5px;
+    letter-spacing: .4px;
+  }
+  .loginCard {
+    border-radius: 22px;
+    border: 1px solid rgba(145, 132, 255, .22);
+    background: linear-gradient(180deg, rgba(19, 25, 45, .92), rgba(11, 16, 31, .94));
+    box-shadow: 0 28px 80px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.06);
+    padding: 30px 28px 26px;
+    backdrop-filter: blur(18px);
+  }
+  .loginCardHead { margin-bottom: 20px; }
+  .loginCardHead h2 { margin: 0 0 7px; font-size: 21px; font-weight: 700; color: #f5f7ff; }
+  .loginCardHead p { margin: 0; color: #8b9ab7; font-size: 12.5px; line-height: 1.6; }
+  .loginGate { min-height: 210px; }
+  .loginLoading {
+    min-height: 210px;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    color: #96a6c4; font-size: 13px;
+  }
+  .loginSpinner {
+    width: 17px; height: 17px; border-radius: 50%;
+    border: 2px solid rgba(157, 132, 255, .25);
+    border-top-color: #9c7dff;
+    animation: loginSpin .8s linear infinite;
+  }
+  @keyframes loginSpin { to { transform: rotate(360deg); } }
+  .loginFail { text-align: center; padding: 30px 8px; color: #c3cde0; font-size: 13px; line-height: 1.7; }
+  .loginFail button {
+    margin-top: 14px; height: 38px; padding: 0 20px; border-radius: 10px; border: 0;
+    background: linear-gradient(135deg, #7457ff, #4e8dff); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+
+  /* 复用 cloud-auth.js 生成的登录/注册表单，并放大为登录页主表单 */
+  .loginCard .cloudAuthBox { border: 0; background: transparent; padding: 0; gap: 0; }
+  .loginCard .cloudLoginTip { display: none; }
+  .loginCard .cloudAuthPanel { display: flex; flex-direction: column; gap: 12px; }
+  .loginCard .cloudAuthPanel[hidden] { display: none !important; }
+  .loginCard .cloudLoginForm input {
+    width: 100%; height: 44px; padding: 0 14px; border-radius: 11px;
+    border: 1px solid rgba(145, 158, 190, .2);
+    background: rgba(6, 10, 22, .62);
+    color: #eef2ff; font-size: 14px; font-family: inherit; outline: none;
+    transition: border-color .16s, box-shadow .16s, background .16s;
+  }
+  .loginCard .cloudLoginForm input::placeholder { color: #6f7f9f; }
+  .loginCard .cloudLoginForm input:focus {
+    border-color: rgba(145, 116, 255, .72);
+    box-shadow: 0 0 0 3px rgba(120, 92, 255, .14);
+    background: rgba(8, 12, 26, .82);
+  }
+  .loginCard .cloudLoginForm button#gateBtn,
+  .loginCard .cloudLoginForm button#gateRegBtn {
+    width: 100%; height: 44px; margin-top: 4px; border: 0; border-radius: 11px;
+    background: linear-gradient(135deg, #7b5cff 0%, #4f8dff 100%);
+    color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .5px; cursor: pointer;
+    box-shadow: 0 12px 28px rgba(86, 94, 255, .34);
+    transition: transform .12s, filter .16s, opacity .16s;
+  }
+  .loginCard .cloudLoginForm button#gateBtn:hover,
+  .loginCard .cloudLoginForm button#gateRegBtn:hover { filter: brightness(1.08); }
+  .loginCard .cloudLoginForm button#gateBtn:active,
+  .loginCard .cloudLoginForm button#gateRegBtn:active { transform: translateY(1px); }
+  .loginCard .cloudLoginForm button:disabled { opacity: .55; cursor: default; filter: none; }
+  .loginCard .cloudAuthSwitch {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    margin-top: 2px; font-size: 12.5px; color: #8595b2;
+  }
+  .loginCard .cloudLoginForm .cloudLinkBtn {
+    min-height: 0 !important; height: auto; padding: 0 2px !important;
+    border: 0 !important; background: transparent !important;
+    color: #ab8fff !important; font-size: 12.5px !important; font-weight: 600 !important;
+    text-decoration: none; cursor: pointer;
+  }
+  .loginCard .cloudLoginForm .cloudLinkBtn:hover { color: #c5b1ff !important; text-decoration: underline; }
+  .loginCard .cloudAgreeRow { margin: 2px 0 0; font-size: 12px; line-height: 1.65; color: #8c9bb7; }
+  .loginCard .cloudAgreeRow label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+  .loginCard .cloudAgreeRow input { width: 14px !important; height: 14px !important; margin: 2px 0 0; flex: 0 0 auto; accent-color: #7c5cff; }
+  .loginCard .cloudAgreeRow .cloudLinkBtn { font-size: 12px !important; }
+  .loginCard .cloudLoginMsg { min-height: 18px; font-size: 12.5px; line-height: 1.5; color: #ff8d9d; }
+  .loginCard .cloudInviteInputRow { display: flex; gap: 8px; align-items: stretch; }
+  .loginCard .cloudInviteInputRow input { flex: 1; min-width: 0; }
+  .loginCard .cloudLoginForm .cloudInviteInputRow .cloudLinkBtn {
+    flex-shrink: 0; height: 44px !important; padding: 0 12px !important;
+    border: 1px solid rgba(145, 158, 190, .22) !important; border-radius: 11px !important;
+    background: rgba(255,255,255,.04) !important; color: #c2cce0 !important;
+    font-size: 12px !important; font-weight: 500 !important; text-decoration: none;
+  }
+  .loginCard .cloudRegisterHelp { font-size: 11.5px; color: #7f8fac; line-height: 1.55; }
+  .loginFoot {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: #65718a;
+    font-size: 12px;
+    margin-top: -18px;
+  }
+  @media (max-width: 900px) {
+    body.loginBody { align-items: flex-start; padding-top: 36px; }
+    .loginShell { grid-template-columns: 1fr; gap: 26px; max-width: 460px; }
+    .loginBrand { text-align: center; padding: 0; }
+    .loginMark { margin: 0 auto 16px; width: 56px; height: 56px; border-radius: 17px; }
+    .loginFeatures { justify-content: center; margin-top: 18px; }
+    .loginFoot { margin-top: 0; }
+  }
+</style>
+</head>
+<body class="loginBody">
+<div class="loginAura"></div>
+<div class="loginGrid"></div>
+<main class="loginShell">
+  <section class="loginBrand">
+    <div class="loginMark" aria-hidden="true">
+      <img class="loginMarkImg" data-brand-logo src="/brand/logo-256.png" alt="" />
+    </div>
+    <h1>音术 Super DJ Mix</h1>
+    <p>DJ 现场工作台</p>
+    <div class="loginFeatures">
+      <span>现场大屏</span><span>歌曲识别</span><span>读盘同步</span><span>观众互动</span>
+    </div>
+  </section>
+
+  <section class="loginCard" aria-live="polite">
+    <div class="loginCardHead">
+      <h2>登录账号</h2>
+      <p>本软件需登录后使用，登录状态会保存在本机。</p>
+    </div>
+    <div class="loginGate" id="loginGate">
+      <div class="loginLoading"><span class="loginSpinner"></span><span>正在检查登录状态…</span></div>
+    </div>
+  </section>
+
+  <div class="loginFoot">联系客服：微信 yinshu-dj · 邮箱 support@yinshu.local</div>
+</main>
+
+<script src="/cloud-auth.js?v=20261223a"></script>
+<script>
+(function () {
+  'use strict';
+  const gateEl = document.getElementById('loginGate');
+
+  function safeNext() {
+    let n = '';
+    try { n = new URLSearchParams(location.search).get('next') || ''; } catch (e) {}
+    n = String(n || '').trim();
+    if (!n || n.charAt(0) !== '/' || n.charAt(1) === '/' || n.indexOf('\\') >= 0) return '/live.html';
+    if (/^\/login(\.html)?($|[?#])/i.test(n)) return '/live.html';
+    return n;
+  }
+  const NEXT_URL = safeNext();
+
+  function setMsg(text, ok) {
+    const m = document.getElementById('gateMsg') || document.getElementById('gateRegMsg');
+    if (!m) return;
+    m.textContent = text || '';
+    m.style.color = ok ? '#7de3b4' : '';
+  }
+
+  function showBootError(text) {
+    gateEl.innerHTML = '<div class="loginFail"><div></div><button type="button" id="loginRetryBtn">重新加载</button></div>';
+    gateEl.querySelector('div').textContent = text || '登录状态检查失败，请重试';
+    const btn = document.getElementById('loginRetryBtn');
+    if (btn) btn.addEventListener('click', boot);
+  }
+
+  async function boot() {
+    gateEl.innerHTML = '<div class="loginLoading"><span class="loginSpinner"></span><span>正在检查登录状态…</span></div>';
+    try {
+      const res = await fetch('/api/cloud/status?refresh=1', { cache: 'no-store' });
+      const data = await res.json().catch(function () { return {}; });
+      if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || '登录状态检查失败');
+      const st = data.cloud || {};
+      if (st.loggedIn) {
+        location.replace(NEXT_URL);
+        return;
+      }
+      if (!window.YinshuAuth) {
+        showBootError('登录组件加载失败，请刷新页面重试');
+        return;
+      }
+      gateEl.innerHTML = window.YinshuAuth.authHtml(st, 'gate');
+      const gateBtn = document.getElementById('gateBtn');
+      if (gateBtn) gateBtn.textContent = '登录并进入工作台';
+      bindForm();
+    } catch (e) {
+      showBootError((e && e.message) || '网络异常，无法检查登录状态');
+    }
+  }
+
+  function bindForm() {
+    const user = document.getElementById('gateUser');
+    const pass = document.getElementById('gatePass');
+    const btn = document.getElementById('gateBtn');
+    const showReg = document.getElementById('gateShowReg');
+    const showLogin = document.getElementById('gateShowLogin');
+    const regBtn = document.getElementById('gateRegBtn');
+    const needInvite = document.getElementById('gateNeedInvite');
+    const agree = document.getElementById('gateAgree');
+
+    async function doLogin() {
+      if (!user || !pass) return;
+      const username = user.value.trim();
+      const password = pass.value;
+      if (!username || !password) { setMsg('请输入账号和密码'); return; }
+      if (agree && !agree.checked) { setMsg('请先勾选同意《隐私协议》和《用户政策》'); return; }
+      if (btn) btn.disabled = true;
+      setMsg('正在登录云端账号…', true);
+      try {
+        const res = await fetch('/api/cloud/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username, password: password })
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || '登录失败，请检查账号和密码');
+        setMsg('登录成功，正在进入工作台…', true);
+        location.replace(NEXT_URL);
+      } catch (e) {
+        setMsg((e && e.message) || '登录失败，请稍后重试');
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function doRegister() {
+      if (!window.YinshuAuth) return;
+      const res = await window.YinshuAuth.register('gate');
+      if (!res || !res.ok) return;
+      setMsg('注册成功，正在进入工作台…', true);
+      location.replace(NEXT_URL);
+    }
+
+    if (btn) btn.addEventListener('click', doLogin);
+    if (user) user.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doLogin(); } });
+    if (pass) pass.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doLogin(); } });
+    if (showReg) showReg.addEventListener('click', function () {
+      if (window.YinshuAuth) window.YinshuAuth.toggleAuth('gate', true);
+      const regUser = document.getElementById('gateRegUser');
+      if (regUser) regUser.focus();
+    });
+    if (showLogin) showLogin.addEventListener('click', function () {
+      if (window.YinshuAuth) window.YinshuAuth.toggleAuth('gate', false);
+    });
+    if (regBtn) regBtn.addEventListener('click', doRegister);
+    if (needInvite) needInvite.addEventListener('click', function () {
+      if (window.YinshuAuth) window.YinshuAuth.showNeedInvite();
+    });
+    ['gateRegPass2', 'gateRegInvite'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); doRegister(); }
+      });
+    });
+    if (user) user.focus();
+  }
+
+  boot();
+})();
+</script>
+<script src="/updater-ui.js?v=20261219c"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

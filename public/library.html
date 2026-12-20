@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>音术 Super DJ Mix · 歌曲库</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/library.css?v=20261219a" />
+<link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<script src="/ui.js?v=20261218a" defer></script>
+<style>
+  #panel-separate .convertBar { display:grid; grid-template-columns:minmax(220px,1fr) auto auto auto; gap:10px; align-items:center; }
+  #panel-separate .convertBar select { min-width:0; }
+  #panel-medley .convertBar { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px 10px; align-items:center; }
+  #panel-medley .convertBar > .muted:first-child { grid-column:1 / -1; }
+  #panel-medley .convertBar label { white-space:nowrap; }
+  #panel-medley .convertBar button { width:100%; }
+  @media (max-width:760px){
+    #panel-separate .convertBar { grid-template-columns:1fr 1fr; }
+    #panel-medley .convertBar { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    #panel-medley .convertBar select,
+    #panel-medley .convertBar button,
+    #panel-medley .convertBar label { min-width:0; }
+    #panel-medley .convertBar label { white-space:normal; }
+  }
+  .medleyWaveWrap { margin:12px 0; padding:12px 14px; border:1px solid var(--line,#2a2a3a); border-radius:14px; background:rgba(10,10,20,.35); }
+  .medleyWaveHead { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:8px; font-size:13px; }
+  .medleyWaveHead .grow { flex:1; }
+  #medleyWaveCanvas { width:100%; height:220px; display:block; border-radius:10px; background:linear-gradient(180deg,rgba(124,58,237,.10),rgba(6,8,20,.55)); }
+  .medleyWaveHint { font-size:12px; opacity:.72; margin-top:6px; }
+.medleyBoard { margin:12px 0; padding:12px 14px; border:1px solid var(--line,#2c3951); border-radius:14px; background:linear-gradient(160deg,rgba(117,73,218,.10),rgba(17,28,46,.55)); display:flex; flex-direction:column; gap:9px; }
+.medleyBoardHead { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.medleyBoardHead b { font-size:13px; color:var(--text,#e8ecf5); }
+.medleyBoardHead em { font-style:normal; font-weight:400; font-size:11px; color:var(--muted,#a3b1c9); margin-left:5px; }
+.medleyOrderList { display:flex; align-items:stretch; gap:8px; overflow-x:auto; padding-bottom:4px; min-height:58px; }
+.medleyOrderEmpty { font-size:11px; color:var(--muted,#a3b1c9); align-self:center; line-height:1.6; }
+.medleyOrderCard { flex:0 0 auto; min-width:132px; max-width:190px; display:flex; align-items:center; gap:7px; padding:8px 9px; border-radius:10px; border:1px solid rgba(167,139,250,.38); background:rgba(117,73,218,.18); cursor:grab; user-select:none; }
+.medleyOrderCard.laneB { border-color:rgba(34,211,238,.42); background:rgba(34,211,238,.12); }
+.medleyOrderCard.dragging { opacity:.45; }
+.medleyOrderCard.drag-over { box-shadow:0 0 0 2px var(--accent-soft,#a78bfa); }
+.medleyOrderIndex { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; font-size:10px; font-weight:700; color:#fff; background:#7549da; flex:none; }
+.medleyOrderCard.laneB .medleyOrderIndex { background:#0891b2; }
+.medleyOrderMeta { min-width:0; display:flex; flex-direction:column; gap:2px; }
+.medleyOrderMeta b { font-size:11px; color:var(--text,#e8ecf5); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.medleyOrderMeta small { font-size:9px; color:var(--muted,#a3b1c9); }
+.medleyLaneHint { font-size:10px; color:var(--muted,#a3b1c9); }
+  .blessFyvGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:12px; margin-top:10px; }
+  .blessFyvCard { border:1px solid var(--line,#2a2540); border-radius:14px; overflow:hidden; background:rgba(12,10,26,.55); }
+  .blessFyvCard img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; background:#080812; }
+  .blessFyvCard .blessFyvBody { padding:8px 10px; display:flex; flex-direction:column; gap:6px; font-size:13px; }
+  .blessFyvCard .blessFyvBody b { font-weight:600; }
+  .blessFyvCard .blessFyvTag { font-size:11px; opacity:.75; }
+  .blessFyvCard button { width:100%; }
+  .blessFyvPreview { margin-top:10px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  #fyvVideo { max-width:100%; max-height:320px; border-radius:12px; background:#000; }
+</style>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html">首页</a>
+      <a href="/live.html?nav=style">歌词设置</a>
+      <a href="/screen-bless.html">大屏与祝福</a>
+      <a href="/cast-shop.html">无线投屏购买</a>
+      <a href="/library.html?tab=medley">▦ 一键串烧 <i>NEW</i></a>
+      <a href="/library.html?tab=convert">⇄ 格式转换</a>
+      <a href="/library.html?tab=songs">歌曲</a>
+      <a href="/library.html?tab=batch">批量识别</a>
+      <a href="/library.html?tab=history">识别历史</a>
+      <a href="/library.html?tab=library" class="active">歌曲库</a>
+      <a href="/live.html">素材</a>
+      <a href="/live.html?nav=mall">素材商城<span class="dot"></span></a>
+      <a href="/live.html?nav=local">本地素材</a>
+      <a href="/live.html?nav=owned">已购素材</a>
+    </nav>
+    <div class="railBottom">
+      <button class="railBtn warn" id="btnExportLog">一键导出日志</button>
+      <button class="railBtn purple" id="btnRecharge">充值</button>
+      <button class="railBtn guide" type="button" data-guide-tour>引导教程</button>
+      <div class="railAccount"><span>账户与帮助 · <b id="homeCredits">--</b> 积分</span></div>
+    </div>
+  </aside>
+
+  <main class="libraryMain">
+    <header class="libTop">
+      <div><h1>歌曲库</h1><p>本地音频索引 · 批量识别 · 格式转换</p></div>
+      <div class="libActions"><a href="/live.html">现场首页</a><a href="/help.html">帮助</a></div>
+    </header>
+
+    <div class="libTabs">
+      <button data-tab="library" class="active">歌曲库</button>
+      <button data-tab="songs">歌曲</button>
+      <button data-tab="batch">批量识别</button>
+      <button data-tab="history">识别历史</button>
+      <button data-tab="medley">一键串烧</button>
+      <button data-tab="custom">我的曲库</button>
+      <button data-tab="convert">格式转换</button>
+      <button data-tab="separate">人声 / 伴奏</button>
+      <button data-tab="diagnostics">诊断与维护</button>
+    </div>
+
+    <section class="libPanel" id="panel-library">
+      <div class="scanBar">
+        <input id="scanRoot" type="text" placeholder="选择或输入音乐文件夹绝对路径，例如 D:\Music" spellcheck="false" />
+        <button id="btnPickScanRoot" class="ghost" type="button" data-yinshu-pick="folder" data-pick-target="scanRoot" data-pick-title="选择音乐文件夹">选择文件夹</button>
+        <button id="btnScan" class="purple">扫描目录</button>
+        <button id="btnRekordbox" class="ghost">导出 rekordbox XML</button>
+        <button id="btnSeratoCrate" class="purple" title="把勾选的歌曲（未勾选则把已识别歌曲）写回 Serato crate 曲库">写回 Serato crate</button>
+        <input id="libSearch" type="text" placeholder="搜索歌名 / 路径" spellcheck="false" />
+        <select id="filterStatus">
+          <option value="all">全部状态</option>
+          <option value="new">未识别</option>
+          <option value="recognized">已识别</option>
+          <option value="error">识别失败</option>
+        </select>
+        <select id="filterLanguage">
+          <option value="all">全部语言</option>
+          <option value="zh">普通话</option>
+          <option value="en">英语</option>
+          <option value="yue">粤语</option>
+          <option value="mixed">中英混合</option>
+        </select>
+        <select id="filterStyle">
+          <option value="all">全部风格</option>
+        </select>
+      </div>
+      <div class="libMeta" id="libMeta">尚未扫描</div>
+      <div class="songTable" id="songTable"></div>
+      <div class="pager" id="libPager" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px;font-size:13px"></div>
+    </section>
+
+    <section class="libPanel" id="panel-songs" hidden>
+      <div class="placeholderBox">这里展示歌曲工作区。先从「歌曲库」扫描目录，再在「歌词设置 / 素材商城 / 大屏互动」中的歌曲同步面板完成识别与上屏。</div>
+    </section>
+
+    <section class="libPanel" id="panel-batch" hidden>
+      <div class="convertBar">
+        <button id="btnBatchAll" class="purple">全选当前列表</button>
+        <button id="btnBatchClear">清空选择</button>
+        <button id="btnBatch" class="purple" disabled>批量识别选中歌曲</button>
+        <span class="muted" id="batchMsg">请先在歌曲库勾选歌曲</span>
+        <input id="batchStyle" list="styleList" type="text" placeholder="批量风格，如 电音 / 嘻哈 / 国潮" spellcheck="false" />
+        <datalist id="styleList"></datalist>
+        <select id="batchLanguage" title="批量设置语言">
+          <option value="">语言保持不变</option>
+          <option value="zh">普通话</option>
+          <option value="en">英语</option>
+          <option value="yue">粤语</option>
+          <option value="mixed">中英混合</option>
+          <option value="none">清空语言</option>
+        </select>
+        <button id="btnBatchMeta">应用风格 / 语言</button>
+      </div>
+      <div class="libMeta">批量识别会按 SHA-256 命中缓存，已识别过的歌曲不重复扣积分；结果会写入工程和识别历史。</div>
+      <div class="songTable" id="batchTable"></div>
+      <div class="songTable" id="batchResults"></div>
+    </section>
+
+    <section class="libPanel" id="panel-history" hidden>
+      <div class="convertBar">
+        <input id="historySearch" type="text" placeholder="搜索歌名或 SHA-256 前缀" spellcheck="false" />
+        <button id="btnHistoryRefresh" class="purple">刷新</button>
+      </div>
+      <div class="libMeta" id="historyMeta">识别历史按歌曲内容哈希归并，可复用缓存直接建工程。</div>
+      <div class="songTable" id="historyTable"></div>
+    </section>
+
+    <section class="libPanel" id="panel-medley" hidden>
+      <div class="convertBar">
+        <span class="muted">勾选歌曲，顺序按列表从上到下</span>
+        <select id="medleyCrossfade">
+          <option value="0">不交叉淡化</option>
+          <option value="2">交叉淡化 2 秒</option>
+          <option value="4">交叉淡化 4 秒</option>
+        </select>
+        <select id="medleySort">
+          <option value="">保持列表顺序</option>
+          <option value="bpm">按 BPM 排序</option>
+          <option value="camelot">按 Camelot 排序</option>
+        </select>
+        <select id="medleyCurve">
+          <option value="tri">转场曲线 · 线性</option>
+          <option value="qsin">转场曲线 · 平滑</option>
+          <option value="hs">转场曲线 · 快速</option>
+          <option value="exp">转场曲线 · 指数</option>
+        </select>
+        <select id="medleyTransition" title="6 种串烧转场">
+          <option value="">转场 · 跟随淡化设置</option>
+        </select>
+        <label class="muted"><input id="medleyLufs" type="checkbox" checked /> 统一 -14 LUFS</label>
+        <select id="medleyFormat" title="成品格式">
+          <option value="mp3">成品 · MP3 320k</option>
+          <option value="wav">成品 · WAV 16bit</option>
+        </select>
+        <button id="btnAnalyze" class="ghost">分析 BPM / 调性</button>
+        <button id="btnMedley" class="purple">开始串烧</button>
+      </div>
+      <div class="libMeta" id="medleyAnalysis"></div>
+      <div class="medleyBoard" id="medleyBoard">
+        <div class="medleyBoardHead">
+          <b>串烧编排台 <em>Web Audio 0 延迟实时混音 · 双轨直拖</em></b>
+          <button type="button" id="btnMedleyClear" class="ghost sm">清空已选</button>
+        </div>
+        <div class="medleyOrderList" id="medleyOrderList"><span class="medleyOrderEmpty">在下方勾选 2 首以上歌曲后，会进入 A/B 双轨编排台；拖动曲目可调整衔接顺序。</span></div>
+        <div class="medleyLaneHint">A 轨（紫色）/ B 轨（青色）交替衔接 · 拖动卡片调整顺序 · 时间轴、波形与实时试听按此顺序对齐</div>
+      </div>
+      <div class="medleyWaveWrap" id="medleyWaveWrap" hidden>
+        <div class="medleyWaveHead">
+          <b>双轨波形与转场预演</b>
+          <span class="grow muted" id="medleyPreviewTime">已选 0 首</span>
+          <button id="btnMedleyPreview" class="ghost">▶ 实时试听</button>
+          <button id="btnMedleyStop">停止</button>
+        </div>
+        <canvas id="medleyWaveCanvas" width="1000" height="220"></canvas>
+        <div class="medleyWaveHint">试听在浏览器内用 Web Audio 实时播放并交叉淡化，不生成文件；“开始串烧”才会输出成品。</div>
+      </div>
+      <div class="songTable" id="medleyTable"></div>
+      <div class="songTable" id="medleyJobs"></div>
+    </section>
+
+    <section class="libPanel" id="panel-convert" hidden>
+      <div class="convertBar">
+        <select id="convertSong"></select>
+        <input id="convertPath" type="text" placeholder="选择或填写本地文件绝对路径，例如 D:\Video\live.mp4" spellcheck="false" />
+        <button id="btnPickConvertPath" class="ghost" type="button" data-yinshu-pick="file" data-pick-target="convertPath" data-pick-title="选择要转换的音频或视频" data-pick-accept="audio/*,video/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.mp4,.mov,.mkv,.avi,.webm">选择文件</button>
+        <select id="convertFormat">
+          <optgroup label="音频">
+            <option value="mp3">MP3 320k</option>
+            <option value="wav16">WAV 16bit</option>
+            <option value="wav24">WAV 24bit</option>
+            <option value="flac">FLAC</option>
+            <option value="m4a">M4A AAC 256k</option>
+          </optgroup>
+          <optgroup label="视频">
+            <option value="mp4_1080p">MP4 1080p30</option>
+            <option value="mp4_1080p60">MP4 1080p60</option>
+            <option value="mp4_720p">MP4 720p</option>
+            <option value="mov_1080p">MOV 1080p30</option>
+          </optgroup>
+        </select>
+        <button id="btnConvert" class="purple">开始转换</button>
+        <button id="btnConvertNcm" class="ghost">上传 .ncm 转换</button>
+        <input id="convertNcmFile" type="file" accept=".ncm" hidden />
+      </div>
+      <div class="libMeta">音乐格式转换（含网易云 .ncm 解密）与视频素材一键转 1080p；视频会按 16:9 等比缩放并补黑边，4K / 竖屏 / MOV 都可以直接转；.ncm 可点「选择文件」或「上传 .ncm 转换」。</div>
+      <div class="songTable" id="convertJobs"></div>
+    </section>
+
+    <section class="libPanel" id="panel-separate" hidden>
+      <div class="convertBar">
+        <select id="sepSong"></select>
+        <button id="btnSepInst" class="purple">生成伴奏</button>
+        <button id="btnSepVocal" class="ghost">提取人声</button>
+        <button id="btnSepDrums" class="ghost">提取鼓点</button>
+        <button id="btnSepRefresh">刷新任务</button>
+      </div>
+      <div class="libMeta">快速分轨，无需外部资源：伴奏 / 人声 / 鼓点独立提取，适合现场应急。鼓点为中置通道 + 底鼓/军鼓/踩镲三段 EQ 提升并压低人声主频段，速度优先。生成结果会缓存，重复生成不重新处理。</div>
+      <div class="songTable" id="sepJobs"></div>
+    </section>
+
+    <section class="libPanel" id="panel-custom" hidden>
+      <div class="customLibTop">
+        <div class="customLibSide">
+          <div class="customLibSideHead"><b>我的曲库</b><span id="customLibCount">0 个</span></div>
+          <div class="customLibNewRow"><input id="customLibNewName" type="text" maxlength="60" placeholder="新曲库名称，如：暖场必备" /><button id="btnCustomCreate" class="purple">新建曲库</button></div>
+          <div id="customLibList" class="customLibList"><p class="libMeta">还没有自建曲库，先新建一个，再从全部曲库中勾选歌曲。</p></div>
+        </div>
+        <div class="customLibEditor" id="customLibEditor">
+          <div class="customLibEditorHead">
+            <input id="customLibEditName" type="text" maxlength="60" placeholder="曲库名称" />
+            <button id="btnCustomSave" class="purple">保存曲库</button>
+            <button id="btnCustomDelete" class="ghost danger">删除曲库</button>
+          </div>
+          <div class="customLibEditorTip" id="customLibTip">从左侧全部曲库勾选歌曲，右侧可调整顺序；一个曲库可包含任意多首歌，可创建多个曲库。</div>
+          <div class="customLibColumns">
+            <div class="customLibCol">
+              <div class="customLibColHead"><b>全部曲库</b><input id="customLibSearch" type="search" placeholder="搜索歌曲…" /></div>
+              <div id="customLibAll" class="customLibSongList"><p class="libMeta">正在读取曲库…</p></div>
+            </div>
+            <div class="customLibCol">
+              <div class="customLibColHead"><b>已选歌曲 <span id="customLibSelCount">0</span></b></div>
+              <div id="customLibSelected" class="customLibSongList"><p class="libMeta">未选择歌曲</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="libPanel" id="panel-diagnostics" hidden>
+      <div class="convertBar">
+        <button id="btnDiagRefresh" class="purple">重新自检</button>
+        <button id="btnDiagBundle">下载脱敏诊断包</button>
+        <button id="btnCleanTemp" class="ghost">清理 2 小时前临时文件</button>
+      </div>
+      <div class="libMeta" id="diagMeta">正在检查…</div>
+      <div class="songTable" id="diagChecks"></div>
+      <div class="libMeta" id="diagResult"></div>
+    </section>
+  </main>
+</div>
+<style>
+.customLibTop{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;padding:14px 16px;}
+.customLibSide,.customLibEditor{background:rgba(12,20,36,.55);border:1px solid var(--line,#2c3951);border-radius:12px;padding:12px;min-width:0;}
+.customLibSideHead,.customLibColHead,.customLibEditorHead{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:8px;}
+.customLibNewRow{display:flex;gap:6px;margin-bottom:8px;}
+.customLibNewRow input,.customLibEditName,.customLibEditorHead input,.customLibSearch,.customLibColHead input{height:32px;padding:0 9px;border-radius:8px;border:1px solid var(--line,#2c3951);background:var(--surface-2,#0f1a2c);color:var(--text,#e8ecf5);min-width:0;}
+.customLibNewRow input{flex:1;}
+.customLibEditorHead input{flex:1;max-width:320px;font-weight:700;}
+.customLibList{display:flex;flex-direction:column;gap:6px;max-height:440px;overflow:auto;}
+.customLibItem{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid transparent;background:rgba(255,255,255,.03);cursor:pointer;color:inherit;text-align:left;}
+.customLibItem.active{border-color:var(--accent,#8552ee);background:rgba(133,82,238,.14);}
+.customLibItem b{font-size:13px;}
+.customLibItem small{font-size:11px;color:var(--muted,#a3b1c9);}
+.customLibEditorTip{font-size:12px;color:var(--muted,#a3b1c9);margin-bottom:8px;}
+.customLibColumns{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.customLibCol{min-width:0;border:1px solid var(--line,#2c3951);border-radius:10px;padding:8px;background:rgba(5,10,20,.4);}
+.customLibColHead b{font-size:12px;}
+.customLibColHead input{width:150px;height:28px;font-size:12px;}
+.customLibSongList{display:flex;flex-direction:column;gap:4px;max-height:360px;overflow:auto;}
+.customLibSong{display:flex;align-items:center;gap:7px;padding:6px 7px;border-radius:7px;background:rgba(255,255,255,.03);font-size:12px;}
+.customLibSong b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;}
+.customLibSong small{color:var(--muted,#a3b1c9);font-size:10px;white-space:nowrap;}
+.customLibSong button{height:24px;padding:0 6px;font-size:11px;}
+@media (max-width:900px){.customLibTop{grid-template-columns:1fr;}.customLibColumns{grid-template-columns:1fr;}}
+</style>
+<script src="/library.js?v=20261219b"></script>
+<script src="/guide-tour.js?v=20261224b"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

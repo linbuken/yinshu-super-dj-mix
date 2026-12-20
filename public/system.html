@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · 系统信息</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head><body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>系统信息</h1>
+        <p>查看当前应用版本、本机运行环境、账户状态与系统自检；信息每次打开页面实时读取。</p>
+      </div>
+      <div class="pageActions">
+        <a class="btn" href="/logs.html">导出日志</a>
+        <button class="btn primary" id="sysRefresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <div class="pageGrid2">
+      <section class="pageCard">
+        <h2>应用与运行环境</h2>
+        <div class="kvList" id="sysRuntime"><dt>状态</dt><dd>加载中…</dd></div>
+      </section>
+      <section class="pageCard">
+        <h2>账户信息</h2>
+        <div class="kvList" id="sysAccount"><dt>状态</dt><dd>加载中…</dd></div>
+      </section>
+    </div>
+
+    <section class="pageCard" style="margin-top:14px">
+      <div class="sectionHead">
+        <div>
+          <h2>版本与更新</h2>
+          <p class="pageHint" id="sysVersionHint">正在检查新版本…</p>
+        </div>
+        <div class="quickLinks" style="margin-top:0">
+          <button class="btn" id="sysVerCheck" type="button">检查更新</button>
+          <button class="btn" id="sysVerManual" type="button" disabled>手动更新</button>
+          <button class="btn primary" id="sysVerOnline" type="button">在线更新</button>
+        </div>
+      </div>
+      <div class="kvList" id="sysVersionInfo"><dt>状态</dt><dd>加载中…</dd></div>
+      <div id="sysVersionNotes" style="display:none;margin-top:12px;padding:12px 14px;border-radius:10px;background:rgba(255,255,255,.04);font-size:13px;line-height:1.7;white-space:pre-wrap;color:var(--text-2,#9aa7bd)"></div>
+    </section>
+
+    <section class="pageCard" style="margin-top:14px">
+      <div class="sectionHead">
+        <div><h2>系统自检</h2><p class="pageHint" id="sysCheckMeta">加载中…</p></div>
+        <div class="quickLinks" style="margin-top:0"><a href="/logs.html">查看导出日志</a><a href="/support.html">在线客服</a></div>
+      </div>
+      <div class="pageTable" id="sysChecks"><div class="emptyBox">正在读取自检结果…</div></div>
+    </section>
+  </main>
+</div>
+<script src="/updater-ui.js?v=20261219c"></script>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var SP = window.SubPage || { api: function(p){ return fetch(p).then(function(r){ return r.json(); }); }, esc: String, fmtTime: function(t){ return t ? new Date(t).toLocaleString() : '—'; }, toast: function(m){ alert(m); }, fmtSize: function(n){ return String(n); } };
+  function kv(rows){ return rows.map(function(r){ return '<dt>' + SP.esc(r[0]) + '</dt><dd>' + SP.esc(r[1]) + '</dd>'; }).join(''); }
+  var versionInfo = null;
+  function renderVersion(info, fallbackVersion){
+    versionInfo = info || {};
+    var cur = versionInfo.currentVersion || fallbackVersion || '—';
+    var latest = versionInfo.latestVersion || '';
+    var has = !!versionInfo.hasUpdate;
+    var stateText = versionInfo.error ? versionInfo.error : (latest ? (has ? ('发现新版本 v' + latest + (versionInfo.force ? '（强制更新）' : '')) : '当前已是最新版本') : '暂无可用版本配置');
+    var hint = versionInfo.error ? '版本信息获取失败' : '已完成版本检查';
+    if ($('sysVersionHint')) $('sysVersionHint').textContent = hint;
+    var manualUrlForShow = versionInfo.manualUpdateUrl || versionInfo.downloadUrl || '';
+    if ($('sysVersionInfo')) $('sysVersionInfo').innerHTML = kv([
+      ['当前版本', 'v' + cur],
+      ['最新版本', latest ? 'v' + latest : '—'],
+      ['版本状态', stateText],
+      ['最低可用版本', versionInfo.minVersion ? 'v' + versionInfo.minVersion : '不限制'],
+      ['手动更新', manualUrlForShow ? '可用' : '暂未提供']
+    ]);
+    var notes = String(versionInfo.notes || '').trim();
+    if ($('sysVersionNotes')) {
+      if (notes) { $('sysVersionNotes').style.display = 'block'; $('sysVersionNotes').textContent = '更新内容：\n' + notes; }
+      else { $('sysVersionNotes').style.display = 'none'; $('sysVersionNotes').textContent = ''; }
+    }
+    var manualUrl = versionInfo.manualUpdateUrl || versionInfo.downloadUrl || '';
+    var mbtn = $('sysVerManual');
+    if (mbtn) mbtn.disabled = !manualUrl;
+  }
+  async function loadVersionInfo(){
+    try {
+      var info = await SP.api('/api/system/update-info');
+      renderVersion(info, '');
+      return info;
+    } catch(e) {
+      renderVersion({ error: '检查更新失败：' + (e.message || '网络错误') }, '');
+      return null;
+    }
+  }
+  async function load(){
+    try {
+      var rs = await Promise.all([
+        SP.api('/api/status').catch(function(){ return null; }),
+        SP.api('/api/diagnostics').catch(function(){ return null; }),
+        SP.api('/api/system/update-info').catch(function(){ return null; })
+      ]);
+      var st = rs[0] || {}, dg = rs[1] || {}, ver = rs[2] || {};
+      var rt = dg.runtime || {};
+      var acc = st.account || {};
+      renderVersion(ver, rt.version || '');
+      if ($('sysRuntime')) $('sysRuntime').innerHTML = kv([
+        ['应用版本', (rt.app || '音术 Super DJ Mix') + ' v' + (rt.version || '—')],
+        ['运行平台', (rt.platform || navigator.platform || '—') + ' / ' + (rt.arch || '—')],
+        ['Node.js', rt.node || '—'],
+        ['运行时长', Math.floor((Number(rt.uptimeSec) || 0) / 60) + ' 分钟'],
+        ['进程内存', (rt.memoryMB || 0) + ' MB'],
+        ['磁盘可用', SP.fmtSize(rt.freeDiskBytes || 0)],
+        ['浏览器', (navigator.userAgent || '').slice(0, 90) || '—'],
+        ['数据时间', SP.fmtTime(dg.generatedAt)]
+      ]);
+      if ($('sysAccount')) $('sysAccount').innerHTML = kv([
+        ['登录状态', acc.loggedIn ? (acc.mock ? '本地账号' : '已登录') : '未登录'],
+        ['账号 ID', acc.id || '—'],
+        ['昵称', acc.nickname || '—'],
+        ['套餐', (acc.plan && acc.plan.name) || '—'],
+        ['积分余额', Number(acc.credits || 0).toLocaleString() + ' 积分'],
+        ['累计充值 / 消费', Number(acc.totalRecharged || 0).toLocaleString() + ' / ' + Number(acc.totalSpent || 0).toLocaleString() + ' 积分'],
+        ['识别次数', acc.recognizeCount != null ? acc.recognizeCount + ' 次' : '—']
+      ]);
+      var checks = Array.isArray(dg.checks) ? dg.checks : [];
+      if ($('sysCheckMeta')) $('sysCheckMeta').textContent = '共 ' + checks.length + ' 项 · 通过 ' + checks.filter(function(c){ return c.ok; }).length + ' 项';
+      if ($('sysChecks')) $('sysChecks').innerHTML = checks.length ? checks.map(function(c){
+        return '<div class="pageRow"><span class="badge ' + (c.ok ? 'ok' : 'err') + '">' + (c.ok ? '正常' : '异常') + '</span>' +
+          '<div class="grow"><span class="nm">' + SP.esc(c.label || c.id) + '</span><span class="meta">' + SP.esc(c.detail || '') + '</span></div></div>';
+      }).join('') : '<div class="emptyBox">没有自检结果。</div>';
+      if (SP.refreshCredits) SP.refreshCredits();
+    } catch(e) {
+      if ($('sysChecks')) $('sysChecks').innerHTML = '<div class="emptyBox">系统信息读取失败：' + SP.esc(e.message) + '</div>';
+    }
+  }
+  document.addEventListener('DOMContentLoaded', function(){
+    $('sysRefresh').addEventListener('click', function(){ load(); SP.toast('系统信息已刷新'); });
+    if ($('sysVerCheck')) $('sysVerCheck').addEventListener('click', async function(){
+      var r = await loadVersionInfo();
+      if (r && !r.error) SP.toast(r.hasUpdate ? ('发现新版本 v' + r.latestVersion) : '当前已是最新版本');
+    });
+    if ($('sysVerManual')) $('sysVerManual').addEventListener('click', function(){
+      var url = (versionInfo && (versionInfo.manualUpdateUrl || versionInfo.downloadUrl)) || '';
+      if (!url) { SP.toast('当前暂未提供手动更新地址'); return; }
+      window.open(url, '_blank', 'noopener');
+    });
+    if ($('sysVerOnline')) $('sysVerOnline').addEventListener('click', async function(){
+      if (window.YinshuUpdaterUI && window.YinshuUpdaterUI.available && typeof window.YinshuUpdaterUI.manualCheck === 'function') {
+        await window.YinshuUpdaterUI.manualCheck();
+      } else {
+        SP.toast('在线更新请在安装版客户端中使用');
+      }
+    });
+    load();
+  });
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

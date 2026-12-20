@@ -1,0 +1,166 @@
+{
+  "name": "yinshu-dj",
+  "version": "0.1.6",
+  "private": true,
+  "description": "音术 Super DJ Mix — 本地歌词识别/排轴/大屏/导出（Mock 账号与积分调试版）",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node src/server.js",
+    "doctor": "node src/doctor.js",
+    "fetch-ffmpeg": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/fetch-ffmpeg.ps1",
+    "parity": "node tools/parity.js",
+    "parity:stage": "node tools/parity-stage.js",
+    "bench:render": "node tools/bench-render.js",
+    "smoke": "node tools/smoke.js",
+    "test": "node test/timeline.test.js && node test/parse.test.js && node test/edit.test.js && node test/contract.test.js && node test/style.test.js && node test/export.test.js && node test/lyrics.test.js && node test/project.test.js && node test/cache.test.js && node test/auth.test.js && node test/audio-locate.test.js && node test/multipart.test.js && node test/render-core.test.js && node test/stage-layouts.test.js && node test/stage-clock.test.js && node test/account.test.js && node test/materials.test.js && node test/serato.test.js && node test/serato-remote.test.js && node test/serato-remote-wire.test.js && node test/serato-history.test.js && node test/library.test.js && node test/convert.test.js && node test/medley.test.js && node test/medley-lyrics.test.js && node test/screen.test.js && node test/device.test.js && node test/cast.test.js && node test/hls.test.js && node test/track-match.test.js && node test/setlist.test.js && node test/asr-settings.test.js && node test/encoders.test.js && node test/export-canvas.test.js && node test/export-jobs.test.js && node test/performance.test.js && node test/timeline-core.test.js && node test/export-timeline.test.js && node test/new-features.test.js && node test/rekordbox.test.js && node test/cloud.test.js",
+    "desktop": "electron .",
+    "desktop:smoke": "electron . --smoke",
+    "pack:win": "electron-builder --win nsis --x64",
+    "pack:mac": "electron-builder --mac dmg zip --x64 --arm64",
+    "pack:mac:arm64": "electron-builder --mac dmg zip --arm64",
+    "pack:mac:x64": "electron-builder --mac dmg zip --x64",
+    "publish:update": "node tools/publish-update.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "electron-updater": "^6.8.11",
+    "heic-convert": "^2.1.0",
+    "qrcode": "^1.5.4",
+    "svgaplayerweb": "^2.3.2"
+  },
+  "devDependencies": {
+    "electron": "^37.10.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "cn.vduola.yinshu.dj",
+    "productName": "音术 Super DJ Mix",
+    "artifactName": "YinshuSuperDJMix-Setup-${version}.${ext}",
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://cs.vduola.cn/update/20/win"
+      }
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "asar": false,
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "compression": "normal",
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "public/**/*",
+      "bin/**/*",
+      "seed-data/**/*",
+      "tools/**/*",
+      "!tools/__pycache__/**",
+      "package.json",
+      "node_modules/**/*",
+      "!node_modules/**/{test,tests,coverage,example,examples,docs}/**",
+      "!**/*.md",
+      "!**/*.map",
+      "!**/README*",
+      "!**/CHANGELOG*",
+      "!**/test/**",
+      "!**/tests/**",
+      "!**/docs/**",
+      "!**/example/**",
+      "!**/examples/**"
+    ],
+    "extraMetadata": {
+      "main": "electron/main.js"
+    },
+    "afterPack": "build/afterPack.js",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "executableName": "YinshuSuperDJMix",
+      "artifactName": "YinshuSuperDJMix-Setup-${version}.${ext}",
+      "icon": "build/icon.ico"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.music",
+      "artifactName": "YinshuSuperDJMix-${version}-mac-${arch}.${ext}",
+      "icon": "build/icon.png",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": "-",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "音术 Super DJ Mix需要使用麦克风录制现场祝福语音",
+        "NSCameraUsageDescription": "音术 Super DJ Mix需要使用相机录制祝福视频",
+        "NSAppleEventsUsageDescription": "音术 Super DJ Mix需要读取读盘软件窗口标题以同步当前播放歌曲",
+        "NSDocumentsFolderUsageDescription": "音术 Super DJ Mix需要读取本机音乐与工程文件",
+        "NSDownloadsFolderUsageDescription": "音术 Super DJ Mix需要读取下载的音频与视频素材"
+      }
+    },
+    "dmg": {
+      "title": "音术 Super DJ Mix ${version}",
+      "artifactName": "YinshuSuperDJMix-${version}-mac-${arch}.${ext}",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "differentialPackage": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "音术 Super DJ Mix",
+      "uninstallDisplayName": "音术 Super DJ Mix",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": false,
+      "language": "2052",
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "include": "build/installer.nsh",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    }
+  },
+  "author": "音术 Super DJ Mix"
+}

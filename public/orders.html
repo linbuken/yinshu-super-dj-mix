@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · 订单管理</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head><body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>订单管理</h1>
+        <p id="ordIntro">查询充值、素材购买、投屏授权与识别消费记录；所有订单均来自本机账户流水，状态实时同步。</p>
+      </div>
+      <div class="pageActions">
+        <button class="btn" id="ordRefresh" type="button">刷新</button>
+        <a class="btn primary" href="/recharge.html">去充值</a>
+      </div>
+    </header>
+
+    <div class="pageGrid3" style="margin-bottom:14px">
+      <div class="pageCard statCard"><span>当前积分余额</span><b id="ordBalance">—</b><small>实时可用积分</small></div>
+      <div class="pageCard statCard"><span>累计充值</span><b id="ordRecharged">—</b><small>含新用户赠送与充值</small></div>
+      <div class="pageCard statCard"><span>累计消费</span><b id="ordSpent">—</b><small>素材 / 识别 / 投屏授权</small></div>
+    </div>
+
+    <div class="pageGrid3" style="margin-bottom:14px">
+      <div class="pageCard statCard"><span>礼物收入</span><b id="ordGiftIncome">—</b><small id="ordGiftCount">观众打赏合计</small></div>
+      <div class="pageCard statCard"><span>点歌收入</span><b id="ordSongIncome">—</b><small id="ordSongCount">观众点歌合计</small></div>
+      <div class="pageCard statCard"><span>应结算给 DJ</span><b id="ordDjShare">—</b><small id="ordShareHint">扣除平台抽成后</small></div>
+    </div>
+
+    <section class="pageCard" style="margin-bottom:14px">
+      <div class="sectionHead">
+        <div><h2>礼物 / 点歌收入流水</h2><p class="pageHint" id="ordIncomeMeta">加载中…</p></div>
+        <div class="pageActions">
+          <span class="pageHint" id="ordShareLine">平台抽成 30%，其余结算给 DJ · 币种 ¥</span>
+          <button class="btn" id="ordIncomeRefresh" type="button">刷新收入</button>
+        </div>
+      </div>
+      <div class="pageTable" id="ordIncomeList"><div class="emptyBox">正在读取收入流水…</div></div>
+    </section>
+
+    <section class="pageCard">
+      <div class="sectionHead">
+        <div><h2>订单列表</h2><p class="pageHint" id="ordMeta">加载中…</p></div>
+        <div class="tabsLine" id="ordTabs">
+          <button type="button" class="active" data-ord-cat="all">全部</button>
+          <button type="button" data-ord-cat="充值">充值</button>
+          <button type="button" data-ord-cat="消费">消费</button>
+          <button type="button" data-ord-cat="投屏设备">投屏设备</button>
+          <button type="button" data-ord-cat="素材">素材</button>
+          <button type="button" data-ord-cat="识别消费">识别消费</button>
+          <button type="button" data-ord-cat="赠送">赠送</button>
+        </div>
+      </div>
+      <div class="pageTable" id="ordList"><div class="emptyBox">正在读取订单…</div></div>
+    </section>
+  </main>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var SP = window.SubPage || { api: function(p){ return fetch(p).then(function(r){ return r.json(); }); }, esc: function(v){ return String(v == null ? '' : v); }, fmtTime: function(t){ return t ? new Date(t).toLocaleString() : '—'; }, toast: function(m){ alert(m); } };
+  var orders = [], category = 'all';
+  function badgeClass(cat){ return cat === '充值' || cat === '赠送' ? 'ok' : cat === '识别消费' ? 'warn' : cat === '消费' ? 'purple' : ''; }
+  function render(){
+    var list = category === 'all' ? orders : orders.filter(function(o){
+      if (category === '消费') return ['消费', '识别消费', '投屏设备', '素材'].indexOf(o.category) >= 0;
+      return o.category === category;
+    });
+    if ($('ordMeta')) $('ordMeta').textContent = '共 ' + orders.length + ' 条记录 · 当前显示 ' + list.length + ' 条';
+    if (!list.length) { $('ordList').innerHTML = '<div class="emptyBox">当前分类下还没有订单记录。</div>'; return; }
+    $('ordList').innerHTML = list.map(function(o){
+      var amount = Number(o.amount) || 0;
+      var amountText = (amount > 0 ? '+' : '') + amount.toLocaleString();
+      var balText = o.unit === '元' ? '' : ' · 余额 ' + Number(o.balance || 0).toLocaleString() + ' 积分';
+      return '<div class="pageRow">' +
+        '<div class="grow"><span class="nm">' + SP.esc(o.note || o.category) + '</span>' +
+        '<span class="meta">订单号 ' + SP.esc(o.orderNo || o.id || '—') + ' · ' + SP.esc(SP.fmtTime(o.at)) + balText + '</span></div>' +
+        '<span class="badge ' + badgeClass(o.category) + '">' + SP.esc(o.category) + '</span>' +
+        '<b style="min-width:84px;text-align:right;color:' + (amount >= 0 ? '#86efac' : '#fca5a5') + ';font-size:12.5px">' + amountText + ' ' + SP.esc(o.unit || '积分') + '</b>' +
+        '<span class="badge ok">' + SP.esc(o.status || '已完成') + '</span>' +
+        '</div>';
+    }).join('');
+  }
+  /* ---------- 礼物 / 点歌收入 ---------- */
+  var incomePricing = { currency: '¥', revenueShare: 30 };
+  function curSymbol(){
+    var raw = String((incomePricing && incomePricing.currency) || '¥').trim();
+    return /^[¥￥$€£]/.test(raw) ? raw.slice(0, 1) : '¥';
+  }
+  function money(n){
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    return curSymbol() + (Number.isInteger(v) ? v : v.toFixed(2));
+  }
+  function renderIncome(d){
+    var t = (d && d.totals) || {};
+    if (d && d.pricing) incomePricing = d.pricing;
+    var pct = t.revenueSharePct == null ? (incomePricing.revenueShare == null ? 30 : incomePricing.revenueShare) : t.revenueSharePct;
+    if ($('ordShareLine')) $('ordShareLine').textContent = '平台抽成 ' + pct + '%，其余结算给 DJ · 币种 ' + curSymbol();
+    if ($('ordGiftIncome')) $('ordGiftIncome').textContent = money(t.giftGross || 0);
+    if ($('ordSongIncome')) $('ordSongIncome').textContent = money(t.songGross || 0);
+    if ($('ordDjShare')) $('ordDjShare').textContent = money(t.djShare || 0);
+    if ($('ordGiftCount')) $('ordGiftCount').textContent = (t.giftCount || 0) + ' 笔打赏 · 应结算 DJ ' + money(t.giftDjShare || 0);
+    if ($('ordSongCount')) $('ordSongCount').textContent = (t.songCount || 0) + ' 笔点歌 · 应结算 DJ ' + money(t.songDjShare || 0);
+    if ($('ordShareHint')) $('ordShareHint').textContent = '合计收入 ' + money(t.gross || 0) + ' · 平台抽成 ' + pct + '%';
+    var items = (d && d.items) || [];
+    if ($('ordIncomeMeta')) $('ordIncomeMeta').textContent = items.length ? ('共 ' + items.length + ' 条收入记录 · 礼物与点歌分别结算给 DJ') : '还没有礼物或点歌收入记录';
+    var box = $('ordIncomeList');
+    if (!box) return;
+    if (!items.length) { box.innerHTML = '<div class="emptyBox">观众送礼或点歌后，收入会显示在这里。</div>'; return; }
+    var rate = 1 - Math.min(100, Math.max(0, Number(pct) || 0)) / 100;
+    box.innerHTML = items.map(function(it){
+      var amt = Number(it.amount) || 0;
+      var dj = it.djShare != null ? Number(it.djShare) : Math.round(amt * rate * 100) / 100;
+      var kind = it.kind === 'song' ? '点歌' : '礼物';
+      return '<div class="pageRow">' +
+        '<div class="grow"><span class="nm">' + SP.esc(kind + ' · ' + (it.name || '—')) + '</span>' +
+        '<span class="meta">' + SP.esc(it.sender || '现场观众') + ' · ' + SP.esc(SP.fmtTime(it.at)) + '</span></div>' +
+        '<span class="badge ' + (it.kind === 'song' ? 'purple' : 'ok') + '">' + SP.esc(kind) + '</span>' +
+        '<b style="min-width:86px;text-align:right;color:#86efac;font-size:12.5px">+' + SP.esc(money(amt)) + '</b>' +
+        '<b style="min-width:96px;text-align:right;color:#a5b4fc;font-size:12.5px">应结算 ' + SP.esc(money(dj)) + '</b>' +
+        '</div>';
+    }).join('');
+  }
+  async function loadIncome(){
+    try {
+      var d = await SP.api('/api/interaction/income');
+      renderIncome(d);
+    } catch(e) {
+      if ($('ordIncomeList')) $('ordIncomeList').innerHTML = '<div class="emptyBox">收入读取失败：' + SP.esc(e.message) + '</div>';
+    }
+  }
+  async function load(){
+    try {
+      var r = await SP.api('/api/orders');
+      if (r.source === 'cloud' && $('ordIntro')) $('ordIntro').textContent = '云端订单与积分消费流水实时同步：充值、投屏授权、素材购买以及歌曲识别扣积分记录均显示在下方。';
+      orders = r.orders || [];
+      var sum = r.summary || {};
+      if ($('ordBalance')) $('ordBalance').textContent = Number(sum.balance || 0).toLocaleString();
+      if ($('ordRecharged')) $('ordRecharged').textContent = Number(sum.totalRecharged || 0).toLocaleString();
+      if ($('ordSpent')) $('ordSpent').textContent = Number(sum.totalSpent || 0).toLocaleString();
+      render();
+      SP.refreshCredits && SP.refreshCredits();
+    } catch(e) {
+      $('ordList').innerHTML = '<div class="emptyBox">订单读取失败：' + SP.esc(e.message) + '</div>';
+    }
+  }
+  document.addEventListener('DOMContentLoaded', function(){
+    $('ordRefresh').addEventListener('click', function(){ load(); SP.toast('订单已刷新'); });
+    if ($('ordIncomeRefresh')) $('ordIncomeRefresh').addEventListener('click', function(){ loadIncome(); SP.toast('收入已刷新'); });
+    $('ordTabs').addEventListener('click', function(e){
+      var btn = e.target.closest('[data-ord-cat]');
+      if (!btn) return;
+      category = btn.getAttribute('data-ord-cat');
+      Array.prototype.forEach.call($('ordTabs').querySelectorAll('button'), function(b){ b.classList.toggle('active', b === btn); });
+      render();
+    });
+    load();
+    loadIncome();
+  });
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

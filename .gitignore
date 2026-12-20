@@ -1,0 +1,21 @@
+# 依赖
+node_modules/
+
+# 本地数据（含 Key 加密文件、临时音频）
+data/
+out/
+
+# 构建产物与本地临时文件
+release/
+other/
+*.log
+package.json.bak-*
+
+# Windows 大体积二进制（单个超过 100MB，GitHub 普通仓库无法直接收录）
+# macOS 打包不需要它们；Windows 打包请保留本机文件或在 CI 中单独下载
+bin/ffmpeg.exe
+bin/ffprobe.exe
+
+# 系统文件
+Thumbs.db
+.DS_Store

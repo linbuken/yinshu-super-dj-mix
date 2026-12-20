@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · DJ形象</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<style>
+  .djLayout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(300px,.95fr);gap:16px;align-items:start;}
+  .djPreviewCard{position:relative;overflow:hidden;border-radius:18px;border:1px solid var(--line,#2c3951);background:linear-gradient(150deg,color-mix(in srgb,var(--dj-accent,#8552ee) 28%,#111c2e),#0c1525 72%);padding:24px;min-height:360px;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;color:#fff;}
+  .djPreviewCard::before{content:'';position:absolute;right:-60px;top:-60px;width:230px;height:230px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dj-accent,#8552ee) 55%,transparent),transparent 70%);pointer-events:none;}
+  .djPvTop{position:relative;display:flex;align-items:center;gap:14px;}
+  .djPvAvatar{width:78px;height:78px;border-radius:50%;overflow:hidden;border:2px solid rgba(255,255,255,.5);background:var(--dj-accent,#8552ee);display:grid;place-items:center;font-size:30px;font-weight:700;flex:none;}
+  .djPvAvatar img{width:100%;height:100%;object-fit:cover;display:block;}
+  .djPvName{font-size:24px;font-weight:700;line-height:1.25;}
+  .djPvTag{display:inline-flex;margin-top:6px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.26);font-size:11.5px;}
+  .djPvBio{position:relative;font-size:13px;line-height:1.75;color:rgba(255,255,255,.9);white-space:pre-wrap;}
+  .djPvContact{position:relative;font-size:11.5px;color:rgba(255,255,255,.72);}
+  .djPresets{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;}
+  .djPresets button{border:1px solid var(--line,#2c3951);background:var(--surface-2,#16233a);color:var(--text,#e8ecf5);border-radius:999px;padding:5px 11px;font-size:11.5px;cursor:pointer;}
+  .djPresets button:hover{border-color:var(--accent-soft,#a78bfa);}
+  .djAvatarRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .djColorRow{display:flex;align-items:center;gap:10px;}
+  .djColorRow input[type=color]{width:44px;height:34px;padding:2px;border-radius:8px;border:1px solid var(--line,#2c3951);background:var(--surface-2,#16233a);}
+  @media(max-width:900px){.djLayout{grid-template-columns:1fr;}}
+</style>
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head><body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>DJ形象</h1>
+        <p>设置你的艺名、头像、风格标签与简介，生成个人 DJ 形象卡片；保存在本机浏览器，可用于现场自我介绍与宣传展示。</p>
+      </div>
+      <div class="pageActions">
+        <button class="btn" id="djReset" type="button">恢复默认</button>
+        <button class="btn primary" id="djSave" type="button">保存形象</button>
+      </div>
+    </header>
+
+    <div class="djLayout">
+      <section class="pageCard">
+        <div class="sectionHead">
+          <div><h2>形象资料</h2><p class="pageHint">修改后右侧卡片实时预览</p></div>
+          <span class="pageHint" id="djStatus">已加载本机形象</span>
+        </div>
+        <div class="djPresets" style="margin-bottom:12px">
+          <button type="button" data-dj-preset="club">夜店王牌</button>
+          <button type="button" data-dj-preset="producer">电音制作人</button>
+          <button type="button" data-dj-preset="host">派对主持</button>
+          <button type="button" data-dj-preset="melodic">国潮慢摇</button>
+        </div>
+        <div class="formStack">
+          <label class="field"><span>艺名 / 显示名</span><input class="input" id="djName" maxlength="24" placeholder="例如：DJ 阿夜" /></label>
+          <label class="field"><span>头衔 / 风格标签</span><input class="input" id="djTag" maxlength="40" placeholder="例如：驻场 DJ · 电音 / 嘻哈" /></label>
+          <label class="field"><span>个人简介</span><textarea class="textarea" id="djBio" maxlength="180" rows="4" placeholder="一句介绍自己的现场风格与擅长曲风"></textarea></label>
+          <label class="field"><span>联系 / 社交账号（选填）</span><input class="input" id="djContact" maxlength="60" placeholder="例如：微信 yinshu-dj / 抖音号" /></label>
+          <div class="field"><span>头像 / Logo</span>
+            <div class="djAvatarRow">
+              <input id="djAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+              <button class="btn sm" id="djAvatarClear" type="button">移除头像</button>
+              <span class="pageHint">支持 JPG / PNG / WEBP / GIF，建议正方形图片</span>
+            </div>
+          </div>
+          <div class="field"><span>主题色</span>
+            <div class="djColorRow"><input id="djAccent" type="color" value="#8552ee" /><span class="pageHint" id="djAccentText">#8552ee</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pageCard">
+        <h2>实时预览</h2>
+        <div class="djPreviewCard" id="djPvCard">
+          <div class="djPvTop">
+            <div class="djPvAvatar" id="djPvAvatar">夜</div>
+            <div>
+              <div class="djPvName" id="djPvName">DJ 阿夜</div>
+              <div class="djPvTag" id="djPvTag">驻场 DJ · 电音现场</div>
+            </div>
+          </div>
+          <div class="djPvBio" id="djPvBio">用节奏点燃每一个夜晚。</div>
+          <div class="djPvContact" id="djPvContact">微信：yinshu-dj</div>
+        </div>
+        <p class="pageHint" style="margin-top:10px">DJ 形象会同步到服务端，可在大屏控制面板（按 M 显示/隐藏操作板）点击「DJ 形象」开关在直播大屏展示。</p>
+        <div class="quickLinks">
+          <a href="/feedback.html">对 DJ 形象提出建议</a>
+          <a href="/support.html">联系在线客服</a>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(function(){
+  var KEY = 'lyriclab.djProfile.v1';
+  var DEFAULTS = { name: 'DJ 阿夜', tag: '驻场 DJ · 电音现场', bio: '用节奏点燃每一个夜晚。', contact: '微信：yinshu-dj', accent: '#8552ee', avatar: '' };
+  var PRESETS = {
+    club: { name: '夜场王牌 DJ', tag: '驻场 DJ · 电音 / 嘻哈', bio: '十年夜店驻场经验，擅长把气氛推到最高点。', contact: '微信：yinshu-dj', accent: '#8552ee' },
+    producer: { name: '电音制作人', tag: '电子音乐制作 · Remix', bio: '专注电音制作与现场 Mashup，让每一场都有记忆点。', contact: '网易云：音术 Super DJ Mix', accent: '#22d3ee' },
+    host: { name: '派对主持', tag: '派对 MC · 互动主持', bio: '掌控节奏与气氛，擅长互动、点歌与现场祝福环节。', contact: '微信：yinshu-dj', accent: '#f472b6' },
+    melodic: { name: '国潮慢摇', tag: '国潮 / 慢摇 / 粤语金曲', bio: '国潮慢摇与经典粤语混编，情绪与律动兼得。', contact: '微信：yinshu-dj', accent: '#f59e0b' }
+  };
+  var $ = function(id){ return document.getElementById(id); };
+  var SP = window.SubPage || { toast: function(m){ alert(m); }, fileToDataUrl: function(f){ return Promise.reject(new Error('文件读取不可用')); } };
+  var profile = Object.assign({}, DEFAULTS);
+  try { var raw = JSON.parse(localStorage.getItem(KEY) || 'null'); if (raw && typeof raw === 'object') profile = Object.assign({}, DEFAULTS, raw); } catch(e){}
+  function formValues(){
+    return {
+      name: ($('djName').value || '').trim() || DEFAULTS.name,
+      tag: ($('djTag').value || '').trim(),
+      bio: ($('djBio').value || '').trim(),
+      contact: ($('djContact').value || '').trim(),
+      accent: /^#[0-9a-f]{6}$/i.test($('djAccent').value || '') ? $('djAccent').value : DEFAULTS.accent,
+      avatar: profile.avatar || ''
+    };
+  }
+  function fillForm(p){
+    $('djName').value = p.name || '';
+    $('djTag').value = p.tag || '';
+    $('djBio').value = p.bio || '';
+    $('djContact').value = p.contact || '';
+    $('djAccent').value = p.accent || DEFAULTS.accent;
+  }
+  function render(p){
+    $('djPvName').textContent = p.name || DEFAULTS.name;
+    $('djPvTag').textContent = p.tag || 'DJ';
+    $('djPvTag').hidden = !p.tag;
+    $('djPvBio').textContent = p.bio || '';
+    $('djPvContact').textContent = p.contact || '';
+    $('djPvCard').style.setProperty('--dj-accent', p.accent || DEFAULTS.accent);
+    $('djAccentText').textContent = p.accent || DEFAULTS.accent;
+    var av = $('djPvAvatar');
+    if (p.avatar) av.innerHTML = '<img src="' + p.avatar + '" alt="DJ 头像" />';
+    else av.textContent = Array.from(p.name || 'DJ')[0] || 'D';
+  }
+  fillForm(profile); render(profile);
+  SP.api('/api/dj-profile').then(function(r){
+    var sp = r && r.profile;
+    if (!sp || !sp.name) return;
+    profile = Object.assign({}, DEFAULTS, sp);
+    try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch(e){}
+    fillForm(profile); render(profile);
+  }).catch(function(){});
+  ['djName','djTag','djBio','djContact','djAccent'].forEach(function(id){
+    $(id).addEventListener('input', function(){ render(formValues()); });
+  });
+  $('djAccent').addEventListener('input', function(){ $('djAccentText').textContent = $('djAccent').value; });
+  document.querySelectorAll('[data-dj-preset]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var preset = PRESETS[btn.getAttribute('data-dj-preset')];
+      if (!preset) return;
+      profile = Object.assign({}, profile, preset);
+      fillForm(profile); render(profile); $('djStatus').textContent = '已套用预设：' + btn.textContent;
+    });
+  });
+  $('djAvatarFile').addEventListener('change', function(){
+    var f = $('djAvatarFile').files && $('djAvatarFile').files[0];
+    $('djAvatarFile').value = '';
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp|gif)$/i.test(f.type)) { SP.toast('仅支持 JPG / PNG / WEBP / GIF 图片'); return; }
+    if (f.size > 2 * 1024 * 1024) { SP.toast('头像请控制在 2MB 以内'); return; }
+    SP.fileToDataUrl(f).then(function(url){ profile.avatar = String(url); render(formValues()); $('djStatus').textContent = '头像已更新，尚未保存'; }).catch(function(e){ SP.toast(e.message); });
+  });
+  $('djAvatarClear').addEventListener('click', function(){ profile.avatar = ''; render(formValues()); $('djStatus').textContent = '头像已移除，尚未保存'; });
+  $('djSave').addEventListener('click', function(){
+    var p = formValues();
+    profile = p;
+    try { localStorage.setItem(KEY, JSON.stringify(p)); } catch(e){}
+    SP.api('/api/dj-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(function(){
+      $('djStatus').textContent = '已保存到本机并同步到服务端：' + new Date().toLocaleTimeString();
+      SP.toast('DJ 形象已保存，可在大屏控制面板开启显示');
+    }).catch(function(e){
+      $('djStatus').textContent = '已保存到本机（服务端同步失败：' + (e.message || '网络错误') + '）';
+      SP.toast('已保存到本机');
+    });
+  });
+  $('djReset').addEventListener('click', function(){
+    if (!confirm('恢复默认 DJ 形象？当前已填写的内容会被覆盖。')) return;
+    profile = Object.assign({}, DEFAULTS);
+    fillForm(profile); render(profile);
+    try { localStorage.removeItem(KEY); } catch(e){}
+    $('djStatus').textContent = '已恢复默认形象'; SP.toast('已恢复默认形象');
+  });
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

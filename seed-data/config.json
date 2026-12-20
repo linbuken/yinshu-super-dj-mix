@@ -1,0 +1,17 @@
+{
+  "dashscope": {
+    "model": "qwen3-asr-flash-filetrans",
+    "region": "cn-beijing",
+    "workspace": "",
+    "language": "zh"
+  },
+  "asr": {
+    "provider": "cloud"
+  },
+  "app": {
+    "host": "0.0.0.0",
+    "port": 10850,
+    "ffmpeg": "",
+    "ffprobe": ""
+  }
+}

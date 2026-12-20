@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>现场大屏 · 音术 Super DJ Mix</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
+<link rel="stylesheet" href="/fonts/fonts.css" />
+<link rel="stylesheet" href="/stage.css?v=20261219b" />
+</head>
+<body>
+<div id="stage" class="stage">
+  <div class="waiting" id="waiting">
+    <div class="waitingIcon">◎</div>
+    <h1>等待编辑页连接…</h1>
+    <p>在「音术 Super DJ Mix」页面识别一首歌，然后点击 <b>打开大屏</b>。<br />本窗口会同步显示当前歌词。</p>
+    <p class="hint">按 <kbd>F</kbd> 全屏 · <kbd>B</kbd> 黑场 · <kbd>H</kbd> 隐藏 · <kbd>S</kbd> 样式</p>
+  </div>
+
+  <canvas id="stageCanvas" class="stageCanvas"></canvas>
+  <video id="warmupVideo" muted loop playsinline hidden></video>
+  <div class="portraitSafe" id="portraitSafe" hidden><span>9:16 安全区</span></div>
+
+  <div class="tickerBar" id="tickerBar" hidden>
+    <div class="tickerTrack" id="tickerText"></div>
+  </div>
+
+    <div class="qrCard" id="qrCard" hidden>
+      <div class="qrTitle" id="qrTitle"></div>
+      <div class="qrFrame"><img id="qrImg" alt="" /></div>
+    <div class="qrSub" id="qrSub"></div>
+  </div>
+
+  <!-- 观众互动 · 微信小程序码（仅在开启礼物或点歌时显示） -->
+  <div class="qrCard mpQrCard" id="mpQrCard" hidden>
+    <div class="qrTitle" id="mpQrTitle">扫码送礼 / 点歌</div>
+    <div class="qrFrame"><img id="mpQrImg" alt="微信小程序互动码" /></div>
+    <div class="qrSub" id="mpQrSub"></div>
+  </div>
+  <div class="stageLogo" id="stageLogo" hidden>
+    <img id="stageLogoImg" alt="" hidden />
+    <video id="stageLogoVideo" muted loop playsinline hidden></video>
+  </div>
+  <div class="djCard" id="djCard" hidden>
+    <div class="djCardAvatar" id="djCardAvatar">夜</div>
+    <div class="djCardMeta">
+      <b id="djCardName">DJ 阿夜</b>
+      <span id="djCardTag"></span>
+      <em id="djCardContact"></em>
+    </div>
+  </div>
+
+  <div class="welcomeOverlay" id="welcomeOverlay" hidden>
+    <b>欢迎来到我的现场</b>
+    <span>扫码点歌 · 今晚一起嗨</span>
+  </div>
+
+  <div class="blessingWall" id="blessingWall" hidden>
+    <div class="bwHead">现场祝福 <span>♡</span></div>
+    <div class="bwList" id="bwList"></div>
+  </div>
+
+  <div class="giftOverlay" id="giftOverlay" hidden>
+    <div class="giftEffect" id="giftEffect">
+      <div class="giftCanvasBox" id="giftCanvasBox"></div>
+      <div class="giftBanner" id="giftBanner">
+        <b id="giftSender"></b><span id="giftName"></span><em id="giftMsg"></em>
+      </div>
+    </div>
+  </div>
+
+  <div class="songRequestOverlay" id="songRequestOverlay" hidden>
+    <div class="srTag" id="songRequestTag">观众点歌</div>
+    <div class="srTitle" id="songRequestTitle"></div>
+    <div class="srMeta" id="songRequestMeta"></div>
+  </div>
+
+  <div class="status" id="status">
+    <span class="dot" id="dot"></span>
+    <span id="statusText">未连接</span>
+    <span class="title" id="titleText"></span>
+  </div>
+
+  <!-- 样式面板 -->
+  <div class="stylePanel" id="stylePanel" hidden>
+    <div class="sp-grid">
+      <div class="sp-secTitle">俱乐部模板 / 歌词特效</div>
+      <div class="sp-templateBar">
+        <button type="button" class="sp-tplTab active" data-tpl-tab="club">俱乐部模板 22</button>
+        <button type="button" class="sp-tplTab" data-tpl-tab="fx">歌词特效 22</button>
+        <button type="button" class="sp-tplClear" id="stTemplateClear">清空模板</button>
+      </div>
+      <div class="sp-tplGallery" id="stTplGallery"></div>
+      <div class="sp-templateDesc" id="stTemplateDesc">点选模板卡片即可套用字体、配色、版式和入退场动画。</div>
+
+      <div class="sp-secTitle">歌词版式</div>
+      <label class="sp-item"><span>版式</span><select id="stLayout"></select></label>
+      <label class="sp-item wide"><span>动画强度 <b id="vIntensity">80%</b></span>
+        <input type="range" id="stIntensity" min="0" max="1" step="0.05" /></label>
+
+      <div class="sp-secTitle">现场背景 / 照片轮播</div>
+      <label class="sp-item sp-check"><input type="checkbox" id="stBgOn" /> <span>开启现场背景（图片/视频）</span></label>
+      <div class="sp-fileRow">
+        <button id="stBgUpload" class="sp-reset" type="button">添加背景素材</button>
+        <button id="stBgClear" class="sp-reset danger" type="button">清空列表</button>
+        <input type="file" id="stBgFile" accept="image/png,image/jpeg,image/webp,image/bmp,video/mp4,video/webm,video/quicktime" multiple hidden />
+        <span id="stBgInfo">未添加</span>
+      </div>
+      <div class="sp-bgList" id="stBgList"></div>
+      <label class="sp-item sp-tickerField"><span>每张停留 <b id="vBgSeconds">6s</b></span>
+        <input type="range" id="stBgSeconds" min="1" max="30" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>背景压暗 <b id="vBgDim">0%</b></span>
+        <input type="range" id="stBgDim" min="0" max="90" step="1" /></label>
+      <label class="sp-item"><span>填充方式</span>
+        <select id="stBgFit"><option value="cover">铺满裁切</option><option value="contain">完整显示</option></select></label>
+
+      <div class="sp-secTitle">歌名 / 歌手 / 制作人标题卡</div>
+      <label class="sp-item sp-check"><input type="checkbox" id="stTitleCardOn" /> <span>开启标题卡</span></label>
+      <label class="sp-item sp-tickerText"><span>歌名</span>
+        <input type="text" id="stTcTitle" maxlength="100" placeholder="留空则不显示" /></label>
+      <label class="sp-item sp-tickerText"><span>歌手</span>
+        <input type="text" id="stTcArtist" maxlength="100" placeholder="例如：DJ 阿夜" /></label>
+      <label class="sp-item sp-tickerText"><span>视频制作</span>
+        <input type="text" id="stTcCreator" maxlength="100" placeholder="例如：音术 Super DJ Mix 现场" /></label>
+      <label class="sp-item sp-tickerField"><span>卡片模板</span>
+        <select id="stTcTemplate">
+          <option value="classic">经典 · 无底框</option>
+          <option value="neon">霓虹 · 发光横线</option>
+          <option value="minimal">极简 · 细线框</option>
+          <option value="gold">流金 · 金色描边</option>
+        </select></label>
+      <div class="sp-fileRow">
+        <button id="stTcFromTrack" class="sp-reset" type="button">用当前歌名填入</button>
+        <span id="stTcInfo">按歌曲时间轴出现</span>
+      </div>
+      <label class="sp-item sp-tickerField"><span>出现 <b id="vTcStart">3.0s</b></span>
+        <input type="range" id="stTcStart" min="0" max="120" step="0.5" /></label>
+      <label class="sp-item sp-tickerField"><span>消失 <b id="vTcEnd">8.0s</b></span>
+        <input type="range" id="stTcEnd" min="0" max="120" step="0.5" /></label>
+      <label class="sp-item"><span>文字色</span><input type="color" id="stTcBase" /></label>
+      <label class="sp-item"><span>描边色</span><input type="color" id="stTcOutline" /></label>
+      <label class="sp-item sp-tickerField"><span>描边粗细 <b id="vTcOutline">3</b></span>
+        <input type="range" id="stTcOutlineW" min="0" max="12" step="1" /></label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stTcShadow" /> <span>标题卡阴影</span></label>
+
+      <div class="sp-secTitle">竖屏直播 304</div>
+      <label class="sp-item sp-check"><input type="checkbox" id="stPortraitOn" /> <span>开启 9:16 竖屏直播</span></label>
+      <label class="sp-item"><span>直播字幕</span>
+        <select id="stPortraitCaption">
+          <option value="standard">标准双行</option>
+          <option value="lower">底部大字</option>
+          <option value="solo">单行聚焦</option>
+          <option value="poster">海报冲击</option>
+        </select></label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stPortraitSafe" /> <span>显示 9:16 安全框</span></label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stPortraitGreen" /> <span>绿幕背景（OBS 叠加）</span></label>
+      <div class="sp-fileRow">
+        <button id="stPortraitOpen" class="sp-reset" type="button">打开竖屏窗口</button>
+        <span>另开 9:16 窗口给直播软件采集；当前窗口不受影响</span>
+      </div>
+
+      <div class="sp-secTitle">字体与扫色</div>
+      <label class="sp-item sp-tickerField"><span>字号 <b id="vFontSize">5.2</b></span>
+        <input type="range" id="stFontSize" min="2" max="12" step="0.1" /></label>
+      <label class="sp-item"><span>已唱色</span><input type="color" id="stSung" /></label>
+      <label class="sp-item"><span>未唱色</span><input type="color" id="stUnsung" /></label>
+      <label class="sp-item"><span>描边色</span><input type="color" id="stStrokeColor" /></label>
+      <label class="sp-item wide"><span>描边粗细 <b id="vStroke">0</b></span>
+        <input type="range" id="stStrokeW" min="0" max="10" step="0.5" /></label>
+      <label class="sp-item"><span>发光滑</span><input type="color" id="stGlowColor" /></label>
+      <label class="sp-item wide"><span>发光强度 <b id="vGlow">18</b></span>
+        <input type="range" id="stGlowSize" min="0" max="50" step="1" /></label>
+      <label class="sp-item wide"><span>字距 <b id="vLs">0.02</b></span>
+        <input type="range" id="stLs" min="-0.05" max="0.35" step="0.01" /></label>
+      <label class="sp-item"><span>入场动画</span><select id="stEnter"></select></label>
+      <label class="sp-item"><span>退场动画</span><select id="stExit"></select></label>
+      <label class="sp-item"><span>简繁</span>
+        <select id="stVariant">
+          <option value="off">跟随原文</option>
+          <option value="s2t">转繁體</option>
+          <option value="t2s">转简体</option>
+        </select>
+      </label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stHoldTail" /> <span>句末保留尾字</span></label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stCountdown" /> <span>KTV 四点倒数（句前 ≥4 秒）</span></label>
+
+      <div class="sp-secTitle">字幕高级样式</div>
+      <label class="sp-item sp-check"><input type="checkbox" id="stShadowOn" /> <span>开启文字阴影</span></label>
+      <label class="sp-item"><span>阴影色</span><input type="color" id="stShadowColor" /></label>
+      <label class="sp-item sp-tickerField"><span>阴影模糊 <b id="vShadowBlur">14</b></span>
+        <input type="range" id="stShadowBlur" min="0" max="60" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>阴影偏移 X <b id="vShadowX">0</b></span>
+        <input type="range" id="stShadowX" min="-20" max="20" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>阴影偏移 Y <b id="vShadowY">5</b></span>
+        <input type="range" id="stShadowY" min="-20" max="20" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>阴影浓度 <b id="vShadowOpacity">55%</b></span>
+        <input type="range" id="stShadowOpacity" min="0" max="100" step="1" /></label>
+
+      <label class="sp-item sp-check"><input type="checkbox" id="stGradientOn" /> <span>开启三色渐变扫色</span></label>
+      <label class="sp-item"><span>渐变 1</span><input type="color" id="stGrad0" /></label>
+      <label class="sp-item"><span>渐变 2</span><input type="color" id="stGrad1" /></label>
+      <label class="sp-item"><span>渐变 3</span><input type="color" id="stGrad2" /></label>
+      <label class="sp-item"><span>扫色方式</span>
+        <select id="stSweepMode"><option value="follow">跟随歌词流动</option><option value="even">均匀渐变</option></select></label>
+
+      <label class="sp-item sp-tickerField"><span>入场时长 <b id="vFadeIn">450ms</b></span>
+        <input type="range" id="stFadeIn" min="100" max="2000" step="50" /></label>
+      <label class="sp-item sp-tickerField"><span>退场时长 <b id="vFadeOut">450ms</b></span>
+        <input type="range" id="stFadeOut" min="100" max="2000" step="50" /></label>
+      <label class="sp-item sp-tickerField"><span>尾字停留 <b id="vTailHold">350ms</b></span>
+        <input type="range" id="stTailHold" min="0" max="3000" step="50" /></label>
+
+      <div class="sp-secTitle">歌词位置微调</div>
+      <label class="sp-item sp-tickerField"><span>左右偏移 <b id="vOffsetX">0%</b></span>
+        <input type="range" id="stOffsetX" min="-30" max="30" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>上下偏移 <b id="vOffsetY">0%</b></span>
+        <input type="range" id="stOffsetY" min="-30" max="30" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>上句偏移 <b id="vPrevOffsetY">0%</b></span>
+        <input type="range" id="stPrevOffsetY" min="-20" max="20" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>下句偏移 <b id="vNextOffsetY">0%</b></span>
+        <input type="range" id="stNextOffsetY" min="-20" max="20" step="1" /></label>
+      <button id="stOffsetReset" class="sp-reset" type="button">位置归零</button>
+
+      <div class="sp-secTitle">顶部滚条</div>
+      <label class="sp-item sp-check"><input type="checkbox" id="stTickerOn" /> <span>开启大屏顶部滚动条</span></label>
+      <div class="sp-checks">
+        <label><input type="checkbox" id="stShowWelcome" /> <span>欢迎词</span></label>
+        <label><input type="checkbox" id="stShowCurrent" /> <span>当前歌曲</span></label>
+        <label><input type="checkbox" id="stShowNext" /> <span>下一首</span></label>
+        <label><input type="checkbox" id="stShowContact" /> <span>点歌提示</span></label>
+      </div>
+      <label class="sp-item sp-tickerText"><span>欢迎词 / DJ 介绍（{song} 自动换歌名）</span>
+        <input type="text" id="stTickerText" maxlength="100" placeholder="欢迎来到音术 Super DJ Mix现场，我是今晚 DJ" /></label>
+      <label class="sp-item sp-tickerText"><span>点歌 / 互动提示</span>
+        <input type="text" id="stTickerContact" maxlength="120" placeholder="如需点歌或互动，请扫码加好友联系 DJ" /></label>
+      <label class="sp-item sp-tickerText"><span>屏蔽词（逗号或换行分隔，自动从歌名删除）</span>
+        <input type="text" id="stTickerBlock" maxlength="300" placeholder="例如：抖音, 车载, DJ版" /></label>
+      <label class="sp-item sp-tickerField"><span>滚动速度 <b id="vTickerSpeed">90</b> px/s</span>
+        <input type="range" id="stTickerSpeed" min="40" max="160" step="5" /></label>
+      <label class="sp-item sp-tickerField"><span>文字大小 <b id="vTickerFont">24px</b></span>
+        <input type="range" id="stTickerFont" min="16" max="40" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>底条浓度 <b id="vTickerOpacity">82%</b></span>
+        <input type="range" id="stTickerOpacity" min="40" max="100" step="2" /></label>
+
+      <div class="sp-secTitle">二维码 / Logo</div>
+      <label class="sp-item sp-check"><input type="checkbox" id="stQrOn" /> <span>大屏显示加好友 / 点歌二维码</span></label>
+      <div class="sp-fileRow">
+        <button id="stQrUpload" class="sp-reset" type="button">上传二维码</button>
+        <button id="stQrRemove" class="sp-reset danger" type="button">移除</button>
+        <input type="file" id="stQrFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+        <span id="stQrInfo">未上传</span>
+      </div>
+      <label class="sp-item sp-tickerText"><span>二维码上方提示</span>
+        <input type="text" id="stQrTitle" maxlength="24" placeholder="扫码加好友点歌" /></label>
+      <label class="sp-item sp-tickerText"><span>二维码下方说明（留空不显示）</span>
+        <input type="text" id="stQrSub" maxlength="40" placeholder="微信扫一扫 · 随时点歌互动" /></label>
+      <label class="sp-item sp-tickerField"><span>卡片大小 <b id="vQrSize">16%</b></span>
+        <input type="range" id="stQrSize" min="11" max="24" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>左右位置 <b id="vQrX">89%</b></span>
+        <input type="range" id="stQrX" min="6" max="94" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>上下位置 <b id="vQrY">50%</b></span>
+        <input type="range" id="stQrY" min="10" max="90" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>不透明度 <b id="vQrOpacity">96%</b></span>
+        <input type="range" id="stQrOpacity" min="65" max="100" step="1" /></label>
+
+      <label class="sp-item sp-check"><input type="checkbox" id="stLogoOn" /> <span>大屏显示角标 Logo</span></label>
+      <div class="sp-fileRow">
+        <button id="stLogoUpload" class="sp-reset" type="button">上传 Logo</button>
+        <button id="stLogoRemove" class="sp-reset danger" type="button">移除</button>
+        <input type="file" id="stLogoFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden />
+        <span id="stLogoInfo">未上传</span>
+      </div>
+      <div class="sp-fileRow">
+        <button class="sp-reset" type="button" data-logo-pos="tl">左上</button>
+        <button class="sp-reset" type="button" data-logo-pos="tr">右上</button>
+        <button class="sp-reset" type="button" data-logo-pos="bl">左下</button>
+        <button class="sp-reset" type="button" data-logo-pos="br">右下</button>
+      </div>
+      <label class="sp-item sp-tickerField"><span>Logo 大小 <b id="vLogoSize">12%</b></span>
+        <input type="range" id="stLogoSize" min="5" max="30" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>左右位置 <b id="vLogoX">84%</b></span>
+        <input type="range" id="stLogoX" min="4" max="96" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>上下位置 <b id="vLogoY">9%</b></span>
+        <input type="range" id="stLogoY" min="4" max="96" step="1" /></label>
+      <label class="sp-item sp-tickerField"><span>不透明度 <b id="vLogoOpacity">96%</b></span>
+        <input type="range" id="stLogoOpacity" min="30" max="100" step="1" /></label>
+
+      <div class="sp-secTitle">跑场方案</div>
+      <div class="sp-presetRow">
+        <input type="text" id="presetName" maxlength="24" placeholder="方案名，例如：周五夜场 / 婚礼场" />
+        <button id="presetSave" class="sp-reset" type="button">保存当前</button>
+        <select id="presetList"></select>
+        <button id="presetApply" class="sp-reset" type="button">应用</button>
+        <button id="presetDelete" class="sp-reset danger" type="button">删除</button>
+      </div>
+      <span class="sp-status" id="presetStatus"></span>
+
+      <button id="stReset" class="sp-reset" type="button">恢复默认</button>
+    </div>
+  </div>
+
+  </div>
+
+  <div class="lyricQuick" id="lyricQuick" hidden>
+    <div class="lqHead">
+      <b>现场歌词 · 快速改词</b>
+      <span id="lqMeta">点击左侧句子编辑，应用后立即上屏</span>
+      <button type="button" id="lqClose" class="lqClose">关闭</button>
+    </div>
+    <div class="lqBody">
+      <div class="lqList" id="lqList"></div>
+      <div class="lqEdit">
+        <div class="lqTime" id="lqTime">—</div>
+        <textarea id="lqText" rows="4" placeholder="选中一句后，在这里修改文字"></textarea>
+        <div class="lqActions">
+          <button type="button" id="lqPrev">上一句</button>
+          <button type="button" id="lqNext">下一句</button>
+          <button type="button" id="lqApply" class="primary">应用到大屏</button>
+          <button type="button" id="lqSave">保存到工程</button>
+        </div>
+        <div class="lqStatus" id="lqStatus"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls" id="controls">
+    <label class="ctl">英文 <select id="fontLatin" autocomplete="off"></select></label>
+    <label class="ctl">中文 <select id="fontCjk" autocomplete="off"></select></label>
+    <span class="sep"></span>
+    <button id="btnWarmToggle" class="stageSwitch" type="button" title="暖场：一键开启 / 关闭">暖场</button>
+    <button id="btnBlessToggle" class="stageSwitch" type="button" title="祝福：显示 / 隐藏">祝福</button>
+    <button id="btnAlbumToggle" class="stageSwitch" type="button" title="相册：播放 / 隐藏">相册</button>
+    <button id="btnGiftToggle" class="stageSwitch" type="button" title="礼物开关：同步云端定价开关">礼物 · 开</button>
+    <button id="btnSongToggle" class="stageSwitch" type="button" title="点歌开关：同步云端定价开关">点歌 · 开</button>
+    <button id="btnTickerToggle" class="stageSwitch" type="button" title="顶部跑马灯：开启 / 关闭">跑马灯 · 开</button>
+    <button id="btnDjToggle" class="stageSwitch" type="button" title="DJ 形象卡片：显示 / 隐藏">DJ 形象 · 关</button>
+    <span class="sep"></span>
+    <button id="btnStyle" type="button" title="样式设置">✦ 样式</button>
+    <button id="btnLyric" type="button" title="现场快速改词 (L)">✎ 歌词</button>
+    <button id="btnFull" type="button" title="全屏 (F)">⛶ 全屏</button>
+    <button id="btnBlack" type="button" title="黑场 (B)">黑场</button>
+    <button id="btnHide" type="button" title="隐藏歌词 (H)">隐藏歌词</button>
+    <span class="sep"></span>
+    <button id="btnDeckA" class="deckBtn" type="button" title="跟随 A 盘">盘 A</button>
+    <button id="btnDeckB" class="deckBtn" type="button" title="跟随 B 盘">盘 B</button>
+    <span class="sep"></span>
+    <button id="btnFontDown" type="button" title="字号减小">A−</button>
+    <button id="btnFontUp" type="button" title="字号增大">A+</button>
+    <span class="sep"></span>
+    <a class="preview" href="/fonts-preview" target="_blank" title="打开字体预览页">字体预览</a>
+    <span class="keys"><kbd>F</kbd> 全屏 · <kbd>B</kbd> 黑场 · <kbd>H</kbd> 隐藏歌词 · <kbd>M</kbd> 隐藏操作板 · <kbd>S</kbd> 样式</span>
+  </div>
+</div>
+<script src="/stage-style.js?v=20261215c"></script>
+<script src="/stage-clock.js"></script>
+<script src="/render-core.js?v=20261215c"></script>
+<script src="/track-title-cleaner300.js"></script>
+<script src="/stream-mode-engine.js"></script>
+<script src="/live-engine.js?v=20261223a"></script>
+<script src="/welcome-render.js"></script>
+<script src="/photo-layer.js"></script>
+<script src="/blessing.js"></script>
+<script src="/overlay-compositor.js"></script>
+<script src="/vendor/svga.min.js?v=20261216a"></script>
+<script src="/gift-overlay.js?v=20261216a"></script>
+<script src="/file-picker.js?v=20261219c"></script>
+<script src="/stage.js?v=20261220b"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>
+
+
+
+

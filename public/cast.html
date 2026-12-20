@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>系统投屏 · 音术 Super DJ Mix</title>
+<link rel="stylesheet" href="/cast.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<div class="shell">
+  <header class="head">
+    <div>
+      <h1>系统投屏</h1>
+      <p>Chromecast / AirPlay / 浏览器投屏能力检测与连接</p>
+    </div>
+    <a href="/live.html" class="back">返回首页</a>
+  </header>
+
+  <section class="card">
+    <div class="cardHead"><b>投屏内容</b><span id="mediaHint">读取中…</span></div>
+    <div class="row">
+      <select id="mediaSelect"></select>
+      <button id="btnRefreshMedia" type="button">刷新</button>
+    </div>
+    <p class="note">投送的是已导出的 MP4；大屏实时画面请用「大屏与祝福」窗口或浏览器原生 Cast 标签页。</p>
+  </section>
+
+  <section class="card">
+    <div class="cardHead"><b>Chromecast</b><span id="castState">未初始化</span></div>
+    <p class="desc">使用 Google Cast Sender SDK。需要安装 Cast 设备、Chrome/Edge 与可用网络。</p>
+    <div class="row">
+      <button id="btnCastInit" type="button">初始化 Cast</button>
+      <button id="btnCastConnect" type="button" disabled>搜索/连接设备</button>
+      <button id="btnCastPlay" type="button" disabled>投射所选视频</button>
+    </div>
+    <div class="log" id="castLog">等待初始化…</div>
+  </section>
+
+  <section class="card">
+    <div class="cardHead"><b>大屏实时流</b><span id="hlsState">未启动</span></div>
+    <p class="desc">捕获独立「现场大屏」窗口并生成 HLS；需要先把大屏窗口打开到副屏/全屏。</p>
+    <div class="row">
+      <button id="btnHlsStart" type="button">开始捕获大屏</button>
+      <button id="btnHlsStop" type="button" disabled>停止</button>
+      <input id="hlsUrl" class="urlInput" readonly placeholder="HLS 地址" />
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnHlsCast" type="button" disabled>Chromecast 播放实时大屏</button>
+      <button id="btnHlsAirplay" type="button" disabled>AirPlay 播放实时大屏</button>
+    </div>
+    <div class="log" id="hlsLog">等待启动…</div>
+  </section>
+
+  <section class="card">
+    <div class="cardHead"><b>AirPlay</b><span id="airplayState">检测中</span></div>
+    <p class="desc">Safari 支持原生 AirPlay 设备选择；Chrome/Edge 使用 Remote Playback（若系统支持）。</p>
+    <video id="airplayVideo" controls playsinline x-webkit-airplay="allow" preload="metadata"></video>
+    <div class="row">
+      <button id="btnAirplay" type="button">选择 AirPlay 设备</button>
+      <button id="btnRemotePlayback" type="button" disabled>系统远程播放</button>
+    </div>
+    <div class="log" id="airplayLog">等待检测…</div>
+  </section>
+
+  <section class="card">
+    <div class="cardHead"><b>Presentation API</b><span id="presentState">检测中</span></div>
+    <p class="desc">把「现场大屏」作为独立投屏页投到支持的接收端；不支持时会提示改用浏览器原生投屏。</p>
+    <div class="row">
+      <button id="btnPresent" type="button" disabled>把大屏投到接收端</button>
+    </div>
+    <div class="log" id="presentLog"></div>
+  </section>
+</div>
+<script src="/cast.js"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

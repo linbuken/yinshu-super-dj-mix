@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';if(/[?&]embed=1/.test(location.search))document.documentElement.classList.add('embed-mode');document.documentElement.classList.add('console-page');}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>音术 Super DJ Mix · 制作台</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
+<link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<div class="fsShell">
+  <aside class="fsRail">
+    <div class="railBrand">
+      <strong>音术</strong>
+      <small>Super DJ Mix</small>
+    </div>
+
+    <nav class="railNav">
+      <div class="fsNavSection">现场</div>
+      <button type="button">现场</button>
+      <button type="button" class="active">制作台</button>
+      <button type="button">导出任务 · 0</button>
+      <div class="fsNavSection">素材</div>
+      <button type="button">素材库</button>
+    </nav>
+
+    <div class="railBottom">
+      <button class="railAccount" id="btnAccount" type="button">
+        <span class="avatar" id="accAvatar">夜</span>
+        <span class="accInfo">
+          <b id="accName">加载中…</b>
+          <small id="accPlan">PRO</small>
+        </span>
+      </button>
+      <div class="railCredits">
+        <span>积分余额</span>
+        <b id="accCredits">--</b>
+      </div>
+      <button id="btnRecharge" class="railRecharge" type="button">充值</button>
+      <div class="railMode">● 本地工作室模式</div>
+    </div>
+  </aside>
+
+  <div class="fsMain">
+    <header class="fsTop">
+      <div class="fsModes" role="group" aria-label="制作模式">
+        <button id="fsModeMp4" class="selected" type="button" aria-pressed="true">MP4 制作</button>
+        <button id="openLive" type="button" title="打开 Serato 现场预览浮窗（现场 · 免费）">现场 · 免费</button>
+      </div>
+      <div class="fsTitle">
+        <b>制作台</b>
+        <small>歌词视频工程</small>
+      </div>
+      <div class="fsTopActions">
+        <button id="btnPropsToggle" class="fsPropsToggle" type="button" aria-pressed="false">属性</button>
+        <button id="btnStudioSettings" type="button" title="工程与设置">设置</button>
+        <button id="btnProjSave" type="button" aria-label="保存当前工程" title="保存当前工程">保存</button>
+        <button id="btnExportTasks" type="button" title="打开导出任务">导出任务 · 0</button>
+        <button id="btnExportTop" class="fsPrimary" type="button">导出</button>
+      </div>
+    </header>
+
+    <div class="fsToolbar">
+      <label class="fsBtn" for="file" id="flowImport">导入媒体</label>
+      <button id="btnRun" class="fsPrimary" type="button" disabled>AI 识别歌词</button>
+      <button id="btnReview" type="button">校对歌词</button>
+      <button id="btnStageTop" type="button">现场歌词</button>
+      <button id="btnHelp" type="button" title="新手引导与快捷键 (?)" hidden>? 帮助</button>
+      <span class="fsToolbarHint" id="tip"></span>
+    </div>
+
+    <div class="fsLiveBar" id="liveFollow" hidden>
+      <i class="fsLiveDot"></i>
+      <b id="liveFollowTitle">现场曲目</b>
+      <button id="liveFollowNoFile" class="fsLiveNoFile" type="button" hidden>⚠ 没找到这首歌的音频文件 · 查看解决方法</button>
+      <span id="liveFollowMeta"></span>
+      <button id="liveFollowLoad" class="fsLiveBtn" type="button" hidden>载入工程</button>
+      <button id="liveFollowFix" class="fsLiveBtn primary" type="button" hidden>补歌词</button>
+      <button id="liveFollowClose" class="fsLiveClose" type="button" title="收起">×</button>
+    </div>
+
+    <div class="fsStatus">
+      <span>已恢复本机会话 · 余额待核对</span>
+      <span>剩余识别额度：<b id="accCreditsTop">--</b> 积分</span>
+      <span>本机网络可用 <i>(服务待核)</i></span>
+      <span>批量：任务待核</span>
+      <button type="button" class="fsEcoBtn" id="btnStudioEco">省资源</button>
+    </div>
+
+    <main class="fsStudio">
+      <section class="fsPanel">
+        <div class="resourceTabs" role="tablist" aria-label="编辑资源">
+          <button type="button" class="active" data-resource-tab="media" aria-pressed="true">媒体库</button>
+          <button type="button" data-resource-tab="lyrics" aria-pressed="false">歌词</button>
+          <button type="button" data-resource-tab="text" aria-pressed="false">文字</button>
+          <button type="button" data-resource-tab="templates" aria-pressed="false">模板</button>
+        </div>
+
+        <div class="resourceBody">
+          <section class="resourcePage" data-resource-page="media" aria-label="媒体库">
+            <div class="studioMaterialHub" aria-label="MP4 画面素材">
+              <div class="studioMaterialIntro">
+                <strong>MP4 画面素材</strong>
+                <small>已有素材直接使用；商场可先试看、再查看价格与权益。</small>
+              </div>
+              <div class="studioMaterialActions">
+                <button type="button" id="hubMyMaterials">我的素材</button>
+                <button type="button" id="hubMall">素材商场</button>
+              </div>
+            </div>
+
+            <div class="studioMediaImportRow">
+              <button type="button" class="studioMediaImport" id="hubMediaImport">
+                <b>导入媒体</b>
+                <span>音乐、视频、图片，也可直接拖到下方时间轴</span>
+              </button>
+              <button type="button" class="studioFolderImport" id="hubImportFolder">导入素材文件夹</button>
+              <input type="file" id="mediaFolderInput" accept="audio/*,video/*,image/*,.flac,.aiff,.m4a" webkitdirectory multiple hidden />
+            </div>
+
+            <details class="panelGroup" open>
+              <summary>当前音乐 · 点击更换</summary>
+              <div id="drop" class="drop studio-current-audio">
+                <input id="file" type="file" accept="audio/*,video/*" hidden />
+                <div class="dropInner">
+                  <span class="big">＋</span>
+                  <b>当前音乐 · 点击更换</b>
+                  <small>支持 mp3 / wav / flac / m4a / aac / ogg / opus …</small>
+                </div>
+              </div>
+              <button type="button" id="hubRecognize" class="studio-recognize-shortcut">AI 识别歌词</button>
+            </details>
+
+            <details class="studio-arrangement" open>
+              <summary>背景排列</summary>
+              <div class="stylebar studioArrangeBar">
+                <label>排列方式
+                  <select id="libArrangeMode">
+                    <option value="equal">全部素材均分歌曲时长</option>
+                    <option value="fixed">按每段秒数轮换素材</option>
+                  </select>
+                </label>
+                <label>每段 <input id="libInterval" type="number" min="1" max="600" value="10" /> 秒</label>
+                <button type="button" id="libArrangeBtn">均匀排列</button>
+                <button type="button" id="libTileBtn">循环铺满</button>
+                <button type="button" id="libTlImportBtn">导入画面素材</button>
+              </div>
+              <p class="studioArrangeStatus" id="libArrangeStatus">拖入音乐、视频或图片，自动分到对应轨道；导入不会自动扣费识别。</p>
+            </details>
+          </section>
+
+          <section class="resourcePage" data-resource-page="lyrics" aria-label="歌词" hidden>
+            <details class="panelGroup" open>
+              <summary>1 · 音乐与 AI 识别</summary>
+              <label class="propImport studioLyricMusic" for="file">
+                <b>♪ 导入歌曲 / 当前音乐</b>
+                <span id="audioNameInline">MP3、WAV、M4A 或含音轨的 MP4</span>
+              </label>
+            </details>
+            <details class="panelGroup" open>
+              <summary>AI 识别</summary>
+              <div class="engineNote">识别服务由服务端统一调度，按 <b>1 积分 / 分钟</b>计费，缓存命中与识别失败不扣。</div>
+              <div class="urlBox" id="urlBox" hidden>
+                <label class="field">
+                  <span>公网可访问的音频链接</span>
+                  <input id="audioUrl" type="text" placeholder="https://example.com/song.mp3" spellcheck="false" />
+                </label>
+              </div>
+              <div class="opt" id="optReuse">
+                <label><input id="reuse" type="checkbox" checked /> 相同文件复用上次结果（不重复扣费）</label>
+              </div>
+              <div class="costLine" id="costHint">本地识别 · 按 1 积分 / 分钟计费</div>
+              <div class="progress" id="progress" hidden>
+                <div class="bar"><i id="bar"></i></div>
+                <span id="progressText">准备中…</span>
+              </div>
+            </details>
+
+            <details class="panelGroup" open>
+              <summary>歌词文件与导出规格</summary>
+              <div class="projBox" id="projBox">
+                <div class="row">
+                  <input id="projName" type="text" placeholder="工程名称（默认用歌名）" spellcheck="false" />
+                </div>
+                <div class="opt">
+                  <label><input id="autoSave" type="checkbox" checked /> 编辑后自动保存（防丢工作）</label>
+                </div>
+                <div class="row">
+                  <input id="projSearch" type="search" placeholder="搜索工程名 / 音频名" spellcheck="false" autocomplete="off" />
+                </div>
+                <div class="projList" id="projList"><div class="muted">加载中…</div></div>
+                <hr />
+                <div class="impGrid">
+                  <label class="field">
+                    <span>音频文件</span>
+                    <input id="impAudio" type="file" accept="audio/*,video/*" />
+                  </label>
+                  <label class="field">
+                    <span>歌词文件（LRC / SRT / ASS / VTT / JSON）</span>
+                    <input id="impLyrics" type="file" accept=".lrc,.srt,.ass,.ssa,.vtt,.txt,.json" />
+                  </label>
+                </div>
+                <div class="row">
+                  <button id="btnImport" class="primary" type="button" disabled>导入歌词（不花识别费）</button>
+                  <span id="impMsg" class="muted"></span>
+                </div>
+                <div class="row txtRow">
+                  <span class="muted">导出文本：</span>
+                  <button id="btnLrc" class="ghost sm" type="button" disabled>下载 .lrc</button>
+                  <button id="btnSrt" class="ghost sm" type="button" disabled>下载 .srt</button>
+                  <button id="btnAss" class="ghost sm" type="button" disabled>下载 .ass</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="panelGroup" open>
+              <summary>歌词校对与现场歌词</summary>
+              <div class="studioLyricActions">
+                <button type="button" id="btnLocateLyric" class="ghost sm">定位当前</button>
+                <button type="button" id="btnSplitPunct" class="ghost sm" title="按已有标点与明显停顿整理分句">整理分句</button>
+                <button type="button" id="btnSaveLiveLyrics" class="ghost sm">保存现场歌词</button>
+                <button type="button" id="btnLoadLiveLyrics" class="ghost sm">读取本地歌词</button>
+                <button type="button" id="btnRestoreLiveLyrics" class="ghost sm">恢复上一版</button>
+              </div>
+              <p class="note studioLyricStatus" id="liveLyricStatus">需先关联素材库中的原音乐；更新只影响现场歌词副本，不会重新识别或上传。</p>
+              <p class="note">歌词校正、时间轴与分页可在中间编辑区直接操作；支持撤销 / 重做、拆分句 / 合并下一句 / 删除。</p>
+            </details>
+          </section>
+
+          <section class="resourcePage" data-resource-page="text" aria-label="文字" hidden>
+            <div class="studioSectionHead"><b>歌曲卡片（文字）</b><small>默认 30s 出现、45s 消失；未填写内容时不显示卡片</small></div>
+            <label class="field"><span>歌名</span><input id="songCardTitle" type="text" placeholder="例如：今夜星光" maxlength="60" /></label>
+            <label class="field"><span>歌手</span><input id="songCardArtist" type="text" placeholder="例如：DJ 阿夜" maxlength="60" /></label>
+            <label class="field"><span>视频制作人</span><input id="songCardProducer" type="text" placeholder="例如：音术 Super DJ Mix" maxlength="60" /></label>
+            <div class="two">
+              <label class="field"><span>本首起点（秒）</span><input id="songCardStart" type="number" min="0" step="0.1" value="0" /></label>
+              <label class="field"><span>出现时间（秒）</span><input id="songCardShow" type="number" min="0" step="0.1" value="30" /></label>
+              <label class="field"><span>消失时间（秒）</span><input id="songCardHide" type="number" min="0" step="0.1" value="45" /></label>
+            </div>
+            <div class="row">
+              <button type="button" id="btnCardSetNext" class="ghost sm">设为下一首起点</button>
+              <button type="button" id="btnCardRemove" class="ghost sm">移除卡片</button>
+            </div>
+            <p class="note" id="songCardHint">默认 30s 出现、45s 消失；出现在画面左上安全区域，导出视频与现场预览共用。</p>
+          </section>
+
+          <section class="resourcePage" data-resource-page="templates" aria-label="模板" hidden>
+            <div class="studioSectionHead"><b>文字与样式模板</b><small>保存当前音乐将保留当前字幕样式与导出画质设置。</small></div>
+            <div class="studioTemplateForm">
+              <input id="templateName" type="text" placeholder="模板名称，例如：夜场氛围" maxlength="30" spellcheck="false" />
+              <button type="button" id="btnTemplateSave" class="primary">保存当前设置</button>
+              <button type="button" id="btnTemplateApply" class="ghost">应用选中模板</button>
+            </div>
+            <div class="studioTemplateList" id="templateList"><div class="templateEmpty">还没有模板。先调好字幕样式，再点「保存当前设置」。</div></div>
+          </section>
+        </div>
+
+        <div id="studioLegacyAccount" hidden>
+          <span class="avatar lg" id="accAvatarLg">夜</span>
+          <b id="accNameLg">加载中…</b>
+          <small id="accIdLg">ID --</small>
+          <small id="accPlanLg">PRO 年卡</small>
+          <b id="accCreditsLg">--</b>
+          <button id="btnRecharge2" type="button">充值</button>
+        </div>
+      </section>
+
+      <section class="fsEditor">
+        <div class="previewTitle">画面预览 <span>16:9 · KTV 逐字预览</span></div>
+
+        <div class="previewSlot">
+          <div class="previewFrame">
+            <video id="tlPreviewVideo" class="tlPreviewMedia" muted playsinline preload="metadata" hidden></video>
+            <img id="tlPreviewImage" class="tlPreviewMedia" alt="" hidden />
+            <div class="songCardOverlay" id="songCardPreview" hidden>
+              <b id="scPreviewTitle"></b>
+              <span id="scPreviewArtist"></span>
+              <small id="scPreviewProducer"></small>
+            </div>
+            <div class="previewPlaceholder" id="previewPlaceholder">先导入歌曲，再开始 AI 识别</div>
+            <div id="studioLogoPreview" class="studioLogoPreview" hidden aria-label="Logo 预览">
+              <img id="studioLogoImage" alt="Logo" draggable="false" />
+              <video id="studioLogoVideo" muted loop playsinline hidden></video>
+            </div>
+            <div class="stage" id="stage" hidden>
+              <div class="stagePrev" id="stagePrev"></div>
+              <div class="stageNow" id="stageNow"></div>
+              <div class="stageNext" id="stageNext"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="player" id="player">
+          <audio id="audio" preload="metadata"></audio>
+
+          <div class="transport">
+            <button id="btnPlay" class="play" type="button" title="播放/暂停">▶ 试听</button>
+            <span class="clock" id="clock">00:00.00 / 00:00.00</span>
+            <label class="speed">
+              速度
+              <select id="speed">
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+              </select>
+            </label>
+            <label class="chk"><input id="follow" type="checkbox" checked /> 自动滚动</label>
+          </div>
+
+          <div class="scrub" id="scrub">
+            <div class="scrubTrack">
+              <div class="scrubFill" id="scrubFill"></div>
+              <div class="scrubMarks" id="scrubMarks"></div>
+            </div>
+            <div class="scrubHead" id="scrubHead"></div>
+            <div class="segHandle start" id="segStart" hidden title="拖动调整本句开始"></div>
+            <div class="segHandle end" id="segEnd" hidden title="拖动调整本句结束"></div>
+          </div>
+        </div>
+
+        <div class="resultHead" id="resultHead" hidden>
+          <div>
+            <b id="resSummary"></b>
+            <small id="resMeta"></small>
+          </div>
+          <div class="row">
+            <button id="btnStage" class="ghost" type="button" title="打开独立的大屏输出窗口（可拖到副屏全屏）">🖥 打开大屏</button>
+            <button id="btnCopy" class="ghost" type="button">复制 LRC</button>
+            <button id="btnExport" class="ghost" type="button">导出 JSON</button>
+          </div>
+        </div>
+
+        <div class="editBar" id="editBar" hidden>
+          <div class="editRow">
+            <button id="btnUndo" class="ghost sm" type="button" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+            <button id="btnRedo" class="ghost sm" type="button" title="重做 (Ctrl+Y)">↷ 重做</button>
+            <span class="editSep"></span>
+            <span class="offsetCtl">
+              偏移
+              <button id="btnShiftM5" class="sm" type="button" title="整体提前 0.5 秒">−0.5s</button>
+              <button id="btnShiftM1" class="sm" type="button" title="整体提前 0.1 秒">−0.1s</button>
+              <b id="offsetVal">0.0s</b>
+              <button id="btnShiftP1" class="sm" type="button" title="整体延后 0.1 秒">+0.1s</button>
+              <button id="btnShiftP5" class="sm" type="button" title="整体延后 0.5 秒">+0.5s</button>
+              <button id="btnOffsetZero" class="sm ghost" type="button" title="把当前偏移写进时间轴并归零">归零</button>
+            </span>
+            <span class="editSep"></span>
+            <button id="btnPartialRecog" class="sm ghost" type="button" title="只对当前句重新识别，范围外歌词保留">局部补识别</button>
+            <button id="btnRefCalib" class="sm ghost" type="button" title="用已确认的参考歌词校正错字，并按参考句拆分">参考歌词校准</button>
+            <span class="editSep"></span>
+            <input id="searchInput" class="search" type="text" placeholder="搜索歌词…" spellcheck="false" />
+            <span id="searchCount" class="muted"></span>
+            <span id="saveState" class="saveState"></span>
+          </div>
+          <div class="editHint">
+            点击行跳转 · 双击文字编辑 · 行右侧：✎ 编辑 / 拆 分句 / 合 合并下一句 / 删 删除 ·
+            拖动时间轴上当前句两端的圆点可微调起止
+          </div>
+        </div>
+
+        <div class="lines" id="lines"></div>
+      </section>
+
+      <aside class="fsProps">
+        <h2>字幕属性</h2>
+        <div class="propsHint" id="propsHint">导入歌曲并识别后，这里会显示导出参数。</div>
+
+        <div class="propsStatic" id="propsStatic">
+          <details class="propGroup" open>
+            <summary>字幕位置</summary>
+            <div class="propRow"><span>左右偏移</span><output id="offsetXVal">0</output></div>
+            <input id="offsetX" type="range" min="-144" max="144" step="1" value="0" aria-label="左右偏移" />
+            <div class="propRow"><span>上下偏移</span><output id="offsetYVal">0</output></div>
+            <input id="offsetY" type="range" min="-600" max="60" step="1" value="0" aria-label="上下偏移" />
+            <button id="resetSubtitlePosition" type="button" class="ghost sm">恢复默认位置</button>
+            <p class="note">在右侧调整双行歌词位置；预览与导出一致，偏移单位按 1920×1080 基准。</p>
+          </details>
+
+          <details class="propGroup" open>
+            <summary>字体与基本扫色</summary>
+            <label class="propRow"><span>原色（未唱）</span><input id="baseColor" type="color" value="#ffffff" /></label>
+            <label class="propRow"><span>唱过色</span><input id="fillColor" type="color" value="#20bfff" /></label>
+            <label class="propRow"><span>字号</span><input id="fontSize" type="number" min="32" max="96" value="95" /></label>
+            <label class="propRow"><span>字体</span>
+              <select id="fontFamily">
+                <option value="PingFang SC">苹方（简体）</option>
+                <option value="Hiragino Sans GB">冬青黑体</option>
+                <option value="Heiti SC">黑体（简体）</option>
+                <option value="Songti SC">宋体（简体）</option>
+                <option value="Kaiti SC">楷体（简体）</option>
+                <option value="PingFang TC">苹方（繁体）</option>
+                <option value="Heiti TC">黑体（繁体）</option>
+                <option value="Songti TC">宋体（繁体）</option>
+                <option value="Kaiti TC">楷体（繁体）</option>
+                <option value="Smiley Sans">得意黑 Smiley Sans</option>
+                <option value="Anton">Anton</option>
+                <option value="Arial">Arial</option>
+                <option value="Georgia">Georgia</option>
+                <option value="Times New Roman">Times New Roman</option>
+              </select>
+            </label>
+          </details>
+
+          <details class="propGroup">
+            <summary>扫色与入退场</summary>
+            <label class="chk"><input id="wordMode" type="checkbox" checked /> 逐字扫色</label>
+            <label class="chk"><input id="countdown" type="checkbox" checked /> 四点倒数</label>
+          </details>
+
+          <details class="propGroup">
+            <summary>三色渐变扫色</summary>
+            <label class="chk"><input id="gradientMode" type="checkbox" /> 三色渐变扫色</label>
+            <label class="propRow"><span>左下</span><input id="gradientLeft" type="color" value="#b000c8" /></label>
+            <label class="propRow"><span>中间</span><input id="gradientMiddle" type="color" value="#7051d6" /></label>
+            <label class="propRow"><span>右上</span><input id="gradientRight" type="color" value="#20a8ec" /></label>
+            <p class="note">开启后替代单一唱过色，原色不变。</p>
+          </details>
+
+          <details class="propGroup">
+            <summary>描边与阴影</summary>
+            <label class="propRow"><span>描边色</span><input id="outlineColor" type="color" value="#101010" /></label>
+            <label class="propRow"><span>描边粗细</span><input id="outlineWidth" type="number" min="0" max="8" step="0.5" value="3" /></label>
+            <label class="chk"><input id="fontShadow" type="checkbox" checked /> 字体阴影</label>
+          </details>
+
+          <details class="propGroup" id="studioLogoGroup">
+            <summary>Logo</summary>
+            <label class="propImport" for="logoInput">
+              <input id="logoInput" type="file" accept="image/*,video/*,.mov,.mp4,.m4v,.webm" hidden />
+              <b>导入图片 / 视频 Logo</b>
+              <span id="logoName">未选择 Logo</span>
+            </label>
+            <div class="propGrid2">
+              <label class="propRow"><span>横位置 %</span><input id="logoX" type="number" min="0" max="95" step="0.1" value="88" /></label>
+              <label class="propRow"><span>纵位置 %</span><input id="logoY" type="number" min="0" max="95" step="0.1" value="5" /></label>
+              <label class="propRow"><span>宽度 %</span><input id="logoWidth" type="number" min="1" max="60" step="0.1" value="10" /></label>
+              <label class="propRow"><span>透明度 %</span><input id="logoOpacity" type="number" min="0" max="100" step="1" value="96" /></label>
+            </div>
+            <button id="removeLogo" type="button" class="ghost sm">移除 Logo</button>
+            <p class="note" id="logoStatus">在画面里拖动 Logo 或输入百分比定位；视频静音循环，导出时自动合成。</p>
+          </details>
+        </div>
+
+        <div class="exportBox" id="exportBox" hidden>
+          <details class="propGroup" open>
+            <summary>字幕位置与画质</summary>
+            <div class="two">
+              <label class="field">
+                <span>分辨率</span>
+                <select id="exRes">
+                  <option value="1920x1080">1920 × 1080（横屏）</option>
+                  <option value="1280x720">1280 × 720（横屏 · 快）</option>
+                  <option value="1080x1920">1080 × 1920（竖屏 · 抖音）</option>
+                  <option value="720x1280">720 × 1280（竖屏 · 快）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>字幕位置</span>
+                <select id="exAlign">
+                  <option value="middle">画面居中</option>
+                  <option value="bottom">底部</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>编码器</span>
+              <select id="exEncoder">
+                <option value="auto">自动（优先硬件）</option>
+                <option value="cpu">CPU · libx264（兼容最好）</option>
+                <option value="hardware">硬件加速（NVENC / QSV / AMF）</option>
+              </select>
+              <small id="exEncoderHint">检测中…</small>
+            </label>
+
+            <label class="field">
+              <span>画质</span>
+              <select id="exQuality">
+                <option value="18">高（CRF/CQ 18，文件较大）</option>
+                <option value="20" selected>标准（CRF/CQ 20）</option>
+                <option value="24">小体积（CRF/CQ 24）</option>
+                <option value="28">极小（CRF/CQ 28，适合预览）</option>
+              </select>
+              <small id="exQualityHint">CPU 用 CRF，NVENC / QSV 用 CQ / 全局质量</small>
+            </label>
+          </details>
+
+          <details class="propGroup" open>
+            <summary>背景与导出</summary>
+            <label class="field">
+              <span>背景</span>
+              <div class="row">
+                <select id="exBgType">
+                  <option value="color">纯色</option>
+                  <option value="image">图片</option>
+                  <option value="video">视频（自动循环铺满）</option>
+                  <option value="material">素材库（已购）</option>
+                </select>
+                <input id="exBgColor" type="color" value="#000000" title="纯色背景" />
+                <button id="exBgPick" class="ghost" type="button">选择文件</button>
+                <input id="exBgFile" type="file" accept="image/*,video/*" hidden />
+              </div>
+              <select id="exBgMaterial" hidden></select>
+              <small id="exBgName">未选文件时用纯色背景</small>
+            </label>
+
+            <div class="tlPanel">
+              <div class="tlHead">
+                <b>背景时间轴</b>
+                <span id="tlStatus">未启用，导出使用上面的单一背景</span>
+              </div>
+              <div class="tlAddRow">
+                <button id="btnTlImport" class="ghost" type="button">导入本地素材</button>
+                <input id="tlImportFile" type="file" accept="video/*,image/*" multiple hidden />
+                <span id="tlImportHint">可一次多选视频 / 图片</span>
+              </div>
+              <div class="tlAddRow">
+                <select id="tlAsset"><option value="">读取已购素材…</option></select>
+                <button id="btnTlAdd" class="ghost" type="button">加到末尾</button>
+                <button id="btnTlFill" class="ghost" type="button">铺满全曲</button>
+                <button id="btnTlClear" class="ghost" type="button">清空</button>
+              </div>
+              <div class="tlArrangeRow">
+                <select id="tlArrangeMode">
+                  <option value="equal">全部素材均分歌曲时长</option>
+                  <option value="fixed">按每段秒数轮换素材</option>
+                </select>
+                <label>每段 <input id="tlInterval" type="number" min="1" max="600" value="10" /> 秒</label>
+                <button id="btnTlArrange" class="ghost" type="button">均匀排列</button>
+                <button id="btnTlTile" class="ghost" type="button">循环铺满</button>
+              </div>
+              <div class="tlTools">
+                <button id="btnTlSplit" class="ghost" type="button">分割</button>
+                <button id="btnTlDelete" class="ghost" type="button">删除</button>
+                <button id="btnTlUndo" class="ghost" type="button">撤销</button>
+                <button id="btnTlRedo" class="ghost" type="button">重做</button>
+                <button id="btnTlFit" class="ghost" type="button">适配宽度</button>
+                <label>缩放 <input id="tlZoom" type="range" min="4" max="80" value="18" /></label>
+              </div>
+              <div class="tlScroll" id="tlScroll">
+                <div class="tlTrack" id="tlTrack"><span class="tlEmpty">把已购素材加到时间轴；音乐和歌词不随剪辑移动</span></div>
+              </div>
+              <div class="tlHint" id="tlHint">点击片段选中；拖动两端裁剪；分割按当前播放位置。空白处导出为黑场。也可以把本地视频 / 图片直接拖进此面板。</div>
+              <div class="tlInspector" id="tlInspector" hidden>
+                <b id="tlSelectedName">未选中片段</b>
+                <label>源视频入点 <input id="tlSourceIn" type="text" inputmode="decimal" placeholder="0.00" /></label>
+                <label>源视频出点 <input id="tlSourceOut" type="text" inputmode="decimal" placeholder="30.00" /></label>
+                <button id="btnTlApplySource" class="ghost" type="button">应用</button>
+                <span class="tlInspectorHint">秒或 0:12.5；只改当前片段，可撤销</span>
+              </div>
+            </div>
+
+            <div class="styleSummary" id="exStyle"></div>
+
+            <div class="row">
+              <button id="btnExportMp4" class="primary" type="button">开始导出</button>
+              <button id="btnExportCancel" class="ghost" type="button" hidden>取消</button>
+              <a id="btnDownload" class="dl" hidden>⬇ 下载 MP4</a>
+            </div>
+
+            <div class="progress" id="exProgress" hidden>
+              <div class="bar"><i id="exBar"></i></div>
+              <span id="exText">准备中…</span>
+            </div>
+
+            <div class="expHistory">
+              <div class="expHistoryTitle">导出记录（重启后保留）</div>
+              <div class="projList" id="exHistory"><div class="muted">加载中…</div></div>
+            </div>
+          </details>
+        </div>
+      </aside>
+    </main>
+
+    <div class="fsTimeline" id="fsTimeline">
+      <div class="fsTimelineEmpty">背景时间轴加载中…</div>
+    </div>
+
+    <section id="studioWorkspace" class="wsWorkspace" hidden>
+      <div class="wsCard">
+        <div class="wsHead">
+          <h2 id="wsTitle">导出任务</h2>
+          <button id="wsBackStudio" class="ghost" type="button">收起</button>
+        </div>
+        <div id="wsBody" class="wsBody">加载中…</div>
+      </div>
+    </section>
+
+    <footer class="fsFooter">
+      <div class="fsExportBar">
+        <div class="fsExportInfo"><b>准备导出</b><span id="exportBarSummary">请先导入歌曲和歌词</span></div>
+        <button id="btnExportBar" type="button">导出 MP4</button>
+      </div>
+      <div class="fsFooterMeta">
+        <span>本地素材 · 原文件保持不变 · 本地工作室模式</span>
+        <span id="envInfo" class="fsEnv"></span>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<dialog id="studioSettingsDialog" class="studioSettingsDialog" aria-label="工程与设置">
+  <div class="settingsHead">
+    <h2>工程与设置</h2>
+    <button id="btnSettingsClose" type="button">关闭</button>
+  </div>
+  <section class="steps" aria-label="工程操作">
+    <button id="btnNewProject" type="button">新建下一首</button>
+    <button id="btnSettingsSave" type="button">保存工程</button>
+    <button id="btnSettingsOpen" type="button">打开工程</button>
+    <button id="btnRecoverProject" type="button">恢复自动保存</button>
+    <span id="projectStatus" role="status"></span>
+  </section>
+  <div class="settingsGrid">
+    <button id="btnSettingsHelp" type="button">帮助与快捷键</button>
+    <button id="btnSettingsTemplates" type="button">模板与样式</button>
+  </div>
+  <p class="note">保存 / 打开 / 恢复自动保存集中在这里；歌词样式在右侧「字幕属性」实时调整，预览与导出一致。</p>
+</dialog>
+
+<dialog class="liveDialog" id="liveDialog" aria-label="Serato 现场预览">
+  <div class="livePanelTools">
+    <strong>现场预览 · 拖动此处移动</strong>
+    <button type="button" data-fold>收起</button>
+    <button type="button" data-reset>恢复大小</button>
+    <button type="button" data-close>断开并返回制作台</button>
+  </div>
+  <p role="status">拖动、缩放、收起不影响大屏与歌词；仅“断开并返回制作台”会停止接收。</p>
+  <iframe title="Serato 现场画面" allow="fullscreen"></iframe>
+</dialog>
+
+<div class="modalMask" id="accountModal" hidden>
+  <div class="modal">
+    <div class="modalHead">
+      <b>账号与积分</b>
+      <button id="btnAccClose" class="ghost sm" type="button">关闭</button>
+    </div>
+
+    <div class="accountCloudBox" id="studioCloudBox"></div>
+
+    <div class="accProfile">
+      <span class="avatar xl" id="accAvatarXl">夜</span>
+      <div>
+        <b id="accNameXl">加载中…</b>
+        <div class="muted" id="accIdXl">ID --</div>
+        <div class="muted" id="accPhoneXl">--</div>
+      </div>
+      <div class="accBalance big">
+        <b id="accCreditsXl">--</b>
+        <small>积分</small>
+      </div>
+    </div>
+
+    <div class="accStats" id="accStats"></div>
+
+    <div class="modalSub">设备绑定 <span class="muted" id="deviceMeta"></span></div>
+    <div class="ledger" id="deviceList"><div class="muted">加载中…</div></div>
+    <div class="row">
+      <button id="btnBindDevice" class="primary" type="button">绑定此设备</button>
+      <button id="btnUnbindOthers" class="ghost" type="button">解绑其他设备</button>
+      <span class="muted">最多 3 台 · 投屏授权按设备生效</span>
+    </div>
+
+    <div class="modalSub">积分流水</div>
+    <div class="ledger" id="accLedger"><div class="muted">加载中…</div></div>
+
+    <div class="modalSub">积分充值</div>
+    <div class="packages" id="accPackages"></div>
+  </div>
+</div>
+
+<dialog id="refModal" style="max-width:680px;width:min(680px,94vw);border:1px solid #2c3444;border-radius:16px;background:#141a24;color:#e8edf7;padding:20px 22px">
+  <h2 style="margin:0 0 6px">参考歌词校准</h2>
+  <div class="muted" id="refMeta" style="font-size:13px;line-height:1.6">参考歌词会绑定当前歌曲的音频指纹（SHA-256），确认后才保存到本机。</div>
+  <textarea id="refText" rows="9" spellcheck="false" placeholder="每行一句参考歌词，例如：&#10;今夜灯光闪耀&#10;跟我一起摇摆" style="width:100%;margin-top:10px;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #2c3444;background:#0b1018;color:#e8edf7;font-size:14px;line-height:1.6;resize:vertical"></textarea>
+  <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13px;line-height:1.5">
+    <input id="refConfirm" type="checkbox" style="margin-top:3px" />
+    <span>我确认上面的文本就是当前这首歌的参考歌词（只用于校正识别文本与分句，不改动音频）</span>
+  </label>
+  <div class="row" style="margin-top:12px;display:flex;gap:10px;align-items:center">
+    <button id="btnRefApply" class="primary" type="button">确认并校准</button>
+    <button id="btnRefClose" class="ghost" type="button">关闭</button>
+    <span class="muted" id="refMsg" style="font-size:13px"></span>
+  </div>
+  <div id="refChanges" style="margin-top:10px;max-height:220px;overflow:auto;font-size:13px;line-height:1.6"></div>
+</dialog>
+
+<dialog id="helpModal" style="max-width:620px;border:1px solid #2c3444;border-radius:16px;background:#141a24;color:#e8edf7;padding:22px 24px">
+  <h2 style="margin:0 0 6px">三步做出第一支歌词视频</h2>
+  <ol style="line-height:1.8;padding-left:22px;margin:10px 0 16px">
+    <li><b>导入媒体</b>：选择本地音频，点「AI 识别歌词」；也可以直接导入 LRC / SRT / ASS / VTT / JSON。</li>
+    <li><b>调整样式</b>：在右侧选模板、版式、字体和入退场；拖动时间轴圆点微调每句起止。</li>
+    <li><b>现场或导出</b>：点「现场歌词」开大屏，或点「导出 MP4」生成成片。</li>
+  </ol>
+  <h3 style="margin:14px 0 6px">快捷键</h3>
+  <div style="display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:14px">
+    <b>Ctrl + Z</b><span>撤销歌词编辑</span>
+    <b>Ctrl + Y</b><span>重做</span>
+    <b>Space</b><span>播放 / 暂停</span>
+    <b>← / →</b><span>前后 5 秒</span>
+    <b>Ctrl + S</b><span>保存工程</span>
+    <b>?</b><span>打开本帮助</span>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:18px">
+    <button id="btnHelpClose" type="button" style="padding:8px 16px;border-radius:8px;border:0;background:#6c5ce7;color:#fff;cursor:pointer">开始制作</button>
+  </div>
+</dialog>
+
+<script src="/timeline-core.js"></script>
+<script src="/cloud-auth.js?v=20261223a"></script>
+<script src="/app.js?v=20261223c"></script>
+<script src="/studio-ui.js"></script>
+<script src="/studio-style.js?v=20261223a"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "fbcf3690-44ff-4802-92e9-91ec166d0e41",
+      "sha256": "fd4015c4a178f450cbb5acea9ed8db5e440530a3ec234a6086c4942ae55bd32c",
+      "cacheKey": "fd4015c4a178f450cbb5acea9ed8db5e440530a3ec234a6086c4942ae55bd32c|qwen3-asr-flash-filetrans|zh",
+      "name": "4d5741fd-0571-4e33-8a56-fc2b69aca2bd.mp3",
+      "source": "library",
+      "durationMs": 4000,
+      "lineCount": 1,
+      "audioId": "9b99a85d-6afd-4035-8070-476ff02d9dae",
+      "projectId": "2f36bd9f-4fe6-4556-9304-294a96300b7f",
+      "cached": false,
+      "language": "zh",
+      "model": "qwen3-asr-flash-filetrans",
+      "createdAt": 1797345112433
+    },
+    {
+      "id": "7f789cde-c439-457e-9d66-9ee03a712c7c",
+      "sha256": "38e4f9561c4147f073f413e72cf6cfdf985aee603bdc0c91b584a2289f143322",
+      "cacheKey": "38e4f9561c4147f073f413e72cf6cfdf985aee603bdc0c91b584a2289f143322|qwen3-asr-flash-filetrans|zh",
+      "name": "451c5761-4062-4bbc-afbe-d456d2e4cd79.mp3",
+      "source": "library",
+      "durationMs": 4000,
+      "lineCount": 1,
+      "audioId": "e73d6332-abe4-487b-aacb-2e57b7dff8e1",
+      "projectId": "e101b85a-b32a-4019-ab85-fefa510dc383",
+      "cached": false,
+      "language": "zh",
+      "model": "qwen3-asr-flash-filetrans",
+      "createdAt": 1797345112318
+    },
+    {
+      "id": "7ae55d59-94e7-4c04-960f-9ffd27f9cc0e",
+      "sha256": "630e1844b60687080b0e0ee10f9558663f934891fb4ae2940584f8c1bd067231",
+      "cacheKey": "630e1844b60687080b0e0ee10f9558663f934891fb4ae2940584f8c1bd067231|qwen3-asr-flash-filetrans|zh",
+      "name": "84b55fc1-9ebe-473d-8abf-981c0ff48dee.mp3",
+      "source": "library",
+      "durationMs": 3000,
+      "lineCount": 1,
+      "audioId": "84b55fc1-9ebe-473d-8abf-981c0ff48dee",
+      "projectId": "c131f45d-feb3-417e-8ef9-3380bb6531f4",
+      "cached": true,
+      "language": "zh",
+      "model": "qwen3-asr-flash-filetrans",
+      "createdAt": 1797340125733
+    }
+  ]
+}

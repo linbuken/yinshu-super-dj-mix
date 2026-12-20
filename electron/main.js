@@ -1,0 +1,432 @@
+'use strict';
+
+/**
+ * 音术 Super DJ Mix Windows/macOS 桌面入口（Electron）
+ * - 数据目录使用系统用户目录（%APPDATA%/YinshuDJ/data 或 ~/Library/Application Support/YinshuDJ/data）
+ * - 首次启动从内置 seed-data 复制演示数据，并生成新的云端设备 UUID
+ * - 本地服务使用随机可用端口，避免与开发服务 10850 冲突
+ * - 支持 --smoke 自检模式：启动服务、校验 /api/status 与 /live.html 后退出，用于打包验收
+ */
+
+const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const os = require('node:os');
+const { createUpdater } = require('./updater');
+
+const APP_NAME = '音术 Super DJ Mix';
+const SMOKE = process.argv.includes('--smoke');
+const UPDATE_SMOKE = process.argv.includes('--update-smoke');
+const ROOT = path.resolve(__dirname, '..');
+const PRELOAD = path.join(__dirname, 'preload.js');
+// 窗口图标：优先使用 public/brand 下的透明底品牌图（打包后随 files 一起带入）
+const APP_ICON = path.join(ROOT, 'public', 'brand', 'logo-256.png');
+
+function buildDialogFilters(accept) {
+  const raw = String(accept || '').toLowerCase().trim();
+  if (!raw) return [];
+  const groups = [];
+  const exts = [];
+  const add = (list) => list.forEach((e) => { if (!exts.includes(e)) exts.push(e); });
+  if (raw.includes('audio/') || raw.includes('.mp3')) add(['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg']);
+  if (raw.includes('video/') || raw.includes('.mp4') || raw.includes('.mov')) add(['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v']);
+  if (raw.includes('image/') || raw.includes('.png')) add(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg']);
+  for (const m of raw.matchAll(/\.([a-z0-9]{1,8})/g)) add([m[1]]);
+  if (exts.length) groups.push({ name: '支持的文件', extensions: exts });
+  groups.push({ name: '所有文件', extensions: ['*'] });
+  return groups;
+}
+
+function registerNativePicker() {
+  ipcMain.handle('yinshu:dialog:open', async (event, options) => {
+    const opts = options && typeof options === 'object' ? options : {};
+    const senderUrl = (event && event.senderFrame && event.senderFrame.url) || (event && event.sender && event.sender.getURL && event.sender.getURL()) || '';
+    let trusted = false;
+    try {
+      const u = new URL(senderUrl);
+      trusted = u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
+    } catch (e) { trusted = false; }
+    if (!trusted) return { canceled: true, paths: [], error: '仅允许本机页面调用文件选择器' };
+
+    const isFolder = opts.mode === 'folder';
+    const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+    const properties = isFolder ? ['openDirectory', 'createDirectory'] : ['openFile'];
+    if (opts.multiple) properties.push('multiSelections');
+    const filters = isFolder ? [] : buildDialogFilters(opts.accept);
+    const dialogOptions = {
+      title: String(opts.title || (isFolder ? '选择文件夹' : '选择文件')).slice(0, 60),
+      buttonLabel: '选择',
+      properties,
+      filters: filters.length ? filters : undefined
+    };
+    const res = win && !win.isDestroyed()
+      ? await dialog.showOpenDialog(win, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions);
+    return { canceled: !!res.canceled, paths: Array.isArray(res.filePaths) ? res.filePaths : [] };
+  });
+}
+
+let mainWindow = null;
+let httpServer = null;
+let serverPort = 0;
+let logFile = '';
+let quitting = false;
+let updater = null;
+
+function setupPaths() {
+  let appDataRoot;
+  if (process.platform === 'win32') {
+    appDataRoot = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  } else if (process.platform === 'darwin') {
+    appDataRoot = path.join(os.homedir(), 'Library', 'Application Support');
+  } else {
+    appDataRoot = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  }
+  const baseDir = path.join(appDataRoot, 'YinshuDJ');
+  const dataDir = path.join(baseDir, 'data');
+  const logsDir = path.join(baseDir, 'logs');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(logsDir, { recursive: true });
+  try { app.setPath('userData', baseDir); } catch (e) {}
+  process.env.LYRICLAB_DATA = dataDir;
+  logFile = path.join(logsDir, 'main.log');
+  return { baseDir, dataDir, logsDir };
+}
+
+function log(msg) {
+  const line = `[${new Date().toISOString()}] ${msg}\n`;
+  try {
+    if (logFile) fs.appendFileSync(logFile, line);
+  } catch (e) {}
+  try { process.stdout.write(line); } catch (e) {}
+}
+
+function copyDirIfMissing(src, dst) {
+  if (!fs.existsSync(src)) return;
+  fs.mkdirSync(dst, { recursive: true });
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) copyDirIfMissing(s, d);
+    else if (!fs.existsSync(d)) fs.copyFileSync(s, d);
+  }
+}
+
+function readJsonSafe(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+}
+
+function ensureCloudConfig(dataDir) {
+  const file = path.join(dataDir, 'cloud-config.json');
+  let cfg = readJsonSafe(file);
+  if (!cfg || typeof cfg !== 'object') {
+    cfg = {
+      mode: 'cloud',
+      baseUrl: 'https://cs.vduola.cn',
+      aid: 20,
+      deviceUuid: crypto.randomUUID(),
+      deviceName: (os.hostname() || 'Windows PC') + ' 音术 Super DJ Mix',
+      autoSync: true
+    };
+  } else {
+    let changed = false;
+    if (!cfg.baseUrl) { cfg.baseUrl = 'https://cs.vduola.cn'; changed = true; }
+    if (!Number(cfg.aid)) { cfg.aid = 20; changed = true; }
+    if (!cfg.deviceUuid) { cfg.deviceUuid = crypto.randomUUID(); changed = true; }
+    if (!cfg.deviceName) { cfg.deviceName = (os.hostname() || 'Windows PC') + ' 音术 Super DJ Mix'; changed = true; }
+    if (!cfg.mode) { cfg.mode = 'cloud'; changed = true; }
+    if (changed) fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+  }
+  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+  return cfg;
+}
+
+function prepareDataDir(dataDir) {
+  const marker = path.join(dataDir, '.seeded-v1');
+  const seedDir = path.join(ROOT, 'seed-data');
+  if (!fs.existsSync(marker)) {
+    log('seeding data from ' + seedDir + ' -> ' + dataDir);
+    copyDirIfMissing(seedDir, dataDir);
+    // 不携带开发用登录态
+    try { fs.unlinkSync(path.join(dataDir, 'cloud-session.json')); } catch (e) {}
+    try { fs.unlinkSync(path.join(dataDir, 'secrets.bin')); } catch (e) {}
+    ensureCloudConfig(dataDir);
+    try { fs.writeFileSync(marker, new Date().toISOString()); } catch (e) {}
+  } else {
+    ensureCloudConfig(dataDir);
+  }
+  // 确保关键子目录存在
+  for (const sub of ['audio', 'projects', 'exports', 'tmp', 'subtitles', 'converts', 'medleys', 'separated', 'hls', 'screen-photos', 'logo-videos', 'recognition-cache', 'references', 'performance']) {
+    try { fs.mkdirSync(path.join(dataDir, sub), { recursive: true }); } catch (e) {}
+  }
+}
+
+async function startLocalServer() {
+  const serverModule = require(path.join(ROOT, 'src', 'server.js'));
+  if (typeof serverModule.start !== 'function') {
+    throw new Error('src/server.js 未导出 start()');
+  }
+  httpServer = serverModule.start({ port: 0 });
+  log('local server starting (port 0)');
+  await new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      if (err) reject(err); else resolve();
+    };
+    if (httpServer.listening) return finish();
+    httpServer.once('listening', () => finish());
+    httpServer.once('error', (err) => finish(err));
+    // server.js 自身会对 listen error 调用 process.exit(1)，这里兜底超时
+    setTimeout(() => finish(new Error('本地服务启动超时')), 15000);
+  });
+  serverPort = httpServer.address().port;
+  log('local server listening http://127.0.0.1:' + serverPort);
+  return serverPort;
+}
+
+function createMainWindow(port) {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    minWidth: 1100,
+    minHeight: 700,
+    title: APP_NAME,
+    icon: APP_ICON,
+    backgroundColor: '#0c1525',
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: PRELOAD,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      spellcheck: false
+    }
+  });
+  Menu.setApplicationMenu(null);
+
+  const origin = `http://127.0.0.1:${port}`;
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(origin + '/')) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 1280,
+          height: 760,
+          minWidth: 900,
+          minHeight: 600,
+          autoHideMenuBar: true,
+          backgroundColor: '#0c1525',
+          webPreferences: {
+            preload: PRELOAD,
+            contextIsolation: true,
+            nodeIntegration: false,
+            backgroundThrottling: false
+          }
+        }
+      };
+    }
+    if (/^https?:\/\//i.test(url) && !url.startsWith('http://127.0.0.1:') && !url.startsWith('http://localhost:')) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith(origin + '/') && !url.startsWith('http://localhost:' + port + '/')) {
+      event.preventDefault();
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
+    }
+  });
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = String(input.key || '').toLowerCase();
+    if (key === 'f12' || (input.control && input.shift && key === 'i')) {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.toggleDevTools();
+    } else if (key === 'f5' || (input.control && key === 'r')) {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
+    }
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+  });
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    log('window load failed: ' + code + ' ' + desc + ' ' + url);
+  });
+  mainWindow.on('closed', () => { mainWindow = null; });
+
+  mainWindow.loadURL(origin + '/live.html').catch((err) => {
+    log('loadURL error: ' + (err && err.stack || err));
+  });
+}
+
+async function runSmoke(resultDir) {
+  const origin = `http://127.0.0.1:${serverPort}`;
+  const out = { ok: false, port: serverPort, root: ROOT, dataDir: process.env.LYRICLAB_DATA, checkedAt: new Date().toISOString() };
+  try {
+    const stRes = await fetch(origin + '/api/status');
+    out.statusCode = stRes.status;
+    const stText = await stRes.text();
+    let st = null;
+    try { st = JSON.parse(stText); } catch (e) {}
+    out.statusOk = !!(stRes.ok && st);
+    out.ffmpeg = (st && st.ffmpeg && st.ffmpeg.ffmpeg) || null;
+    out.ffprobe = (st && st.ffmpeg && st.ffmpeg.ffprobe) || null;
+    out.ffmpegSource = (st && st.ffmpeg && st.ffmpeg.ffmpegSource) || null;
+    out.ffmpegOk = !!(out.ffmpeg && out.ffprobe);
+    const liveRes = await fetch(origin + '/live.html');
+    out.liveStatus = liveRes.status;
+    const liveText = await liveRes.text();
+    out.liveOk = liveRes.ok && liveText.includes('音术 Super DJ Mix');
+    const inviteRes = await fetch(origin + '/api/invite/public');
+    out.inviteStatus = inviteRes.status;
+    out.inviteOk = inviteRes.ok;
+    const cfgFile = path.join(process.env.LYRICLAB_DATA, 'cloud-config.json');
+    const cfg = readJsonSafe(cfgFile);
+    out.cloudConfigOk = !!(cfg && cfg.baseUrl && cfg.aid && cfg.deviceUuid);
+    out.seedOk = fs.existsSync(path.join(process.env.LYRICLAB_DATA, 'config.json'));
+    out.ok = !!(out.statusOk && out.ffmpegOk && out.liveOk && out.inviteOk && out.cloudConfigOk && out.seedOk);
+  } catch (e) {
+    out.error = (e && e.stack) || String(e);
+  }
+  try { fs.writeFileSync(path.join(resultDir, 'smoke-result.json'), JSON.stringify(out, null, 2)); } catch (e) {}
+  log('smoke ' + (out.ok ? 'OK' : 'FAILED') + ' ' + JSON.stringify(out));
+  return out.ok ? 0 : 1;
+}
+
+function shutdownAndExit(code) {
+  try {
+    if (httpServer) httpServer.close();
+  } catch (e) {}
+  setTimeout(() => app.exit(code), 80);
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.setName(APP_NAME);
+  const paths = setupPaths();
+  log('app boot root=' + ROOT + ' data=' + paths.dataDir + ' smoke=' + SMOKE);
+
+  process.on('uncaughtException', (err) => {
+    log('uncaughtException: ' + (err && err.stack || err));
+  });
+  process.on('unhandledRejection', (err) => {
+    log('unhandledRejection: ' + (err && err.stack || err));
+  });
+
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
+    try {
+      // 仅对本机页面开放摄像头/麦克风（祝福相册录制）、剪贴板与全屏权限
+      try {
+        const isAllowedOrigin = (u) => {
+          try {
+            const parsed = new URL(u);
+            return parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+          } catch (e) { return false; }
+        };
+        const allowedPermissions = new Set(['media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'mediaKeySystem']);
+        session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+          const u = (details && details.requestingUrl) || (wc && wc.getURL && wc.getURL()) || '';
+          callback(allowedPermissions.has(permission) && isAllowedOrigin(u));
+        });
+        session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
+          return allowedPermissions.has(permission) && isAllowedOrigin(requestingOrigin || (wc && wc.getURL && wc.getURL()) || '');
+        });
+      } catch (e) { log('permission handler setup failed: ' + (e && e.message || e)); }
+      registerNativePicker();
+      prepareDataDir(paths.dataDir);
+      updater = createUpdater({
+        app,
+        ipcMain,
+        getWindow: () => mainWindow,
+        log,
+        dataDir: paths.dataDir,
+      });
+      if (UPDATE_SMOKE) {
+        const r = await updater.check(true);
+        let downloadOk = false;
+        let downloadError = '';
+        try {
+          const st = r && r.state;
+          if (st && st.hasUpdate && st.latest && st.latest.downloadUrl) {
+            const fr = await fetch(st.latest.downloadUrl, {
+              method: 'GET',
+              headers: { Range: 'bytes=0-0', 'Accept': '*/*' },
+              signal: AbortSignal.timeout(15000),
+            });
+            downloadOk = fr.status === 200 || fr.status === 206;
+            if (!downloadOk) downloadError = 'downloadUrl HTTP ' + fr.status;
+            try { if (fr.body && fr.body.cancel) await fr.body.cancel(); } catch (e) {}
+          } else if (st && st.hasUpdate) {
+            downloadError = '该版本未配置下载地址';
+          }
+        } catch (e) { downloadError = String(e && e.message || e); }
+        const out = { ok: !!(r && r.ok), state: r && r.state, feedOk: downloadOk, downloadOk, feedError: downloadError, downloadError, checkedAt: new Date().toISOString() };
+        log('update-smoke ' + JSON.stringify(out));
+        try { process.stdout.write(JSON.stringify(out) + '\n'); } catch (e) {}
+        shutdownAndExit(r && r.ok ? 0 : 2);
+        return;
+      }
+      await startLocalServer();
+      if (SMOKE) {
+        const code = await runSmoke(paths.baseDir);
+        shutdownAndExit(code);
+        return;
+      }
+      createMainWindow(serverPort);
+      updater.startAutoCheck();
+    } catch (err) {
+      log('startup failed: ' + (err && err.stack || err));
+      if (SMOKE) {
+        try {
+          fs.writeFileSync(path.join(paths.baseDir, 'smoke-result.json'), JSON.stringify({ ok: false, error: String(err && err.stack || err) }, null, 2));
+        } catch (e) {}
+        shutdownAndExit(1);
+      } else {
+        dialog.showErrorBox('音术 Super DJ Mix 启动失败', String((err && err.message) || err) + '\n\n日志：' + logFile);
+        app.quit();
+      }
+    }
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0 && serverPort && !SMOKE) createMainWindow(serverPort);
+  });
+
+  app.on('window-all-closed', () => {
+    app.quit();
+  });
+
+  app.on('before-quit', (event) => {
+    if (quitting) return;
+    if (updater && updater.isInstalling()) {
+      quitting = true;
+      try { if (httpServer) httpServer.close(); } catch (e) {}
+      return;
+    }
+    quitting = true;
+    if (httpServer) {
+      try {
+        event.preventDefault();
+        httpServer.close(() => app.quit());
+        setTimeout(() => app.exit(0), 800);
+        return;
+      } catch (e) {}
+    }
+  });
+}

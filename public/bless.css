@@ -1,0 +1,26 @@
+:root{--bg:#08080f;--card:#14141f;--line:#2a2a3a;--txt:#f4f2ff;--muted:#918fa6;--accent:#a78bfa;--pink:#ff7ab6}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 80% 0%,#3b1f6e 0,transparent 45%),radial-gradient(circle at 0% 100%,#1c3b5e 0,transparent 40%),var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;min-height:100vh}
+.wrap{max-width:520px;margin:0 auto;padding:28px 20px 60px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.08em;color:#d8ccff}
+.brand .logo{color:var(--pink)}
+.brand small{font-size:10px;background:rgba(167,139,250,.18);border:1px solid rgba(167,139,250,.35);padding:2px 6px;border-radius:999px;color:#c4b5fd}
+h1{font-size:28px;line-height:1.2;margin:26px 0 8px}
+.sub{margin:0 0 26px;color:var(--muted);font-size:14px}
+.field{display:block;margin-bottom:16px}
+.field span{display:block;font-size:13px;color:#c9c5dd;margin-bottom:7px}
+input,textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;color:var(--txt);padding:13px 14px;font-size:16px;outline:none}
+input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(167,139,250,.14)}
+textarea{resize:vertical;min-height:110px}
+.field small{display:block;text-align:right;color:var(--muted);margin-top:6px;font-size:11px}
+#send{width:100%;border:0;border-radius:12px;padding:15px;font-size:16px;font-weight:800;color:#120a24;background:linear-gradient(135deg,#c4b5fd,#ff9ac8);box-shadow:0 12px 30px rgba(167,139,250,.25)}
+#send:active{transform:translateY(1px)}
+#send:disabled{opacity:.55}
+.msg{min-height:24px;margin-top:12px;font-size:13px;color:var(--muted);text-align:center}
+.msg.ok{color:#6ee7b7}
+.msg.err{color:#fca5a5}
+.recent{margin-top:34px;border-top:1px solid rgba(255,255,255,.08);padding-top:18px}
+.recent h2{font-size:14px;color:#c9c5dd;margin:0 0 12px}
+.rItem{background:rgba(255,255,255,.04);border-left:3px solid var(--accent);border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:14px;line-height:1.4}
+.rItem b{display:block;font-size:11px;color:#a5b4fc;margin-bottom:3px}
+.empty{color:var(--muted);font-size:13px}

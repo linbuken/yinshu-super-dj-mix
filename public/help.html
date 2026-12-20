@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>帮助与协议 · 音术 Super DJ Mix</title>
+<style>
+  :root { color-scheme: dark; --bg:#0c1525; --card:#111c2e; --line:#2c3951; --text:#e8ecf5; --text-2:#c5cfdf; --muted:#a3b1c9; --accent:#7549da; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.7 "Microsoft YaHei", system-ui, sans-serif; }
+  header { padding:22px 28px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+  header b { font-size:20px; letter-spacing:.5px; }
+  header a { color:var(--muted); text-decoration:none; margin-left:16px; }
+  header a:hover { color:var(--text); }
+  main { max-width:900px; margin:0 auto; padding:28px 22px 60px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  h2 { font-size:18px; margin:28px 0 8px; }
+  p, li { color:var(--text-2); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-top:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; }
+  .k { color:var(--muted); font-size:13px; }
+  .v { font-size:16px; margin-top:2px; }
+  .muted { color:var(--muted); }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; background:var(--surface-2); color:var(--accent-soft); font-size:12px; }
+  footer { text-align:center; padding:26px; color:var(--muted); border-top:1px solid var(--line); }
+  @media (max-width:720px){ header{position:relative;} .themeSwitchFloat{margin-left:0;} }
+</style>
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<header class="toolHead">
+  <b>音术 Super DJ Mix · 帮助中心</b>
+  <nav><a href="/live.html">首页</a><a href="/library.html">歌曲库</a></nav>
+</header>
+<main>
+  <h1>需要帮助？</h1>
+  <p class="muted">先看下面的常见问题；仍然无法解决，带上诊断包联系客服。</p>
+
+  <div class="card grid" id="supportBox">
+    <div><div class="k">客服微信</div><div class="v" id="supWechat">加载中…</div></div>
+    <div><div class="k">邮箱</div><div class="v" id="supEmail">—</div></div>
+    <div><div class="k">服务时间</div><div class="v" id="supHours">—</div></div>
+    <div><div class="k">建议</div><div class="v" id="supNote">—</div></div>
+  </div>
+
+  <h2>常见问题</h2>
+  <div class="card">
+    <p><b>识别不出歌词？</b> 先确认音频能正常播放；请确认已登录且网络正常，再重新识别。歌曲库可批量识别，失败会在状态列标红。</p>
+    <p><b>导出很慢？</b> 4K 导出会占用较多 CPU；可先导出 1080p，或在设置里选择硬件编码器。导出前请确认磁盘剩余空间。</p>
+    <p><b>大屏没有声音？</b> 大屏只负责画面和提词，音乐仍由 Serato / 播放器输出；这是为避免双重播放。</p>
+    <p><b>现场没有自动跟曲？</b> 当前支持进程检测、窗口标题探测与只读远端曲目/播放进度；真机 Serato 联调按需进行。可在舞台顶部手动选盘 A/B。</p>
+  </div>
+
+  <h2>服务条款</h2>
+  <div class="card" id="termsBox"><p class="muted">加载中…</p></div>
+
+  <h2>隐私说明</h2>
+  <div class="card" id="privacyBox"><p class="muted">加载中…</p></div>
+
+  <h2>充值与退款</h2>
+  <div class="card" id="refundBox"><p class="muted">加载中…</p></div>
+
+  <h2>诊断与反馈</h2>
+  <div class="card">
+    <p>在「歌曲库 → 诊断与维护」可以一键自检并下载脱敏诊断包。诊断包不含密钥、音频和歌词正文。</p>
+    <p><a href="/library.html?tab=diagnostics" style="color:#9d8cff">打开诊断与维护 →</a></p>
+  </div>
+</main>
+<footer>音术 Super DJ Mix · 本地歌词制作与现场提词</footer>
+<script>
+(async () => {
+  try {
+    const r = await fetch('/api/help').then(x => x.json());
+    if (!r.ok) throw new Error(r.error || '加载失败');
+    document.getElementById('supWechat').textContent = r.support.wechat;
+    document.getElementById('supEmail').textContent = r.support.email;
+    document.getElementById('supHours').textContent = r.support.hours;
+    document.getElementById('supNote').textContent = r.support.note;
+    const list = arr => '<ul>' + arr.map(x => `<li>${x}</li>`).join('') + '</ul>';
+    document.getElementById('termsBox').innerHTML = list(r.terms);
+    document.getElementById('privacyBox').innerHTML = list(r.privacy);
+    document.getElementById('refundBox').innerHTML = `<p>${r.refund}</p>`;
+  } catch (e) {
+    document.getElementById('supportBox').innerHTML = '<p>帮助信息加载失败：' + e.message + '</p>';
+  }
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

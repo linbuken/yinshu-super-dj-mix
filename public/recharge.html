@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · 充值</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<style>
+  .rcPackages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch;}
+  .rcPkg{position:relative;box-sizing:border-box;border:1px solid var(--line,#2c3951);border-radius:14px;background:var(--surface,#111c2e);padding:18px;display:flex;flex-direction:column;min-height:228px;height:100%;}
+  .rcPkg.hot{border-color:var(--accent-soft,#a78bfa);box-shadow:0 0 0 1px rgba(167,139,250,.25),0 10px 26px rgba(85,82,238,.12);}
+  .rcPkgMeta{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0;}
+  .rcPkgFoot{display:flex;flex-direction:column;gap:10px;margin-top:16px;}
+  .rcPkg .rcName{font-size:14px;font-weight:650;padding-right:46px;min-height:20px;line-height:20px;}
+  .rcPkg .rcCredits{font-size:28px;font-weight:750;line-height:1.15;color:var(--text,#e8ecf5);}
+  .rcPkg .rcCredits small{font-size:12px;font-weight:400;color:var(--muted,#a3b1c9);margin-left:4px;}
+  .rcPkg .rcPrice{display:flex;align-items:baseline;gap:8px;color:var(--muted,#a3b1c9);font-size:12px;min-height:24px;}
+  .rcPkg .rcPrice b{font-size:22px;font-weight:750;color:var(--text,#e8ecf5);letter-spacing:.2px;}
+  .rcPkg .rcBonus{align-self:flex-start;padding:2px 8px;border-radius:999px;background:rgba(74,222,128,.12);color:#4ade80;font-size:11.5px;font-weight:600;line-height:1.5;}
+  .rcPkg .btn{margin-top:0;width:100%;justify-content:center;}
+  .rcHot{position:absolute;right:12px;top:12px;}
+  .rcSummaryCard{display:flex;align-items:center;gap:26px;margin-bottom:14px;padding:18px 22px;border:1px solid var(--line,#2c3951);border-radius:14px;background:var(--surface,#111c2e);}
+  .rcBalanceBlock{display:flex;flex-direction:column;gap:4px;min-width:190px;padding-right:26px;border-right:1px solid var(--line,#2c3951);}
+  .rcBalanceBlock>span,.rcInfoItem>span{font-size:12.5px;color:var(--muted,#a3b1c9);}
+  .rcBalanceBlock>b{font-size:30px;font-weight:750;line-height:1.15;color:var(--accent-soft,#a78bfa);}
+  .rcBalanceBlock>small,.rcInfoItem>small{font-size:12px;color:var(--muted,#a3b1c9);line-height:1.4;}
+  .rcInfoBlock{display:flex;align-items:center;gap:38px;flex:1;min-width:0;flex-wrap:wrap;}
+  .rcInfoItem{display:flex;flex-direction:column;gap:4px;min-width:120px;}
+  .rcInfoItem>b{font-size:15px;font-weight:650;color:var(--text,#e8ecf5);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px;}
+  .rcModalMask{position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(2,6,23,.72);backdrop-filter:blur(4px);}
+  .rcModalMask.show{display:flex;}
+  .rcModal{width:min(390px,94vw);padding:24px 22px 20px;border:1px solid var(--line,#2c3951);border-radius:18px;background:var(--surface,#111c2e);text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.45);}
+  .rcModal h3{margin:0 0 6px;font-size:17px;color:var(--text,#e8ecf5);}
+  .rcPayAmount{font-size:28px;font-weight:750;color:var(--text,#e8ecf5);letter-spacing:.5px;}
+  .rcQrBox{width:236px;height:236px;margin:14px auto 10px;padding:8px;border-radius:14px;background:#fff;display:flex;align-items:center;justify-content:center;}
+  .rcQrBox img{display:block;width:100%;height:100%;object-fit:contain;}
+  .rcPayStatus{font-size:13px;color:var(--accent-soft,#a78bfa);min-height:20px;}
+  .rcPayStatus.ok{color:#4ade80;font-weight:650;}
+  .rcPayOrder{margin-top:6px;font-size:11.5px;color:var(--muted,#a3b1c9);word-break:break-all;}
+  .rcPayErr{margin-top:12px;padding:10px 12px;border:1px solid rgba(248,113,113,.35);border-radius:10px;background:rgba(248,113,113,.1);color:#fca5a5;font-size:12.5px;line-height:1.6;text-align:left;}
+  .rcModalActions{display:flex;gap:10px;margin-top:16px;}
+  .rcModalActions .btn{flex:1;justify-content:center;}
+  @media(max-width:820px){.rcPackages{grid-template-columns:1fr;}.rcPkg{min-height:0;}.rcSummaryCard{flex-direction:column;align-items:stretch;gap:12px;padding:14px 16px;}.rcBalanceBlock{padding:0 0 12px;border-right:0;border-bottom:1px solid var(--line,#2c3951);}.rcInfoBlock{gap:10px 14px;flex-wrap:nowrap;}.rcInfoItem{flex:1 1 0;min-width:0;}.rcInfoItem>b{font-size:14px;max-width:100%;}}
+  @media(min-width:821px) and (max-width:1020px){.rcPackages{grid-template-columns:repeat(2,minmax(0,1fr));}}
+</style>
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head><body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>充值</h1>
+        <p id="rcIntro">选择充值档位，使用微信扫一扫完成支付，积分自动到账（1 积分 = 1 分钟识别）。</p>
+      </div>
+      <div class="pageActions">
+        <a class="btn" href="/orders.html">查看订单</a>
+        <button class="btn" id="rcRefresh" type="button">刷新余额</button>
+      </div>
+    </header>
+
+    <div class="rcSummaryCard">
+      <div class="rcBalanceBlock"><span>当前积分余额</span><b data-sub-credits>--</b><small id="rcBalanceHint">充值后即时到账</small></div>
+      <div class="rcInfoBlock">
+        <div class="rcInfoItem"><span>充值账号</span><b id="rcAccountName">加载中…</b><small id="rcAccountSub">会员账号</small></div>
+        <div class="rcInfoItem"><span>支付方式</span><b>微信扫码支付</b><small>支付成功后自动到账</small></div>
+      </div>
+    </div>
+
+    <section class="pageCard">
+      <div class="sectionHead">
+        <div><h2>选择充值套餐</h2><p class="pageHint" id="rcPackagesHint">点击对应套餐创建订单并展示微信收款二维码，支付成功后积分自动到账。</p></div>
+        <span class="pageHint" id="rcStatus"></span>
+      </div>
+      <div class="rcPackages" id="rcPackages"><div class="emptyBox">正在读取套餐…</div></div>
+    </section>
+
+    <section class="pageCard" style="margin-top:14px">
+      <div class="sectionHead"><div><h2>最近账户流水</h2><p class="pageHint">与订单管理同步</p></div></div>
+      <div class="pageTable" id="rcLedger"><div class="emptyBox">加载中…</div></div>
+    </section>
+  </main>
+</div>
+<div class="rcModalMask" id="rcPayMask" aria-hidden="true">
+  <div class="rcModal" role="dialog" aria-modal="true" aria-labelledby="rcPayTitle">
+    <h3 id="rcPayTitle">微信扫码支付</h3>
+    <div class="rcPayAmount" id="rcPayAmount">¥0.00</div>
+    <div class="rcQrBox" id="rcQrBox"><img id="rcPayQr" alt="微信支付二维码" /></div>
+    <div class="rcPayStatus" id="rcPayStatus">等待扫码支付…</div>
+    <div class="rcPayOrder" id="rcPayOrder"></div>
+    <div class="rcPayErr" id="rcPayErr" hidden></div>
+    <div class="rcModalActions">
+      <button class="btn" id="rcPayClose" type="button">关闭</button>
+      <button class="btn primary" id="rcPayCheck" type="button">我已完成支付</button>
+    </div>
+  </div>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var SP = window.SubPage || { api: function(p,o){ return fetch(p,o).then(function(r){ return r.json(); }); }, esc: String, fmtTime: function(t){ return t ? new Date(t).toLocaleString() : '—'; }, toast: function(m){ alert(m); }, refreshCredits: function(){} };
+  var account = null, packages = null;
+  function ledgerRows(ledger){
+    return (ledger || []).slice(0, 8).map(function(x){
+      var amount = Number(x.amount) || 0;
+      return '<div class="pageRow"><div class="grow"><span class="nm">' + SP.esc(x.note || x.type || '记录') + '</span>' +
+        '<span class="meta">' + SP.esc(SP.fmtTime(x.at)) + ' · 余额 ' + Number(x.balance || 0).toLocaleString() + ' 积分</span></div>' +
+        '<b style="color:' + (amount >= 0 ? '#86efac' : '#fca5a5') + ';font-size:12.5px">' + (amount > 0 ? '+' : '') + amount.toLocaleString() + ' 积分</b></div>';
+    }).join('') || '<div class="emptyBox">还没有账户流水。</div>';
+  }
+  function renderAccountSummary(){
+    if (!account) return;
+    var creditsText = Number(account.credits || 0).toLocaleString();
+    document.querySelectorAll('[data-sub-credits]').forEach(function(el){ el.textContent = creditsText; });
+    var name = account.nickname || account.name || account.account || '';
+    if (!name && account.id) name = '会员 #' + account.id;
+    if ($('rcAccountName')) $('rcAccountName').textContent = name || '会员账号';
+    if ($('rcAccountSub')) $('rcAccountSub').textContent = account.id ? ('ID：' + account.id) : '会员账号';
+    if ($('rcBalanceHint')) $('rcBalanceHint').textContent = '余额 · 支付后自动同步';
+  }
+  function render(){
+    var pkgs = packages || {};
+    var ids = Object.keys(pkgs);
+    renderAccountSummary();
+    if (!ids.length) { $('rcPackages').innerHTML = '<div class="emptyBox">没有可用充值套餐。</div>'; return; }
+    $('rcPackages').innerHTML = ids.map(function(id, idx){
+      var p = pkgs[id];
+      var hot = p.is_recommend === true || Number(p.is_recommend) === 1 || p.is_recommend === '1';
+      var bonus = Number(p.bonus != null ? p.bonus : (p.bonus_credits || 0)) || 0;
+      return '<div class="rcPkg' + (hot ? ' hot' : '') + '">' +
+        (hot ? '<span class="badge purple rcHot">推荐</span>' : '') +
+        '<div class="rcPkgMeta">' +
+          '<div class="rcName">' + SP.esc(p.label || p.title || id) + '</div>' +
+          '<div class="rcCredits">' + Number(p.credits || 0).toLocaleString() + '<small>积分</small></div>' +
+          (bonus > 0 ? '<div class="rcBonus">含赠送 ' + bonus.toLocaleString() + ' 积分</div>' : '') +
+        '</div>' +
+        '<div class="rcPkgFoot">' +
+          '<div class="rcPrice"><b>¥' + SP.esc(p.price || 0) + '</b><span>微信扫码支付</span></div>' +
+          '<button class="btn primary" type="button" data-rc-buy="' + SP.esc(id) + '">立即充值</button>' +
+        '</div>' +
+        '</div>';
+    }).join('');
+    if ($('rcLedger') && account) $('rcLedger').innerHTML = ledgerRows(account.ledger);
+    if ($('rcStatus') && account) $('rcStatus').textContent = '当前余额 ' + Number(account.credits || 0).toLocaleString() + ' 积分';
+  }
+  async function load(){
+    try {
+      var cs = await SP.api('/api/cloud/status');
+      var cloud = (cs && cs.ok) ? cs.cloud : null;
+      if (!cloud || cloud.mode !== 'cloud' || !cloud.loggedIn) {
+        account = {}; packages = {};
+        $('rcPackages').innerHTML = '<div class="emptyBox">请先登录账号后再充值（可在首页「账户与帮助」中登录）。</div>';
+        if ($('rcLedger')) $('rcLedger').innerHTML = '';
+        if ($('rcStatus')) $('rcStatus').textContent = '未登录';
+        if ($('rcAccountName')) $('rcAccountName').textContent = '未登录';
+        if ($('rcAccountSub')) $('rcAccountSub').textContent = '请先登录';
+        if ($('rcBalanceHint')) $('rcBalanceHint').textContent = '登录后同步余额';
+        return;
+      }
+      {
+        var stAcc = cloud.account || {};
+        account = stAcc;
+        var rawPkgs = stAcc.packages || [];
+        if (!rawPkgs.length) {
+          var accRes = await SP.api('/api/account');
+          rawPkgs = (accRes && accRes.packages) || [];
+          if (accRes && accRes.account) account = accRes.account;
+        }
+        packages = {};
+        if (Array.isArray(rawPkgs)) rawPkgs.forEach(function(p){ packages[p.id || p.code] = p; });
+        else packages = rawPkgs || {};
+        render();
+        if (SP.refreshCredits) SP.refreshCredits();
+        return;
+      }
+    } catch(e) { $('rcPackages').innerHTML = '<div class="emptyBox">读取充值套餐失败：' + SP.esc(e.message) + '</div>'; }
+  }
+  var payTimer = 0, payPolling = false, payOrder = '', payStartedAt = 0, payDone = false, payChecking = false, payPollStep = 0;
+  function stopPayTimer(){ if (payTimer) { clearTimeout(payTimer); payTimer = 0; } }
+  function schedulePayPoll(delay){
+    stopPayTimer();
+    if (!payOrder || payDone) return;
+    var wait = delay;
+    if (!wait) {
+      payPollStep = Math.min(payPollStep + 1, 5);
+      wait = 3000 + payPollStep * 1000;
+    }
+    payTimer = setTimeout(function(){ pollPayStatus(false); }, wait);
+  }
+  function closePayModal(){
+    stopPayTimer();
+    payOrder = ''; payDone = true; payChecking = false;
+    var mask = $('rcPayMask');
+    if (mask) { mask.classList.remove('show'); mask.setAttribute('aria-hidden', 'true'); }
+  }
+  function showPayError(msg){
+    payDone = true; stopPayTimer();
+    var box = $('rcQrBox'), err = $('rcPayErr'), status = $('rcPayStatus'), check = $('rcPayCheck');
+    if (box) box.style.display = 'none';
+    if (err) { err.hidden = false; err.textContent = msg || '当前无法发起微信支付'; }
+    if (status) { status.textContent = '暂无法扫码支付'; status.className = 'rcPayStatus'; }
+    if (check) check.hidden = true;
+  }
+  function openPayModal(order, pay, payError){
+    order = order || {};
+    payOrder = String(order.order_num || (pay && pay.order_num) || '');
+    payStartedAt = Date.now();
+    payDone = false; payChecking = false; payPollStep = 0;
+    stopPayTimer();
+    $('rcPayAmount').textContent = '¥' + (Number(order.amount != null ? order.amount : (pay && pay.amount) || 0)).toFixed(2);
+    $('rcPayOrder').textContent = payOrder ? ('订单号：' + payOrder) : '';
+    var box = $('rcQrBox'), img = $('rcPayQr'), err = $('rcPayErr'), status = $('rcPayStatus'), check = $('rcPayCheck');
+    if (pay && pay.qr_data_url) {
+      box.style.display = 'flex'; err.hidden = true; err.textContent = '';
+      img.src = pay.qr_data_url;
+      if (check) check.hidden = false;
+      status.className = 'rcPayStatus'; status.textContent = '请使用微信扫一扫完成支付，支付成功后自动到账';
+      var mask = $('rcPayMask');
+      mask.classList.add('show'); mask.setAttribute('aria-hidden', 'false');
+      schedulePayPoll(3000);
+    } else {
+      var mask2 = $('rcPayMask');
+      mask2.classList.add('show'); mask2.setAttribute('aria-hidden', 'false');
+      showPayError(payError || '暂时没有获取到支付二维码，请稍后重试或联系客服');
+    }
+  }
+  async function pollPayStatus(manual){
+    if (!payOrder || payDone) return;
+    if (payPolling) return;
+    if (Date.now() - payStartedAt > 15 * 60 * 1000) {
+      payDone = true; stopPayTimer();
+      $('rcPayStatus').textContent = '二维码已超过 15 分钟，请关闭后重新发起充值';
+      return;
+    }
+    payPolling = true;
+    if (manual) { stopPayTimer(); $('rcPayStatus').textContent = '正在确认支付结果…'; }
+    var finished = false;
+    try {
+      var r = await SP.api('/api/account/recharge/status?order_num=' + encodeURIComponent(payOrder));
+      if (r.ok === false) throw new Error(r.error || '查询支付状态失败');
+      if (r.paid) {
+        finished = true; payDone = true; stopPayTimer();
+        var st = $('rcPayStatus');
+        if (st) { st.textContent = '支付成功，积分已到账'; st.className = 'rcPayStatus ok'; }
+        if ($('rcPayCheck')) $('rcPayCheck').hidden = true;
+        if (r.account) account = r.account;
+        SP.toast('充值成功，积分已到账');
+        try { if (SP.refreshCredits) SP.refreshCredits(); } catch (e) {}
+        setTimeout(function(){ closePayModal(); load(); }, 950);
+        return;
+      }
+      if (r.status === 'cancelled') {
+        finished = true; payDone = true; stopPayTimer();
+        $('rcPayStatus').textContent = '订单已关闭，请关闭弹窗后重新发起充值';
+        if ($('rcPayCheck')) $('rcPayCheck').hidden = true;
+        return;
+      }
+      $('rcPayStatus').textContent = r.message || (r.pay_status === 'USERPAYING' ? '支付确认中，请稍候…' : '等待扫码支付…');
+    } catch (e) {
+      $('rcPayStatus').textContent = '查询支付结果失败，稍后自动重试';
+    } finally {
+      payPolling = false;
+      if (!finished && payOrder && !payDone) {
+        var maskOpen = $('rcPayMask') && $('rcPayMask').classList.contains('show');
+        if (maskOpen) schedulePayPoll(manual ? 2000 : 0);
+      }
+    }
+  }
+  document.addEventListener('DOMContentLoaded', function(){
+    $('rcRefresh').addEventListener('click', function(){ load(); SP.toast('余额已刷新'); });
+    $('rcPayClose').addEventListener('click', closePayModal);
+    $('rcPayMask').addEventListener('click', function(e){ if (e.target === $('rcPayMask')) closePayModal(); });
+    $('rcPayCheck').addEventListener('click', function(){ pollPayStatus(true); });
+    $('rcPackages').addEventListener('click', async function(e){
+      var btn = e.target.closest('[data-rc-buy]');
+      if (!btn || btn.disabled) return;
+      var id = btn.getAttribute('data-rc-buy');
+      if (!account || !account.cloud) {
+        SP.toast('请先登录账号后再充值');
+        load();
+        return;
+      }
+      var p = (packages && packages[id]) || {};
+      btn.disabled = true;
+      btn.textContent = '正在创建订单…';
+      try {
+        var r = await SP.api('/api/account/recharge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageId: id }) });
+        if (r.ok === false) throw new Error(r.error || '充值失败');
+        if (r.pendingPayment || r.needPay) {
+          var ord = r.order || {};
+          if (r.paid) {
+            SP.toast('订单已支付，积分已到账');
+          } else {
+            openPayModal(ord, r.pay || null, r.payError || '');
+            if ($('rcStatus')) $('rcStatus').textContent = '待支付 ¥' + (ord.amount || '') + ' · 订单 ' + (ord.order_num || '');
+          }
+        } else {
+          SP.toast('充值成功：' + (p.label || id));
+        }
+        await load();
+      } catch(err) { SP.toast(err.message); } finally {
+        btn.disabled = false;
+        if (btn.isConnected) btn.textContent = '立即充值';
+      }
+    });
+    load();
+  });
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

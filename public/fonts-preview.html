@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>字体预览 · 音术 Super DJ Mix</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
+<link rel="stylesheet" href="/fonts/fonts.css" />
+<style>
+  :root { --bg:#0c0e13; --card:#151922; --line:#252b36; --text:#e6e9ef; --muted:#8b93a1; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 60px}
+  h1{font-size:20px;margin:0 0 6px}
+  .sub{color:var(--muted);font-size:12.5px;margin-bottom:22px}
+  h2{font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.5px;margin:26px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .row{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+  .head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .name{font-size:12.5px;color:var(--accent,#4f8cff)}
+  .label{font-size:12.5px;color:#cfd5df;font-weight:600}
+  .note{font-size:11.5px;color:#6b7280}
+  .sample{font-size:34px;line-height:1.35;white-space:pre-wrap;word-break:break-word}
+  .sample small{font-size:15px;color:var(--muted)}
+  .zh .sample{font-size:38px}
+  .latin .sample{font-size:40px;letter-spacing:.02em}
+  .sys{opacity:.75}
+  a{color:#4f8cff;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>展示字体预览</h1>
+  <div class="sub">
+    共 <b id="count">—</b> 个字体全部本地打包（可商用），不联网即可使用。
+    <a href="/live.html">← 回到音术 Super DJ Mix</a>
+  </div>
+  <div id="list"></div>
+</div>
+<script>
+(async () => {
+  const fonts = await (await fetch('/fonts/fonts.json')).json();
+  document.getElementById('count').textContent = fonts.length;
+  const groups = [
+    { key: 'zh',    title: '中文展示体（中文歌词用）' },
+    { key: 'latin', title: '拉丁展示体（英文 / 数字 / 歌名用）' }
+  ];
+  const html = groups.map(g => {
+    const items = fonts.filter(f => f.lang === g.key);
+    return `<h2>${g.title} · ${items.length} 个</h2>` + items.map(f => `
+      <div class="row ${g.key} ${f.system ? 'sys' : ''}">
+        <div class="head">
+          <span class="label">${f.label}</span>
+          <span class="name">${f.family}</span>
+          <span class="note">${f.note || ''}${f.system ? ' · 系统字体' : ''}</span>
+        </div>
+        <div class="sample" style="font-family:'${f.family}',sans-serif">夜色慢慢降临 32 DROP THE BASS</div>
+      </div>`).join('');
+  }).join('');
+  document.getElementById('list').innerHTML = html;
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>
+

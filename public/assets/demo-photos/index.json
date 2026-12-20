@@ -1,0 +1,14 @@
+[
+  { "id": "01", "title": "桂圆黄芪炖蛋", "src": "/assets/demo-photos/01-food-bowl.jpg" },
+  { "id": "02", "title": "肥牛豆腐抱蛋", "src": "/assets/demo-photos/02-food-tofu.jpg" },
+  { "id": "03", "title": "芝士红薯烤年糕", "src": "/assets/demo-photos/03-food-cake.jpg" },
+  { "id": "04", "title": "山楂桂花排骨", "src": "/assets/demo-photos/04-food-pork.jpg" },
+  { "id": "05", "title": "安心鲜蛋", "src": "/assets/demo-photos/05-food-eggs.jpg" },
+  { "id": "06", "title": "鸡蛋的一百种吃法", "src": "/assets/demo-photos/06-food-egg-dish.jpg" },
+  { "id": "07", "title": "霓虹派对 · 叮咚吉祥物", "src": "/assets/demo-photos/07-mascot-mask.jpg" },
+  { "id": "08", "title": "电音舞台 · 叮咚吉祥物", "src": "/assets/demo-photos/08-mascot-stage.jpg" },
+  { "id": "09", "title": "机甲暗场 · 叮咚吉祥物", "src": "/assets/demo-photos/09-mascot-robot.jpg" },
+  { "id": "10", "title": "粉紫天际线 · 叮咚吉祥物", "src": "/assets/demo-photos/10-mascot-skyline.jpg" },
+  { "id": "11", "title": "赛博都市 · 叮咚吉祥物", "src": "/assets/demo-photos/11-mascot-cyber.jpg" },
+  { "id": "12", "title": "紫色街景 · 叮咚吉祥物", "src": "/assets/demo-photos/12-mascot-city.jpg" }
+]

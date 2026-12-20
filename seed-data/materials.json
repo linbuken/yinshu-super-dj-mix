@@ -1,0 +1,39 @@
+{
+  "owned": [
+    "free-arrow",
+    "free-city",
+    "free-30",
+    "free-horse",
+    "free-lantern",
+    "free-wheat",
+    "up-4995b075"
+  ],
+  "order": [
+    "free-arrow",
+    "free-city",
+    "free-30",
+    "free-horse",
+    "free-lantern",
+    "free-wheat",
+    "low-1",
+    "low-app",
+    "low-red",
+    "low-purple",
+    "low-office",
+    "low-cyber",
+    "low-mask",
+    "low-stage",
+    "low-skyline",
+    "low-robot",
+    "high-1",
+    "high-mask",
+    "high-stage",
+    "high-skyline",
+    "high-mask-b",
+    "high-stage-b",
+    "high-skyline-b",
+    "high-skyline-c",
+    "high-robot-b",
+    "up-4995b075"
+  ]
+}

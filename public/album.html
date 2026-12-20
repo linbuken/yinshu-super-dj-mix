@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>祝福相册 · 音术 Super DJ Mix</title>
+<style>
+  :root { color-scheme: dark; --bg:#0c1525; --card:#111c2e; --line:#2c3951; --text:#e8ecf5; --muted:#a3b1c9; --accent:#7549da; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Microsoft YaHei", system-ui, sans-serif; }
+  header { padding:18px 28px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); }
+  header b { font-size:20px; }
+  header a { color:var(--muted); text-decoration:none; margin-left:16px; }
+  main { max-width:1180px; margin:0 auto; padding:24px; display:grid; grid-template-columns:380px 1fr; gap:22px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .muted { color:var(--muted); font-size:13px; }
+  label.field { display:block; margin-top:14px; }
+  label.field span { display:block; color:var(--muted); font-size:12px; margin-bottom:5px; }
+  input[type=text], select { width:100%; padding:9px 11px; border-radius:9px; border:1px solid var(--line); background:var(--input-bg); color:var(--text); }
+  input[type=file] { width:100%; padding:8px; border:1px dashed var(--line-strong); border-radius:10px; background:var(--input-bg); color:var(--muted); }
+  .row { display:flex; gap:10px; margin-top:14px; }
+  button { cursor:pointer; border:0; border-radius:9px; padding:10px 14px; font-weight:600; }
+  button.primary { background:linear-gradient(135deg,#6c5ce7,#8f7bff); color:#fff; flex:1; }
+  button.ghost { background:var(--surface-2); color:var(--text-2); border:1px solid var(--line); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .thumbs { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .thumbs img { width:64px; height:42px; object-fit:cover; border-radius:7px; border:1px solid var(--line); }
+  .stageWrap { background:#05080d; border:1px solid var(--line); border-radius:16px; padding:12px; display:flex; flex-direction:column; gap:12px; }
+  canvas { width:100%; border-radius:10px; background:#000; display:block; }
+  .bar { height:10px; background:#1b2332; border-radius:999px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#6c5ce7,#34d399); transition:width .2s; }
+  .status { font-size:13px; color:var(--muted); min-height:20px; }
+  a.dl { color:#9d8cff; }
+  .blessFyvGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:12px; margin-top:12px; }
+  .blessFyvCard { border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--surface-2,rgba(12,10,26,.55)); }
+  .blessFyvCard img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; background:#080812; }
+  .blessFyvCard .blessFyvBody { padding:8px 10px; display:flex; flex-direction:column; gap:6px; font-size:13px; }
+  .blessFyvCard .blessFyvTag { font-size:11px; opacity:.75; }
+  .blessFyvCard .blessFyvBtns { display:flex; gap:6px; }
+  .blessFyvCard button { flex:1; padding:7px 8px; font-size:12px; }
+  .blessFyvPreview { margin-top:10px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .blessFyvPreview input[type=file] { max-width:280px; }
+  .blessFyvPreview input[type=text] { max-width:200px; }
+  #fyvVideo { max-width:100%; max-height:340px; border-radius:12px; background:#000; margin-top:10px; }
+  @media (max-width:900px){ main { grid-template-columns:1fr; } }
+</style>
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<header class="toolHead">
+  <b>音术 Super DJ Mix · 祝福相册</b>
+  <nav><a href="/live.html">首页</a><a href="/bless.html">文字祝福</a></nav>
+</header>
+<main class="albumMain">
+  <section class="panel">
+    <h1>做一支祝福相册</h1>
+    <p class="muted">选 2–12 张照片，套用模板，生成一段可下载的 WebM 视频。可再用「格式转换」转成 MP4。支持 HEIC / HEIF 照片，会自动转成 JPG 再载入。</p>
+
+    <label class="field"><span>照片（按选择顺序）</span>
+      <input id="photos" type="file" accept="image/*,.heic,.heif" multiple />
+    </label>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="row">
+      <button id="btnSample" class="ghost" style="width:100%">载入 12 张示例照片</button>
+    </div>
+
+    <label class="field"><span>模板</span>
+      <select id="template">
+        <option value="warm">暖光回忆 · 慢推</option>
+        <option value="party">派对霓虹 · 快切</option>
+        <option value="elegant">优雅流金 · 淡入淡出</option>
+        <option value="retro">复古胶片 · 轻微晃动</option>
+      </select>
+    </label>
+
+    <label class="field"><span>主标题</span>
+      <input id="title" type="text" maxlength="24" value="生日快乐" />
+    </label>
+    <label class="field"><span>副标题</span>
+      <input id="subtitle" type="text" maxlength="40" value="愿每一岁都奔走在热爱里" />
+    </label>
+
+    <div class="row">
+      <button id="btnPreview" class="ghost">预览</button>
+      <button id="btnRecord" class="primary">生成视频</button>
+    </div>
+    <div class="row"><button id="btnStop" class="ghost" disabled>停止</button></div>
+  </section>
+
+  <section class="stageWrap">
+    <canvas id="cv" width="1280" height="720"></canvas>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="status" id="status">等待选择照片</div>
+    <div class="status" id="result"></div>
+  </section>
+
+  <section class="panel" id="fyvSection" style="grid-column:1/-1">
+    <h2 style="margin:0 0 4px;font-size:18px">加密祝福模板（.fyv）</h2>
+    <p class="muted">兼容源项目 FYV20701 加密保险库：模板以 AES-256-CTR 加密存放，播放时按 HTTP Range 分块解密，不在磁盘留下明文。内置 10 套模板，也可以把自己的 MP4 / WebM 加密存入。</p>
+    <div class="blessFyvPreview">
+      <input id="fyvFile" type="file" accept=".fyv,.mp4,.webm,video/mp4,video/webm" />
+      <input id="fyvName" type="text" maxlength="40" placeholder="模板名称（可选）" />
+      <button id="btnFyvUpload" class="primary" style="flex:0 0 auto">加密并保存为模板</button>
+      <span class="status" id="fyvMsg"></span>
+    </div>
+    <video id="fyvVideo" controls playsinline style="display:none"></video>
+    <div class="blessFyvGrid" id="fyvGrid"></div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let photos = [];
+let raf = 0, recorder = null, chunks = [], recording = false, startedAt = 0;
+
+const PALETTES = {
+  warm: { bg1:'#2b1a12', bg2:'#0b0f16', accent:'#ffb86b', text:'#fff4e6' },
+  party: { bg1:'#1a0b2e', bg2:'#05060c', accent:'#a78bfa', text:'#f5f0ff' },
+  elegant: { bg1:'#1d1a12', bg2:'#0a0a0a', accent:'#e8c77a', text:'#fff9ea' },
+  retro: { bg1:'#211a14', bg2:'#0c0b09', accent:'#d8a26a', text:'#f4e8d6' }
+};
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function loadImageUrl(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function applyPhotos(list, label) {
+  photos = list;
+  $('thumbs').innerHTML = '';
+  for (const img of photos) {
+    const t = document.createElement('img');
+    t.src = img.src;
+    $('thumbs').appendChild(t);
+  }
+  $('status').textContent = photos.length ? `${label || '已选'} ${photos.length} 张照片` : '没有可用图片';
+  $('btnPreview').disabled = !photos.length;
+  $('btnRecord').disabled = photos.length < 2;
+  $('bar').style.width = '0%';
+  $('result').textContent = '';
+  draw(0, false);
+}
+
+$('photos').addEventListener('change', async e => {
+  const files = [...e.target.files].slice(0, 12);
+  const list = [];
+  let heicConverted = 0, failed = 0;
+  for (const f of files) {
+    const isHeic = /\.(heic|heif)$/i.test(f.name || '') || /heic|heif/i.test(f.type || '');
+    try {
+      if (isHeic) {
+        $('status').textContent = '正在转换 HEIC 照片：' + f.name;
+        const fd = new FormData();
+        fd.append('file', f);
+        const r = await fetch('/api/photos/heic', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.error || ('HEIC 转换失败 HTTP ' + r.status));
+        list.push(await loadImageUrl(j.dataUrl));
+        heicConverted++;
+      } else {
+        list.push(await loadImage(f));
+      }
+    } catch (err) { failed++; }
+  }
+  applyPhotos(list, heicConverted ? `已选（其中 ${heicConverted} 张 HEIC 已转 JPG）` : '已选');
+  if (failed) $('status').textContent += ` · ${failed} 张无法读取已跳过`;
+});
+
+/* ---------- 加密 .fyv 祝福模板 ---------- */
+let fyvItems = [];
+async function loadFyvTemplates() {
+  const grid = $('fyvGrid');
+  if (!grid) return;
+  try {
+    const r = await fetch('/api/blessing-templates', { cache: 'no-store' });
+    const j = await r.json();
+    fyvItems = j.items || [];
+    grid.innerHTML = fyvItems.map(t => `
+      <div class="blessFyvCard" data-fyv="${t.id}">
+        ${t.thumbUrl ? `<img loading="lazy" src="${t.thumbUrl}" alt="${t.name}" />` : '<div style="aspect-ratio:16/9;background:#0b0d1a"></div>'}
+        <div class="blessFyvBody">
+          <b>${t.name}</b>
+          <span class="blessFyvTag">${t.tag || ''} · .fyv 加密${t.plainSize ? ' · ' + (t.plainSize / 1024 / 1024).toFixed(1) + ' MB' : ''}</span>
+          <div class="blessFyvBtns">
+            ${t.introUrl ? `<button class="ghost" data-fyv-play="${t.introUrl}" data-fyv-title="${t.name} · 开场">开场</button>` : ''}
+            ${t.loopUrl ? `<button class="primary" data-fyv-play="${t.loopUrl}" data-fyv-title="${t.name} · 循环">播放循环</button>` : `<button class="primary" data-fyv-play="${t.videoUrl}" data-fyv-title="${t.name}">播放</button>`}
+          </div>
+        </div>
+      </div>`).join('') || '<div class="status">没有找到加密模板文件。</div>';
+  } catch (e) {
+    grid.innerHTML = '<div class="status">读取模板失败：' + e.message + '</div>';
+  }
+}
+$('fyvGrid').addEventListener('click', e => {
+  const btn = e.target.closest('[data-fyv-play]');
+  if (!btn) return;
+  const v = $('fyvVideo');
+  v.style.display = 'block';
+  v.src = btn.dataset.fyvPlay;
+  v.play().catch(() => {});
+  $('fyvMsg').textContent = '正在解密播放：' + (btn.dataset.fyvTitle || '');
+  v.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+$('btnFyvUpload').addEventListener('click', async () => {
+  const f = $('fyvFile').files[0];
+  if (!f) return ($('fyvMsg').textContent = '请先选择 .fyv 或 MP4 / WebM 视频');
+  const btn = $('btnFyvUpload');
+  btn.disabled = true;
+  $('fyvMsg').textContent = '正在加密保存…';
+  try {
+    const fd = new FormData();
+    fd.append('file', f);
+    fd.append('name', ($('fyvName').value || '').trim() || f.name.replace(/\.[^.]+$/, ''));
+    const r = await fetch('/api/blessing-templates/encrypt', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || '加密失败');
+    $('fyvMsg').textContent = `已加密保存：${j.name}（明文 ${(j.plainSize / 1024 / 1024).toFixed(1)} MB）`;
+    $('fyvFile').value = '';
+    $('fyvName').value = '';
+    await loadFyvTemplates();
+  } catch (err) {
+    $('fyvMsg').textContent = '加密失败：' + err.message;
+  } finally { btn.disabled = false; }
+});
+loadFyvTemplates();
+
+$('btnSample').addEventListener('click', async () => {
+  $('btnSample').disabled = true;
+  $('status').textContent = '正在载入示例照片…';
+  try {
+    const r = await fetch('/assets/demo-photos/index.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('示例照片清单读取失败');
+    const items = (await r.json()).slice(0, 12);
+    const list = [];
+    for (const item of items) {
+      try { list.push(await loadImageUrl(item.src)); } catch {}
+    }
+    if (!list.length) throw new Error('示例照片加载失败');
+    $('template').value = 'party';
+    applyPhotos(list, '已载入示例');
+  } catch (err) {
+    $('status').textContent = err.message || '示例照片加载失败';
+  } finally {
+    $('btnSample').disabled = false;
+  }
+});
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function drawCover(img, scale, ox, oy, alpha) {
+  const cw = cv.width, ch = cv.height;
+  const s = Math.max(cw / img.width, ch / img.height) * scale;
+  const w = img.width * s, h = img.height * s;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, (cw - w) / 2 + ox, (ch - h) / 2 + oy, w, h);
+  ctx.restore();
+}
+
+function draw(t, preview) {
+  const pal = PALETTES[$('template').value] || PALETTES.warm;
+  const g = ctx.createLinearGradient(0, 0, cv.width, cv.height);
+  g.addColorStop(0, pal.bg1); g.addColorStop(1, pal.bg2);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cv.width, cv.height);
+
+  if (!photos.length) {
+    ctx.fillStyle = pal.text; ctx.globalAlpha = .9;
+    ctx.font = '700 54px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('选择照片后在这里预览', cv.width / 2, cv.height / 2);
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  const per = 3.4, fade = .7;
+  const idx = Math.min(photos.length - 1, Math.floor(t / per));
+  const local = t - idx * per;
+  const next = Math.min(photos.length - 1, idx + 1);
+  const p = Math.min(1, local / per);
+
+  if (preview) {
+    // 静态预览：第一张 + 标题
+    drawCover(photos[0], 1.06, 0, 0, 1);
+  } else {
+    const scale = 1.04 + p * 0.08;
+    const drift = Math.sin(t * .35) * 12;
+    drawCover(photos[idx], scale, drift, 0, 1);
+    if (idx < photos.length - 1 && local > per - fade) {
+      drawCover(photos[next], 1.04, 0, 0, (local - (per - fade)) / fade);
+    }
+  }
+
+  // 暗角与色罩
+  const vg = ctx.createRadialGradient(cv.width/2, cv.height/2, cv.height*.2, cv.width/2, cv.height/2, cv.width*.7);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.58)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, cv.width, cv.height);
+
+  if ($('template').value === 'party') {
+    ctx.globalAlpha = .18;
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = i % 2 ? pal.accent : '#38f3ff';
+      const x = (Math.sin(t * .7 + i) * .5 + .5) * cv.width;
+      const y = (Math.cos(t * .5 + i * 1.7) * .5 + .5) * cv.height;
+      ctx.beginPath(); ctx.arc(x, y, 80 + i * 12, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  if ($('template').value === 'retro') {
+    ctx.globalAlpha = .08; ctx.fillStyle = '#000';
+    for (let y = 0; y < cv.height; y += 4) ctx.fillRect(0, y, cv.width, 1);
+    ctx.globalAlpha = 1;
+  }
+
+  // 标题条
+  const title = ($('title').value || '').trim();
+  const sub = ($('subtitle').value || '').trim();
+  if (title) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = 24;
+    ctx.fillStyle = pal.text;
+    ctx.font = '800 76px "Microsoft YaHei", sans-serif';
+    ctx.fillText(title, cv.width / 2, cv.height - 150);
+    if (sub) {
+      ctx.font = '400 30px "Microsoft YaHei", sans-serif';
+      ctx.globalAlpha = .85;
+      ctx.fillText(sub, cv.width / 2, cv.height - 92);
+    }
+    ctx.restore();
+  }
+
+  // 页码点
+  ctx.save();
+  ctx.textAlign = 'center';
+  for (let i = 0; i < photos.length; i++) {
+    ctx.beginPath();
+    ctx.fillStyle = i === idx ? pal.accent : 'rgba(255,255,255,.35)';
+    ctx.arc(cv.width / 2 + (i - (photos.length - 1) / 2) * 18, cv.height - 42, i === idx ? 5 : 3, 0, 7);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function preview() {
+  cancelAnimationFrame(raf);
+  const t0 = performance.now();
+  const total = photos.length * 3.4;
+  $('status').textContent = '预览中…';
+  const loop = now => {
+    const t = ((now - t0) / 1000) % total;
+    draw(t, false);
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+}
+
+async function record() {
+  if (photos.length < 2) return;
+  cancelAnimationFrame(raf);
+  chunks = [];
+  const stream = cv.captureStream(30);
+  const types = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const mime = types.find(x => window.MediaRecorder && MediaRecorder.isTypeSupported(x));
+  if (!mime) {
+    $('status').textContent = '当前浏览器不支持 MediaRecorder，请用 Chrome / Edge 打开。';
+    return;
+  }
+  recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    $('result').innerHTML = `已生成 ${(blob.size / 1024 / 1024).toFixed(1)} MB · <a class="dl" download="祝福相册-${Date.now()}.webm" href="${url}">下载视频</a>`;
+    $('status').textContent = '生成完成';
+    $('btnRecord').disabled = false;
+    $('btnStop').disabled = true;
+    recording = false;
+  };
+  recording = true;
+  $('btnRecord').disabled = true;
+  $('btnStop').disabled = false;
+  $('result').textContent = '';
+  recorder.start(200);
+  startedAt = performance.now();
+  const total = photos.length * 3.4;
+  $('status').textContent = `录制中 · 约 ${total.toFixed(0)} 秒`;
+  const tick = now => {
+    if (!recording) return;
+    const t = (now - startedAt) / 1000;
+    draw(t, false);
+    $('bar').style.width = Math.min(100, t / total * 100) + '%';
+    if (t >= total) {
+      recorder.stop();
+      recording = false;
+      return;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+$('btnPreview').addEventListener('click', preview);
+$('btnRecord').addEventListener('click', record);
+$('btnStop').addEventListener('click', () => {
+  if (recorder && recorder.state === 'recording') recorder.stop();
+  recording = false;
+  $('btnStop').disabled = true;
+  $('status').textContent = '已停止';
+});
+$('title').addEventListener('input', () => draw(0, true));
+$('subtitle').addEventListener('input', () => draw(0, true));
+$('template').addEventListener('change', () => draw(0, true));
+$('btnPreview').disabled = true;
+$('btnRecord').disabled = true;
+draw(0, true);
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

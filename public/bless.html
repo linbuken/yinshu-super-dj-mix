@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>现场祝福 · 音术 Super DJ Mix</title>
+<link rel="stylesheet" href="/bless.css" />
+</head>
+<body>
+<main class="wrap">
+  <div class="brand"><span class="logo">◉</span> 音术 Super DJ Mix <small>LIVE</small></div>
+  <h1>把祝福送上大屏</h1>
+  <p class="sub">写得短一点，现场所有人都能看到。<a href="/album.html" style="color:#9d8cff;margin-left:8px">做祝福相册视频 →</a></p>
+
+  <label class="field">
+    <span>你的名字</span>
+    <input id="from" maxlength="20" placeholder="现场观众" autocomplete="off" />
+  </label>
+
+  <label class="field">
+    <span>祝福内容</span>
+    <textarea id="text" maxlength="60" rows="4" placeholder="例如：祝今晚的寿星生日快乐！"></textarea>
+    <small><b id="count">0</b>/60</small>
+  </label>
+
+  <button id="send" type="button">送上大屏</button>
+  <div class="msg" id="msg"></div>
+
+  <section class="recent">
+    <h2>刚刚上屏</h2>
+    <div id="recent"><div class="empty">还没有祝福，来做第一个。</div></div>
+  </section>
+</main>
+<script src="/bless.js"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

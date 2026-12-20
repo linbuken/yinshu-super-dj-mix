@@ -1,0 +1,486 @@
+/* 歌曲同步面板：三处入口共用，跟随深浅主题变量 */
+.trackSyncPanel {
+  margin: 0 0 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--line, #2c3951);
+  border-radius: 12px;
+  background: var(--surface-2, #16233a);
+  box-shadow: var(--panel-shadow, none);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.trackSyncPanel * { box-sizing: border-box; }
+
+.tsHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tsNow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.tsPill {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border, rgba(145, 120, 255, .48));
+  background: var(--accent-tint, rgba(124, 92, 255, .16));
+  color: var(--accent-soft, #b7a6ff);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tsTitles { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tsTitles b {
+  color: var(--text, #eef3ff);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.tsTitles span {
+  color: var(--muted, #8b9ab8);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.tsChips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.tsChip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #2c3951);
+  background: var(--card, #111d34);
+  color: var(--muted, #8b9ab8);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tsChip.ok {
+  color: var(--green, #34d399);
+  border-color: rgba(52, 211, 153, .35);
+  background: var(--ok-bg, rgba(52, 211, 153, .12));
+}
+.tsChip.warn {
+  color: var(--gold, #fbbf24);
+  border-color: rgba(251, 191, 36, .32);
+  background: var(--warn-bg, rgba(251, 191, 36, .10));
+}
+
+.tsActions, .tsControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.tsBtn {
+  appearance: none;
+  border: 1px solid var(--line, #2c3951);
+  background: var(--card, #111d34);
+  color: var(--text-2, #c7d3ea);
+  border-radius: 8px;
+  padding: 6px 11px;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease;
+}
+.tsBtn:hover:not(:disabled) {
+  background: var(--hover, #16243d);
+  border-color: var(--accent-border, rgba(145, 120, 255, .48));
+  color: var(--text, #eef3ff);
+}
+.tsBtn:active:not(:disabled) { transform: translateY(1px); }
+.tsBtn.primary {
+  border-color: var(--accent-border, rgba(145, 120, 255, .48));
+  background: linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-soft, #b7a6ff));
+  color: #fff;
+  font-weight: 700;
+}
+.tsBtn.primary:hover:not(:disabled) { filter: brightness(1.08); color: #fff; }
+.tsBtn:disabled { opacity: .42; cursor: not-allowed; }
+
+.tsControls {
+  padding-top: 8px;
+  border-top: 1px dashed var(--line, #2c3951);
+}
+.tsField {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted, #8b9ab8);
+  font-size: 11px;
+  min-width: 0;
+}
+.tsField select {
+  max-width: 230px;
+  min-width: 112px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--line, #2c3951);
+  background: var(--input-bg, #0a1325);
+  color: var(--text, #eef3ff);
+  font-size: 12px;
+  outline: none;
+}
+.tsField select:focus { border-color: var(--accent-soft, #b7a6ff); box-shadow: var(--ring, 0 0 0 3px rgba(124, 92, 255, .22)); }
+.tsWrite select { max-width: 150px; min-width: 108px; }
+.tsCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2, #c7d3ea);
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.tsCheck input { accent-color: var(--accent, #7c5cff); margin: 0; }
+.tsCheck input:disabled + * { opacity: .5; }
+.tsSpacer { flex: 1 1 8px; }
+
+.tsFoot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.tsMsg {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted, #8b9ab8);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.tsMsg.ok { color: var(--green, #34d399); }
+.tsMsg.warn { color: var(--gold, #fbbf24); }
+.tsMsg.err { color: var(--danger, #f87171); }
+.tsLink {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--accent-soft, #b7a6ff);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 2px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tsLink:disabled { opacity: .45; cursor: not-allowed; }
+
+html[data-theme="light"] .tsTitles b { color: var(--text, #1c2536); }
+html[data-theme="light"] .tsBtn.primary { color: #fff; }
+
+@media (max-width: 720px) {
+  .tsField { flex: 1 1 100%; }
+  .tsField select { flex: 1 1 auto; max-width: none; width: 100%; }
+  .tsSpacer { display: none; }
+  .tsWrite { flex: 0 1 auto; }
+}
+/* ── 歌曲同步：四个操作按钮与「当前歌曲」同排 ── */
+.tsActionsInline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+}
+.tsActionsInline .tsBtn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+/* 控制行允许换行，但按钮组保持在一起 */
+.trackSyncPanel .tsControls {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.trackSyncPanel .tsControls .tsField { flex: 0 1 auto; min-width: 0; }
+.trackSyncPanel .tsControls .tsField select { max-width: 220px; }
+.trackSyncPanel .tsSpacer { flex: 1 1 0; min-width: 0; }
+
+@media (max-width: 1180px) {
+  .tsActionsInline { flex-wrap: wrap; }
+  .trackSyncPanel .tsControls .tsField select { max-width: 150px; }
+}
+/* ── tsFoot / meta 已移除：残留样式不生效 ── */
+.tsFoot, .tsMsg, .tsLink { display: none !important; }
+.tsTitles span[data-ts="meta"] { display: none !important; }
+
+/* ── 等待现场歌曲时标题后的「连接方法」按钮 ── */
+.tsTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.tsTitleRow b {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.tsHowBtn {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border, rgba(145, 120, 255, .48));
+  background: var(--accent-tint, rgba(124, 92, 255, .14));
+  color: var(--accent-soft, #b7a6ff);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease;
+}
+.tsHowBtn::before {
+  content: "?";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: currentColor;
+  color: var(--surface-2, #16233a);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+.tsHowBtn:hover {
+  background: var(--accent-tint, rgba(124, 92, 255, .24));
+  border-color: var(--accent-soft, #b7a6ff);
+  color: var(--text, #eef3ff);
+}
+.tsHowBtn:active { transform: translateY(1px); }
+.tsHowBtn[hidden] { display: none !important; }
+html[data-theme="light"] .tsHowBtn { color: var(--accent, #5b3fd0); }
+
+/* ── 连接方法弹窗 ── */
+.tsHowModal {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(3, 7, 16, .72);
+  backdrop-filter: blur(4px);
+}
+.tsHowModal[hidden] { display: none !important; }
+.tsHowModal * { box-sizing: border-box; }
+.tsHowBox {
+  width: min(780px, 96vw);
+  max-height: 88vh;
+  overflow: auto;
+  padding: 20px 20px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line, #2c3951);
+  background: var(--surface, #131f36);
+  color: var(--text, #eef3ff);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .58);
+}
+html[data-theme="light"] .tsHowBox { background: var(--surface, #ffffff); color: var(--text, #1c2536); }
+.tsHowHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tsHowHead > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tsHowHead b { font-size: 17px; line-height: 1.4; }
+.tsHowHead span { font-size: 11.5px; color: var(--muted, #8b9ab8); }
+.tsHowX {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--line, #2c3951);
+  background: transparent;
+  color: var(--muted, #8b9ab8);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tsHowX:hover { color: var(--text, #eef3ff); border-color: var(--line-strong, #43557a); }
+.tsHowLead {
+  margin: 10px 0 12px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-2, #c7d3ea);
+}
+html[data-theme="light"] .tsHowLead { color: var(--text-2, #44506a); }
+.tsHowStatus { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tsHowStat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #2c3951);
+  background: var(--card, #111d34);
+  color: var(--muted, #8b9ab8);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.tsHowStat.ok { color: var(--green, #34d399); border-color: rgba(52, 211, 153, .4); background: var(--ok-bg, rgba(52, 211, 153, .1)); }
+.tsHowStat.warn { color: var(--gold, #fbbf24); border-color: rgba(251, 191, 36, .36); background: var(--warn-bg, rgba(251, 191, 36, .1)); }
+html[data-theme="light"] .tsHowStat { background: #f5f7fc; color: #5d6b84; }
+.tsHowGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tsHowCard {
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--line, #2c3951);
+  background: var(--card, #101b30);
+  min-width: 0;
+}
+html[data-theme="light"] .tsHowCard { background: #f7f8fd; border-color: #e1e5f0; }
+.tsHowCardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tsHowCardHead b { font-size: 14px; }
+.tsHowTag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border, rgba(145, 120, 255, .4));
+  color: var(--accent-soft, #b7a6ff);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.tsHowCard ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.tsHowCard li { font-size: 12px; line-height: 1.65; color: var(--text-2, #c7d3ea); }
+.tsHowCard li b { color: var(--text, #eef3ff); }
+html[data-theme="light"] .tsHowCard li { color: #44506a; }
+html[data-theme="light"] .tsHowCard li b { color: #1c2536; }
+.tsHowTips {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px dashed var(--line, #2c3951);
+  background: rgba(124, 92, 255, .06);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted, #8b9ab8);
+}
+.tsHowTips b { display: block; color: var(--gold, #fbbf24); margin-bottom: 2px; }
+.tsHowActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+@media (max-width: 680px) {
+  .tsHowModal { padding: 12px; }
+  .tsHowBox { padding: 16px 14px 12px; max-height: 92vh; }
+  .tsHowGrid { grid-template-columns: 1fr; }
+}
+/* ---------- 「没找到这首歌的音频文件」提示条（曲目名后面，可点击看解决方法） ---------- */
+.tsNoFileHint {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, .55);
+  background: rgba(251, 191, 36, .14);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease;
+}
+.tsNoFileHint:hover { background: rgba(251, 191, 36, .24); border-color: rgba(251, 191, 36, .8); }
+.tsNoFileHint:active { transform: translateY(1px); }
+.tsNoFileHint[hidden] { display: none !important; }
+html[data-theme="light"] .tsNoFileHint { color: #92400e; background: rgba(251, 191, 36, .22); border-color: rgba(217, 119, 6, .55); }
+
+/* 顶栏「正在播放：…」后面那条同款提示（home.js 显示） */
+.tsNoFileHintTop {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, .55);
+  background: rgba(251, 191, 36, .14);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: 6px;
+}
+.tsNoFileHintTop:hover { background: rgba(251, 191, 36, .24); }
+.tsNoFileHintTop[hidden] { display: none !important; }
+html[data-theme="light"] .tsNoFileHintTop { color: #92400e; }
+
+/* 没找到音频的解决方法弹窗：当前曲目信息块 */
+.tsNoFileWhat {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(251, 191, 36, .45);
+  background: rgba(251, 191, 36, .08);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.tsNoFileTrack { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.tsNoFileTrack span { color: var(--muted, #8b9ab8); }
+.tsNoFileTrack b { font-size: 13.5px; color: var(--text, #eef3ff); word-break: break-all; }
+.tsNoFileWhy { margin-top: 4px; color: var(--muted, #8b9ab8); font-size: 11.5px; }
+
+/* 「未识别」后面的「⚠ 查看错误」按钮：点击弹出详细错误 */
+.tsChipErr {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 113, 133, .6);
+  background: rgba(251, 113, 133, .16);
+  color: #fecdd3;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s ease, border-color .15s ease;
+}
+.tsChipErr:hover { background: rgba(251, 113, 133, .28); border-color: rgba(251, 113, 133, .9); }
+.tsChipErr[hidden] { display: none !important; }
+html[data-theme="light"] .tsChipErr { color: #9f1239; }
+
+/* 「查看错误」详细错误弹窗 */
+.tsRecogErrBody { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.6; }
+.tsRecogErrRow { display: flex; gap: 8px; align-items: baseline; }
+.tsRecogErrRow span { color: var(--muted, #8b9ab8); flex: 0 0 56px; }
+.tsRecogErrRow b, .tsRecogErrRow code { word-break: break-all; }
+.tsRecogErrRow code { font-family: Consolas, monospace; font-size: 11.5px; color: var(--gold, #fbbf24); }
+.tsRecogErrExplain {
+  margin-top: 4px; padding: 10px 12px; border-radius: 11px;
+  border: 1px solid var(--line, #2c3951); background: rgba(124, 92, 255, .06);
+  font-size: 12px; line-height: 1.7; color: var(--text-2, #c7d3ea);
+}

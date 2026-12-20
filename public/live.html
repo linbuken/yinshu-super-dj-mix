@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>音术 Super DJ Mix · 现场首页</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
+<link rel="stylesheet" href="/fonts/fonts.css" />
+<link rel="stylesheet" href="/home.css?v=20261219f" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/track-sync.css?v=20261223b" />
+<link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
+<script src="/ui.js?v=20261220a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand">
+      <strong>音术</strong>
+      <small>Super DJ Mix</small>
+    </div>
+
+    <nav class="nav">
+      <a href="/live.html" class="active">首页<span class="dot"></span></a>
+      <a href="/live.html?nav=style">歌词设置</a>
+      <a href="/cast.html">系统投屏</a>
+      <a href="#" data-action="cast">购买投屏设备</a>
+      <a href="/library.html?tab=medley">▦ 一键串烧 <i>NEW</i></a>
+      <a href="/library.html?tab=convert">⇄ 格式转换</a>
+      <a href="/library.html?tab=songs">歌曲</a>
+      <a href="/library.html?tab=batch">批量识别</a>
+      <a href="/library.html?tab=library">歌曲库</a>
+      <a href="#" data-action="materials">素材</a>
+      <a href="#" data-action="mall" class="active2">素材商城<span class="dot"></span></a>
+      <a href="#" data-action="local">大屏素材</a>
+      <a href="#" data-action="owned">已购素材</a>
+      <a href="/help.html">帮助与协议</a>
+    </nav>
+
+    <div class="railBottom">
+      <button class="railBtn warn" data-action="log">一键导出日志</button>
+      <button class="railBtn purple" id="btnRecharge">充值</button>
+      <button class="railBtn guide" type="button" data-guide-tour>引导教程</button>
+      <div class="railAccount">
+        <button class="railAccountBtn" id="btnAccountRail" type="button" title="账户与帮助">
+          <span class="railAccountAvatar" id="railAccountAvatar" aria-hidden="true">游</span>
+          <span class="railAccountMeta">
+            <b class="railAccountName" id="railAccountName">未登录</b>
+            <span class="railAccountSub"><em id="homeCredits">--</em> 积分</span>
+          </span>
+          <span class="railAccountChevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="homeMain">
+    <header class="liveHead">
+      <h1>音术 Super DJ Mix · 现场</h1>
+      <p>Serato 现场免费 · 已有歌词直接显示 · 缺歌词时开启 AI 识别</p>
+    </header>
+
+    <section class="topBand">
+      <div class="softwareSwitch">
+        <button class="srcBtn" data-source="serato" type="button" title="点击手动锁定 Serato">
+          <span class="srcName">Serato</span><span class="srcState" data-src-state="serato">已断开</span>
+        </button>
+        <button class="srcBtn" data-source="rekordbox" type="button" title="点击手动锁定 rekordbox 6/7">
+          <span class="srcName">rekordbox</span><span class="srcState" data-src-state="rekordbox">已断开</span>
+        </button>
+      </div>
+      <button type="button" class="lessonBtn" data-action="lesson">连接教学</button>
+
+      <div class="statusStrip statusStripCompact topBandStatus" id="trackSyncSlot">
+      <span id="statusConn">未连接</span>
+      <span id="seratoTrack" hidden></span>
+      <button type="button" id="noFileHintTop" class="tsNoFileHintTop" hidden title="点击查看解决方法">⚠ 没找到这首歌的音频文件 · 查看解决方法</button>
+      <span id="deckInfo" hidden></span>
+      <span id="followState" hidden></span>
+      <span hidden><b>剩余识别额度: <em id="homeCredits2">--</em> 积分</b></span>
+      <button type="button" id="btnEco" class="ecoBtn">省资源</button>
+      </div>
+      <div class="brightness">
+        <span class="label">背景亮度</span>
+        <input id="brightness" type="range" min="20" max="100" value="100" />
+        <b id="brightnessVal">100%</b>
+        <button class="mini selected" data-bright="100" type="button">100%</button>
+        <button class="mini" data-bright="65" type="button">65%</button>
+        <button class="mini" data-bright="30" type="button">30%</button>
+        <button type="button" class="tag gold" id="tag30Entry" title="打开顶部滚条设置">滚条·扫码</button>
+        <button type="button" class="tag purple" id="btnLiveModeTag">直播模式 · 已开</button>
+      </div>
+      <button type="button" class="lessonBtn schemeSaveTopBtn" id="btnSaveScheme" title="将本场演出全部配置保存为工程方案">保存方案</button>
+    </section>
+
+    <section class="actionBar">
+      <span class="aiState">AI 识别: 已开启</span>
+      <input id="welcomeInput" type="hidden" maxlength="280" value="欢迎来到我的现场" aria-label="暖场文案" />
+      <button type="button" data-action="mp4">让屏放 MP4</button>
+      <button type="button" id="btnBlackout">黑场</button>
+      <span class="aiState" title="暖场 / 祝福 / 相册 / 礼物 / 点歌 / 跑马灯开关已移至大屏控制面板（按 M 可隐藏操作板）">大屏总控：在大屏操作板</span>
+      <label class="check"><input id="actionAutoFollow" type="checkbox" checked /> 自动跟随大屏（已识别）</label>
+      <label class="check"><input id="actionAutoRecognize" type="checkbox" checked /> 自动识别（扣积分）</label>
+      <label class="check"><input id="smartCorrect" type="checkbox" checked /> 智能歌词校正</label>
+      <button type="button" id="btnActionSummary">演出总结</button>
+    </section>
+
+
+    <div class="trackSyncSlotBody" data-track-sync-mount></div>
+
+    <div id="legacyHidden" hidden>
+      <button id="btnCast" type="button">投屏授权</button>
+      <button id="btnSummary" type="button">演出小结</button>
+      <input id="autoFollow" type="checkbox" checked />
+      <button id="deckA" type="button">A</button>
+      <button id="deckB" type="button">B</button>
+      <button id="deckAuto" type="button">自动</button>
+      <input id="blessText" hidden />
+      <button id="btnBless" type="button" hidden></button>
+      <span id="blessMsg" hidden></span>
+    </div>
+
+    <section class="homeGrid">
+      <div class="homeBlinds" aria-label="歌词样式与素材商城">
+      <article class="panel stylePanel blind is-open" data-blind="style">
+        <div class="stylePanelHead blindHead">
+          <button type="button" class="blindToggle" aria-expanded="true" aria-controls="styleBlindBody">
+            <span class="blindGrip" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="blindTitle"><b class="blindName">歌词样式</b><small class="styleSub">歌词设置 · 文字与动效</small></span>
+            <span class="blindChevron" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="stylePreset" id="presetBtn">使用标准双行 · 日常推荐</button>
+        </div>
+        <div class="blindBody" id="styleBlindBody"><div class="blindInner">
+        <div class="styleCurrent" id="styleCurrent">当前版式：全屏黑胶唱片 · 字体配色可单独调整</div>
+        <div class="styleTabs" role="tablist" aria-label="歌词样式分类">
+          <button class="active" type="button" aria-pressed="true">字体</button>
+          <button type="button" aria-pressed="false">配色</button>
+          <button type="button" aria-pressed="false">位置</button>
+          <button type="button" aria-pressed="false">模板特效</button>
+          <button type="button" aria-pressed="false">Logo</button>
+          <button type="button" aria-pressed="false">顶部滚条</button>
+          <button type="button" aria-pressed="false">直播模式</button>
+        </div>
+        <div class="styleBody">
+          <div class="stylePane" data-pane="font">
+            <div class="styleRow"><span>歌词字形</span><div class="segBtns"><button class="active" data-glyph="sc" type="button">简体</button><button data-glyph="tc" type="button">繁體</button></div></div>
+            <label class="styleRow"><span>字体</span><select id="styleFont">
+              <optgroup label="内置字体（随软件提供，大屏与预览一致）">
+                <option value="Smiley Sans">得意黑 Smiley Sans</option>
+                <option value="Alibaba PuHuiTi 3 Black">阿里巴巴普惠体 3.0 Black</option>
+                <option value="Noto Sans SC Heavy">思源黑体 Heavy</option>
+                <option value="HarmonyOS Sans SC Black">鸿蒙黑体 Black</option>
+                <option value="MiSans Heavy">MiSans Heavy</option>
+                <option value="ZCOOL KuaiLe">站酷快乐体</option>
+                <option value="ZCOOL QingKe HuangYou">站酷庆科黄油体</option>
+                <option value="Anton">Anton（西文粗体）</option>
+                <option value="Bebas Neue">Bebas Neue（西文）</option>
+                <option value="Audiowide">Audiowide（复古电子）</option>
+                <option value="Black Ops One">Black Ops One（军用硬核）</option>
+                <option value="Bungee">Bungee（街头潮流）</option>
+                <option value="Chakra Petch">Chakra Petch（赛博机甲）</option>
+                <option value="Michroma">Michroma（超宽科技）</option>
+                <option value="Monoton">Monoton（霓虹灯管）</option>
+                <option value="Orbitron">Orbitron（几何电音）</option>
+                <option value="Press Start 2P">Press Start 2P（像素）</option>
+                <option value="Rubik Glitch">Rubik Glitch（故障艺术）</option>
+                <option value="Russo One">Russo One（厚重方头）</option>
+                <option value="Saira Stencil One">Saira Stencil One（喷漆模板）</option>
+                <option value="Space Grotesk">Space Grotesk（现代极简）</option>
+                <option value="Syncopate">Syncopate（超宽间距）</option>
+              </optgroup>
+              <optgroup label="系统字体">
+                <option value="Microsoft YaHei">微软雅黑</option>
+                <option value="SimHei">黑体 SimHei</option>
+                <option value="SimSun">宋体 SimSun</option>
+                <option value="KaiTi">楷体 KaiTi</option>
+                <option value="Impact">Impact（西文）</option>
+                <option value="Arial Black">Arial Black（西文）</option>
+                <option value="PingFang SC">苹方（macOS）</option><option value="Hiragino Sans GB">冬青黑体（macOS）</option><option value="Heiti SC">黑体（macOS）</option><option value="Songti SC">宋体（macOS）</option><option value="Kaiti SC">楷体（macOS）</option>
+                <option value="Arial">Arial（西文）</option><option value="Helvetica Neue">Helvetica Neue（西文）</option><option value="Georgia">Georgia（西文）</option><option value="Times New Roman">Times New Roman（西文）</option><option value="Verdana">Verdana（西文）</option>
+              </optgroup>
+            </select></label>
+            <label class="styleRow"><span>字号</span><input id="styleFontSize" type="range" min="32" max="96" step="1" value="95" /><output id="styleFontSizeOut">95</output></label>
+            <label class="styleRow"><span>描边</span><input id="styleOutline" type="range" min="0" max="8" step="0.5" value="3" /><output id="styleOutlineOut">3</output></label>
+            <label class="styleCheck"><input type="checkbox" id="styleShadow" checked /> 文字阴影</label>
+            <label class="styleRow"><span>扫色方式</span><select id="styleSweep">
+              <option value="follow">自动扫色 · 字词优先，无字词时按句</option>
+              <option value="uniform" selected>均匀扫色 · 按句子时长</option>
+            </select></label>
+            <label class="styleRow"><span>入场</span><select id="styleEnter">
+              <option value="none">直接呈现</option><option value="fade" selected>柔和淡入</option><option value="rise">上升入场</option><option value="fall">下降入场</option><option value="left">左侧入场</option><option value="right">右侧入场</option><option value="zoom">放大入场</option><option value="settle">收拢入场</option><option value="pop">弹性入场</option><option value="tilt-left">左倾入场</option><option value="tilt-right">右倾入场</option><option value="flip-x">横轴翻入</option><option value="flip-y">纵轴翻入</option><option value="wipe">擦拭入场</option><option value="breathe">呼吸入场</option><option value="swing">摇摆入场</option>
+            </select></label>
+            <label class="styleRow"><span>退场</span><select id="styleExit">
+              <option value="none">直接结束</option><option value="fade" selected>柔和淡出</option><option value="rise">向上退场</option><option value="fall">向下退场</option><option value="left">向左退场</option><option value="right">向右退场</option><option value="zoom">缩小退场</option><option value="settle">放大退场</option><option value="pop">弹性退场</option><option value="tilt-left">左倾退场</option><option value="tilt-right">右倾退场</option><option value="flip-x">横轴翻出</option><option value="flip-y">纵轴翻出</option><option value="wipe">擦拭退场</option><option value="breathe">呼吸退场</option><option value="swing">摇摆退场</option>
+            </select></label>
+            <div class="styleGrid3">
+              <label class="styleRow"><span>入场时长（秒）</span><input id="styleEnterMs" type="number" value="0.3" min="0" max="2" step="0.1" /></label>
+              <label class="styleRow"><span>退场时长（秒）</span><input id="styleExitMs" type="number" value="0.3" min="0" max="2" step="0.1" /></label>
+              <label class="styleRow"><span>尾字保留（秒）</span><input id="styleTailMs" type="number" value="0.6" min="0" max="3" step="0.1" /></label>
+            </div>
+            <p class="styleHint">换歌保持现场样式。歌词内容、时间与原工程不变；系统字体依赖本机，内置字体随软件提供。</p>
+          </div>
+          <div class="stylePane" data-pane="color" hidden>
+            <div class="colorRow">
+              <label><span>未唱色</span><input type="color" id="colorUnsing" value="#ffffff" /></label>
+              <label><span>唱过色</span><input type="color" id="colorSung" value="#20bfff" /></label>
+              <label><span>描边色</span><input type="color" id="colorOutline" value="#111111" /></label>
+            </div>
+            <div class="styleBlockTitle">快速配色</div>
+            <div class="quickColors" id="quickColors">
+              <button type="button" data-colors="#20bfff,#ffffff" style="--c1:#20bfff;--c2:#ffffff">跟唱蓝</button>
+              <button type="button" data-colors="#ffd84d,#ffffff" style="--c1:#ffd84d;--c2:#ffffff">经典黄</button>
+              <button type="button" data-colors="#f6c76a,#fff4cf" style="--c1:#f6c76a;--c2:#fff4cf">鎏金</button>
+              <button type="button" data-colors="#a855f7,#22d3ee" style="--c1:#a855f7;--c2:#22d3ee">电紫</button>
+              <button type="button" data-colors="#ff4fa3,#ffd1e8" style="--c1:#ff4fa3;--c2:#ffd1e8">玫红</button>
+              <button type="button" data-colors="#5eead4,#ffffff" style="--c1:#5eead4;--c2:#ffffff">薄荷</button>
+              <button type="button" data-colors="#ffffff,#e5e7eb" style="--c1:#ffffff;--c2:#e5e7eb">纯白</button>
+            </div>
+            <label class="styleCheck"><input type="checkbox" id="triGrad" checked /> 三色渐变扫色</label>
+            <div class="styleRow"><span>渐变三色</span><div class="gradDots"><input type="color" id="grad1" value="#b000c8" /><input type="color" id="grad2" value="#7051d6" /><input type="color" id="grad3" value="#20a8ec" /></div></div>
+            <p class="styleHint">点色盘即可现场调整，预览和大屏同步，不重新识别。</p>
+          </div>
+          <div class="stylePane" data-pane="pos" hidden>
+            <label class="styleCheck"><input type="checkbox" id="posDrag" /> 开启鼠标拖动</label>
+            <p class="styleHint">开启后，在中间预览内拖动整组歌词。方向键微调，Shift 加速，Esc 取消当前拖动。大屏不显示编辑框。</p>
+            <label class="styleRow"><span>水平位移（px）</span><input id="posX" type="range" min="-144" max="144" step="1" value="0" /><output id="posXOut">0</output></label>
+            <label class="styleRow"><span>上下位移（px）</span><input id="posY" type="range" min="-600" max="60" step="1" value="-170" /><output id="posYOut">-170</output></label>
+            <div class="styleBtnRow">
+              <button type="button" data-pos="top">顶部</button>
+              <button type="button" data-pos="middle">居中</button>
+              <button type="button" data-pos="bottom" class="active">底部</button>
+              <button type="button" id="posReset">位置归零</button>
+            </div>
+            <p class="styleHint">以 1920 × 1080 为基准，向上为负值。双行安全范围内移动，避免文字移出屏幕。</p>
+          </div>
+          <div class="stylePane" data-pane="motion" hidden>
+            <label class="styleRow"><span>动画强度</span><input id="fxStrength" type="range" min="0" max="100" value="50" /><output id="fxStrengthOut">50%</output></label>
+            <div class="tplIntro"><b>动感大模板与歌词特效</b><span>共 41 款 · 60fps</span><small>21 款动感大模板 + 20 款歌词特效；无素材自动铺满全屏，点选即刻从头播放特效</small></div>
+            <div class="tplGrid" id="templateGrid"></div>
+            <p class="styleHint">动画跟随音乐时间；暂停定格，跳播随行。不是节拍检测。</p>
+          </div>
+          <div class="stylePane" data-pane="logo" hidden>
+            <label class="styleCheck"><input type="checkbox" id="logoShow" /> 在大屏显示客户 Logo</label>
+            <div class="styleBtnRow">
+              <button type="button" id="logoUploadBtn">上传 Logo</button>
+              <button type="button" id="logoRemoveBtn">移除</button>
+              <span class="styleHint" id="logoFileName">当前：未上传</span>
+              <input type="file" id="logoFile" accept="image/*,image/gif" hidden />
+            </div>
+            <label class="styleRow"><span>大小</span><input id="logoSize" type="range" min="5" max="30" value="16" /><output id="logoSizeOut">16%</output></label>
+            <div class="styleBlockTitle">快捷位置</div>
+            <div class="posGrid" id="logoPosGrid">
+              <button type="button" data-logo-pos="tl">左上</button><button type="button" data-logo-pos="tc">顶中</button><button type="button" data-logo-pos="tr" class="active">右上(默认)</button>
+              <button type="button" data-logo-pos="ml">左中</button><button type="button" data-logo-pos="mc">正中</button><button type="button" data-logo-pos="mr">右中</button>
+              <button type="button" data-logo-pos="bl">左下</button><button type="button" data-logo-pos="bc">底中</button><button type="button" data-logo-pos="br">右下</button>
+            </div>
+            <div class="styleGrid3">
+              <label class="styleRow"><span>左右位置</span><input id="logoX" type="range" min="0" max="100" value="88" /><output id="logoXOut">88%</output></label>
+              <label class="styleRow"><span>上下位置</span><input id="logoY" type="range" min="0" max="100" value="5" /><output id="logoYOut">5%</output></label>
+              <label class="styleRow"><span>透明度</span><input id="logoOpacity" type="range" min="0" max="100" value="100" /><output id="logoOpacityOut">100%</output></label>
+            </div>
+            <label class="styleRow"><span>动画强度</span><input id="logoAnim" type="range" min="0" max="100" value="50" /><output id="logoAnimOut">50%</output></label>
+            <p class="styleHint">在画面里拖动 Logo，拖右下角等比缩放；视频静音循环，保留素材自带背景。</p>
+          </div>
+          <div class="stylePane" data-pane="ticker3" hidden>
+              <label class="styleCheck"><input type="checkbox" id="l3Enable" checked /> 开启大屏顶部滚动条</label>
+              <div class="l3Sources" id="l3Sources">
+                <button type="button" class="active" data-l3src="welcome">欢迎词</button>
+                <button type="button" class="active" data-l3src="song">当前歌曲</button>
+                <button type="button" class="active" data-l3src="next">下一首(待机盘)</button>
+                <button type="button" class="active" data-l3src="contact">点歌/联系方式</button>
+              </div>
+              <label class="styleField"><span>欢迎词与 DJ 介绍（随时可改）</span><input id="l3Welcome" type="text" maxlength="100" value="欢迎光临，我是今晚驻场DJ" /></label>
+              <label class="styleField"><span>点歌 / 互动联系提示</span><input id="l3Contact" type="text" maxlength="120" value="如需点歌或互动，请扫码加好友联系 DJ" /></label>
+              <label class="styleField"><span>自定义广告屏蔽词（逗号或换行隔开，歌名里带这些词自动删掉）</span><textarea id="l3Filter" rows="2" maxlength="300" placeholder="加微信,公众号,vx"></textarea></label>
+              <div class="styleGrid3">
+                <label class="styleRow"><span>滚动速度</span><input id="l3Speed" type="range" min="40" max="160" step="5" value="90" /><output id="l3SpeedOut">90</output></label>
+                <label class="styleRow"><span>文字大小</span><input id="l3Size" type="range" min="24" max="48" step="1" value="32" /><output id="l3SizeOut">32px</output></label>
+                <label class="styleRow"><span>底条浓度</span><input id="l3Density" type="range" min="40" max="100" step="2" value="82" /><output id="l3DensityOut">82%</output></label>
+              </div>
+              <div class="l3PreviewLabel">当前大屏滚动预览（实时清洗歌名，洗不干净自动隐藏不露广告）</div>
+              <div class="l3Preview" id="l3PreviewBox"><span id="l3PreviewText">欢迎光临，我是今晚驻场DJ　✦　如需点歌或互动，请扫码加好友联系 DJ</span></div>
+              <p class="styleHint">提示：另一盘提前拉入歌曲即自动播报“下一首”；未拉歌自动隐藏。放霸屏祝福或黑场时滚条会自动避让。</p>
+              <div class="l3GuideRow"><span>现场增强功能</span><button type="button" id="l3Guide">重看新功能引导</button></div>
+                      </div>
+          <div class="stylePane" data-pane="stream" hidden>
+            <div class="streamHead"><div><b>直播专属歌词模式</b><span id="streamState">直播模式已关闭</span></div><button type="button" id="btnStreamToggle">开启直播模式</button></div>
+            <div class="streamToggles">
+              <label class="styleCheck"><input type="checkbox" id="streamDemo" /> 示例歌词实时预览（未连接真实歌词时用示例歌词，播真歌自动切真歌词）</label>
+            </div>
+            <p class="styleHint">歌词锁死在居中安全框内不乱飘；关闭后一秒恢复原大屏。</p>
+            <div class="streamPreview"><b>示例歌词实时预览</b><span>没连碟机也能立刻在预览和大屏调位置大小；勾选上方示例歌词即可在预览画布看到 4 款动效。</span></div>
+            <div class="styleBlockTitle">直播歌词动效（4 款精选）</div>
+            <div class="streamCards" id="streamCards">
+              <button type="button" class="active" data-stream-fx="relay"><canvas class="streamThumb" data-stream-thumb="relay" width="480" height="180"></canvas>上下接力 · 纯净双排 <em>最清晰</em><small>上排大字当前句 + 下排小字下一句，唱完顺滑上顶不变色</small></button>
+              <button type="button" data-stream-fx="star"><canvas class="streamThumb" data-stream-thumb="star" width="480" height="180"></canvas>细碎星光 <em>剪映同款</em><small>复古修长明体 + 暖橙金电影辉光 + 细碎微光交替大字</small></button>
+              <button type="button" data-stream-fx="clear"><canvas class="streamThumb" data-stream-thumb="clear" width="480" height="180"></canvas>清叙 <em>剪映同款</em><small>清透月光白宋体，逐字雾化聚焦浮现，柔和雾散退场</small></button>
+              <button type="button" data-stream-fx="white"><canvas class="streamThumb" data-stream-thumb="white" width="480" height="180"></canvas>浮光映白 <em>剪映同款</em><small>电影奶油暖黄引号字幕，进场柔和竖向浮光扫白</small></button>
+            </div>
+            <div class="streamChecks">
+              <label class="styleCheck"><input type="checkbox" id="streamStarSplit" checked /> 「细碎星光」开启电影大字夹橙金小字交替节奏</label>
+              <label class="styleCheck"><input type="checkbox" id="streamQuotes" checked /> 「浮光映白」保留首尾电影引号</label>
+            </div>
+            <div class="styleBlockTitle">歌词显示位置与大小范围</div>
+            <button type="button" id="streamDragBtn" class="streamDragBtn" aria-pressed="false">在预览画面上鼠标拖位置 / 拉宽窄大小</button>
+            <div class="styleBtnRow"><button type="button" data-stream-pos="top" class="active">顶部偏上(推荐)</button><button type="button" data-stream-pos="center">画面正中</button><button type="button" data-stream-pos="bottom">底部偏上</button><button type="button" data-stream-pos="reset">恢复默认</button></div>
+            <div class="styleGrid3">
+              <label class="styleRow"><span>上下位置</span><input id="streamY" type="range" min="6" max="90" step="1" value="16" /><output id="streamYOut">16%</output></label>
+              <label class="styleRow"><span>左右位置</span><input id="streamX" type="range" min="12" max="88" step="1" value="50" /><output id="streamXOut">50%</output></label>
+              <label class="styleRow"><span>显示宽度范围</span><input id="streamW" type="range" min="16" max="86" step="1" value="28" /><output id="streamWOut">28%</output></label>
+            </div>
+            <label class="styleRow"><span>整体字号大小</span><input id="streamSize" type="range" min="50" max="185" step="1" value="100" /><output id="streamSizeOut">100%</output></label>
+            <label class="styleCheck"><input type="checkbox" id="streamGuide" checked /> 预览显示 9:16 竖屏裁切参考线（大屏不显示，防切边）</label>
+            <div class="styleBlockTitle">画面背景与 9:16 绿幕模式</div>
+            <div class="streamBg" id="streamBg">
+              <button type="button" class="active" data-bg="led">LED屏 · 共用素材</button>
+              <button type="button" data-bg="green916">9:16 竖屏绿幕</button>
+              <button type="button" data-bg="greenFull">全屏绿幕</button>
+              <button type="button" data-bg="black916">9:16 纯黑叠加</button>
+              <button type="button" data-bg="none">无</button>
+            </div>
+            <div class="styleBtnRow streamMatRow">
+              <select id="streamMatSelect" aria-label="快捷切换当前背景素材"><option value="">快捷切换当前背景素材…</option></select>
+              <button type="button" id="streamPickMat">选素材</button>
+            </div>
+            <p class="styleHint">LED 屏直接复用本地/商城素材；选「9:16 竖屏绿幕」时输出标准 #00FF00 抠像绿幕，把独立大屏窗口拉成竖屏即可自动满屏裁切。</p>
+          </div>
+        </div>
+        
+        <footer class="styleFooter">
+          <span id="styleSaveStatus">现场样式 · 修改后自动保存</span>
+          <button type="button" id="styleResetBtn">重置字体、配色与位置</button>
+        </footer>
+        <div class="styleFoot">
+          <div class="offsetRow"><span>全局偏移</span><button type="button" data-offset="-100">提前0.1秒</button><button type="button" data-offset="100">延后0.1秒</button><button type="button" data-offset="0">偏移归零</button><b id="offsetVal">0.0 秒</b></div>
+          <p class="styleHint">默认 0.0 秒（换歌不重置，全曲通用）</p>
+          <button type="button" class="ghost preCheck">检查素材库音频</button>
+          <p class="styleHint">仅检查已授权素材库，不调用 AI；可随时停止，当前文件检查结束后停下。</p>
+        </div>
+        </div></div>
+      </article>
+
+      <article class="panel mallPanel blind" data-blind="mall">
+        <div class="panelHead blindHead">
+          <button type="button" class="blindToggle" aria-expanded="false" aria-controls="mallBlindBody">
+            <span class="blindGrip" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="blindTitle"><b class="blindName">素材商城</b><small class="blindMeta">商城 · 大屏 · 上传 · 管理</small></span>
+            <span class="blindChevron" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="infoBtn" id="mallHelpBtn" title="素材使用说明">ⓘ</button>
+        </div>
+        <div class="blindBody" id="mallBlindBody"><div class="blindInner">
+
+        <div class="mallMainTabs" role="tablist" aria-label="素材商城功能">
+          <button class="active" type="button" role="tab" aria-selected="true" data-mall-tab="store">素材商城</button>
+          <button type="button" role="tab" aria-selected="false" data-mall-tab="local">大屏素材<span class="tabCount" id="mallScreenCount">0</span></button>
+          <button type="button" role="tab" aria-selected="false" data-mall-tab="upload">上传素材</button>
+          <button type="button" role="tab" aria-selected="false" data-mall-tab="manage">管理素材</button>
+        </div>
+
+        <div class="mallPane" id="mallStorePane">
+          <div class="zoneTabs mallSubTabs">
+            <button class="zone active" data-zone="free" type="button">免费区（<span id="freeCount">3</span>）</button>
+            <button class="zone" data-zone="low" type="button">低价区（<span id="lowCount">0</span>）</button>
+            <button class="zone" data-zone="high" type="button">高价区（<span id="highCount">0</span>）</button>
+          </div>
+
+          <div class="mallFilters" id="mallFilters">
+            <input id="mallSearch" type="text" placeholder="按名称找素材" spellcheck="false" />
+            <select id="mallDuration" aria-label="按时长筛选素材商场">
+              <option value="all">全部时长</option>
+              <option value="short">10 分钟以内</option>
+              <option value="medium">10–30 分钟</option>
+              <option value="long">30 分钟以上</option>
+            </select>
+            <select id="mallStyle" aria-label="按风格筛选素材商城">
+              <option value="all">全部风格</option>
+              <option value="free">免费素材</option>
+              <option value="visual">视觉背景</option>
+              <option value="medley">串烧画面</option>
+              <option value="edm">电音节现场</option>
+              <option value="shortfilm">视觉短片</option>
+              <option value="ai">AI 素材</option>
+            </select>
+          </div>
+
+          <div class="mallCount" id="mallCountBar">本区显示 <b id="mallCount">3</b> 份素材。</div>
+
+          <div class="mallGrid" id="mallGrid"></div>
+        </div>
+
+        <div class="mallPane mallLocalPane" id="mallLocalPane" hidden>
+          <div class="screenMatBar">
+            <div class="screenMatTitle"><b>大屏素材</b><span id="mallScreenMeta">0 个视频素材 · 已选 0 个</span></div>
+            <div class="screenMatMode">
+              <label>播放模式
+                <select id="screenMatMode" aria-label="大屏素材播放模式">
+                  <option value="seq">顺序循环</option>
+                  <option value="random">随机播放</option>
+                  <option value="single">单个循环（首个）</option>
+                  <option value="music">随音乐切换（歌词同步）</option>
+                </select>
+              </label>
+              <label>每段
+                <select id="screenMatSeconds" aria-label="每条素材播放时长">
+                  <option value="5">5 秒</option>
+                  <option value="10" selected>10 秒</option>
+                  <option value="15">15 秒</option>
+                  <option value="20">20 秒</option>
+                  <option value="30">30 秒</option>
+                  <option value="60">60 秒</option>
+                </select>
+              </label>
+              <button type="button" id="screenMatApply" class="primary">应用到大屏</button>
+              <button type="button" id="screenMatClear">清空选择</button>
+            </div>
+          </div>
+          <p class="screenMatMusicHint" id="screenMatMusicHint" hidden>随音乐切换：跟随现场当前播放曲目切换上屏素材；已识别歌词自动同步显示，未识别时自动识别并按分钟扣积分；积分不足时不显示歌词。</p>
+          <div class="screenMatMusicStatus" id="screenMatMusicStatus" hidden></div>
+          <div class="screenMatQueueBox">
+            <div class="screenMatQueueHead"><b>已选上屏素材</b><span id="screenMatQueueMeta">未选择 · 选择后默认在大屏播放</span><button type="button" id="screenMatPick" class="primary screenMatPickBtn">选择上屏素材</button></div>
+            <div class="screenMatQueue" id="screenMatQueue"></div>
+          </div>
+          <div class="mallCount" id="mallScreenEmpty" hidden>还没有可用的视频素材，请先到「素材商城」领取/购买，或到「上传素材」上传视频。</div>
+        </div>
+
+        <div class="mallPane mallUploadPane" id="mallUploadPane" hidden>
+          <div class="localDrop mallLocalDrop" id="mallLocalDrop">
+            <div class="dropIcon">⬆</div>
+            <b>把视频、图片或整个文件夹拖到这里</b>
+            <p>支持 MP4 / MOV / MKV / JPG / PNG · 原文件保持不变，上传后自动保存到「大屏素材」</p>
+            <div class="localDropBtns">
+              <button type="button" id="mallLocalPickFile">选择文件</button>
+              <button type="button" id="mallLocalPickFolder">选择文件夹</button>
+            </div>
+            <input type="file" id="mallLocalFileInput" accept="video/*,image/*" multiple hidden />
+            <input type="file" id="mallLocalFolderInput" webkitdirectory multiple hidden />
+          </div>
+          <div class="mallUploadRecent" id="mallUploadRecent"></div>
+          <p class="styleHint">上传完成后素材会保存在「大屏素材」；可到大屏素材选择上屏、排序与设置播放模式，也可到「管理素材」删除或排列。</p>
+        </div>
+
+        <div class="mallPane mallManagePane" id="mallManagePane" hidden>
+          <div class="manageHead">
+            <span id="mallManageMeta">0 个素材</span>
+            <span class="styleHint">拖动或点 ↑ ↓ 排列 · 删除需二次确认</span>
+          </div>
+          <div class="mallManageList" id="mallManageList"></div>
+        </div>
+        </div></div>
+      </article>
+
+      <article class="panel interactPanel blind" data-blind="interact">
+        <div class="panelHead blindHead">
+          <button type="button" class="blindToggle" aria-expanded="false" aria-controls="interactBlindBody">
+            <span class="blindGrip" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="blindTitle"><b class="blindName">大屏互动</b><small class="blindMeta">暖场设置 · 大屏与祝福 · 祝福相册 · 礼物点歌</small></span>
+            <span class="blindChevron" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="blindBody" id="interactBlindBody"><div class="blindInner">
+          <div class="interactTabs" role="tablist" aria-label="大屏互动">
+            <button class="active" type="button" role="tab" aria-selected="true" data-interact-tab="welcome">暖场</button>
+            <button type="button" role="tab" aria-selected="false" data-interact-tab="screen">大屏与祝福</button>
+            <button type="button" role="tab" aria-selected="false" data-interact-tab="album">祝福相册</button>
+            <button type="button" role="tab" aria-selected="false" data-interact-tab="gift">礼物</button>
+            <button type="button" role="tab" aria-selected="false" data-interact-tab="song">点歌</button>
+          </div>
+
+          <div class="interactPane" id="interactPaneWelcome" data-interact-pane="welcome">
+            <section class="welcomeSettings" id="welcomeSettings" aria-label="暖场设置">
+              <div class="wsHead">
+                <div>
+                  <h3>暖场</h3>
+                  <small>编辑暖场文案与视频背景 · 大屏控制面板可一键开启 / 关闭暖场</small>
+                </div>
+                <span class="wsStateChip" id="wsStateChip">暖场未展示</span>
+              </div>
+              <p class="wsNote" id="wsIntro">编辑时实时预览。点“上大屏”才展示，关闭窗口不影响正在展示的内容；文字与视频背景叠加在现有画面，不使用 AI 额度。</p>
+              <div class="wsBody">
+                <label class="wsTextLabel" for="wsText"><span>暖场文案</span>
+                  <textarea id="wsText" rows="4" maxlength="280" placeholder="例如：欢迎光临，今晚一起嗨！"></textarea>
+                </label>
+                <div class="wsPreviewBox" id="wsPreviewBox">
+                  <video id="wsVideoPreview" muted loop playsinline hidden style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;"></video>
+                  <canvas id="wsPreview" width="960" height="540" aria-label="暖场草稿预览" style="position:relative;z-index:1;"></canvas>
+                  <div class="wsPreviewOverlay" style="z-index:2;">
+                    <span class="wsPreviewTag">草稿预览 · 不上大屏</span>
+                    <button type="button" id="wsPreviewPublish" class="primary">上大屏</button>
+                  </div>
+                </div>
+              </div>
+              <details class="wsStyleCard" id="wsStyleCard" open>
+                <summary>更多样式（字体 / 颜色 / 动画 / 循环）</summary>
+                <div class="wsFields">
+                  <label><span>显示方式</span><select id="wsDisplayMode">
+                    <option value="legacy">整段同屏多行（推荐 · 支持换行）</option>
+                    <option value="segments">按句分段轮播</option>
+                  </select></label>
+                  <label id="wsSegmentWrap" hidden><span>每段居中停留（秒）</span><input id="wsSegmentSeconds" type="number" min="1" max="600" step="1" value="10" /></label>
+                  <label><span>暖场视频背景</span><select id="wsVideo"><option value="">不使用视频背景（纯色背景）</option></select></label>
+                  <label><span>字体</span><select id="wsFont">
+                    <optgroup label="内置字体">
+                      <option value="Smiley Sans">得意黑 Smiley Sans</option>
+                      <option value="Alibaba PuHuiTi 3 Black">阿里巴巴普惠体 3.0 Black</option>
+                      <option value="Noto Sans SC Heavy">思源黑体 Heavy</option>
+                      <option value="Anton">Anton（西文粗体）</option>
+                      <option value="Bebas Neue">Bebas Neue（西文）</option>
+                    </optgroup>
+                    <optgroup label="系统字体">
+                    <option value="Microsoft YaHei">微软雅黑</option>
+                    <option value="SimHei">黑体 SimHei</option>
+                    <option value="SimSun">宋体 SimSun</option>
+                    <option value="KaiTi">楷体 KaiTi</option>
+                    <option value="PingFang TC">苹方（繁体）</option>
+                    <option value="Heiti TC">黑体（繁体）</option>
+                    <option value="Songti TC">宋体（繁体）</option>
+                    <option value="Kaiti TC">楷体（繁体）</option>
+                    <option value="Arial">Arial（西文）</option>
+                    <option value="Helvetica Neue">Helvetica Neue（西文）</option>
+                    <option value="Avenir Next">Avenir Next（西文）</option>
+                    <option value="Georgia">Georgia（西文）</option>
+                    <option value="Times New Roman">Times New Roman（西文）</option>
+                    <option value="Verdana">Verdana（西文）</option>
+                    </optgroup>
+                  </select></label>
+                  <label><span>动画</span><select id="wsMotion">
+                    <option value="still">直接出现</option>
+                    <option value="slide">滑入后停留</option>
+                    <option value="fade">淡入后停留</option>
+                    <option value="right">从左向右滚动</option>
+                    <option value="left">从右向左滚动</option>
+                    <option value="down">从上向下</option>
+                    <option value="up">从下向上</option>
+                  </select></label>
+                  <label><span>文字颜色</span><input id="wsColor" type="color" value="#ffd576" /></label>
+                  <label><span>字号（1080p）</span><input id="wsSize" type="number" min="32" max="160" step="1" value="88" /></label>
+                  <label><span>上下位置（%）</span><input id="wsY" type="number" min="10" max="90" step="1" value="50" /></label>
+                  <label id="wsDurationWrap"><span>显示时长</span><select id="wsDuration">
+                    <option value="10">10 秒</option>
+                    <option value="15">15 秒</option>
+                    <option value="25" selected>25 秒（推荐）</option>
+                    <option value="30">30 秒</option>
+                    <option value="45">45 秒</option>
+                    <option value="60">1 分钟</option>
+                    <option value="0">一直显示（手动关）</option>
+                  </select></label>
+                  <label id="wsIntervalWrap"><span>重复间隔（秒）</span><input id="wsInterval" type="number" min="10" max="600" step="1" value="30" /></label>
+                </div>
+                <p class="wsNote">整段同屏多行：支持自由回车换行，长句自动折行缩字，适合金框祝福与对联；如需逐句翻页展示，可切换“按句分段轮播”。</p>
+                <details class="wsDraftCard" open>
+                  <summary>草稿与循环</summary>
+                  <div class="wsActions">
+                    <button type="button" id="wsSave">保存草稿</button>
+                    <button type="button" id="wsShowLoop" class="primary">开始循环</button>
+                  </div>
+                  <p class="wsNote">重复间隔从每次开始计算；例如每 30 秒展示 8 秒。横向滚动为单行，长文字建议增加展示时长。上屏内容随整幅画面的亮度与黑场控制。</p>
+                </details>
+              </details>
+              <p class="wsFeedback" id="wsFeedback" role="status">草稿未修改，未发布。</p>
+              <footer class="wsFooter">
+                <button type="button" id="wsPreviewBtn">预览</button>
+                <button type="button" id="wsShowOnce" class="primary">上大屏</button>
+                <button type="button" id="wsStop" class="danger">停止</button>
+                <button type="button" id="wsCloseBtn">关掉</button>
+              </footer>
+            </section>
+          </div>
+
+          <div class="interactPane" id="interactPaneScreen" data-interact-pane="screen" hidden>
+            <section class="blessSettings" id="blessSettings" aria-label="大屏祝福设置">
+              <div class="wsHead">
+                <div>
+                  <h3>大屏祝福 / 祝福模板</h3>
+                  <small>自写祝福 · 模板填充 · 照片与歌词合成</small>
+                </div>
+                <div class="blHeadChips">
+                  <span class="wsStateChip" id="blStateChip">祝福未展示</span>
+                  <span class="wsStateChip" id="blConnChip">大屏待连接</span>
+                </div>
+              </div>
+              <p class="wsNote" id="blIntro">写好祝福或选择本机照片，再点“上大屏”。关闭窗口不会停止展示。</p>
+              <div class="wsBody blBody">
+                <div class="blFormCol">
+                  <div class="blTemplateBox">
+                    <h4>祝福模板</h4>
+                    <label class="blTplSelect"><span>选择模板</span><select id="blTemplateChoice"><option value="custom">自己写</option></select></label>
+                    <div class="blTplFields" id="blTplFields">
+                      <label data-bl-field="姓"><span>姓氏</span><input id="blFieldXing" maxlength="30" /></label>
+                      <label data-bl-field="称呼"><span>称呼</span><input id="blFieldCheng" maxlength="30" /></label>
+                      <label data-bl-field="地点"><span>地点</span><input id="blFieldPlace" maxlength="30" /></label>
+                      <label data-bl-field="年份"><span>年份</span><input id="blFieldYear" maxlength="30" /></label>
+                      <label data-bl-field="年龄"><span>年龄（选填）</span><input id="blFieldAge" maxlength="30" /></label>
+                    </div>
+                    <div class="blTplActions">
+                      <button type="button" id="blTplSave">存为我的模板</button>
+                      <button type="button" id="blTplUpdate" hidden>更新此模板</button>
+                      <button type="button" id="blTplDelete" hidden>删除模板</button>
+                    </div>
+                    <div class="blTplSaveEditor" id="blTplSaveEditor" hidden>
+                      <input id="blTplTitle" type="text" maxlength="36" placeholder="模板名称，如：VIP包厢生日" aria-label="自定义祝福模板名称" />
+                      <button type="button" id="blTplConfirmSave" class="primary">确认保存</button>
+                      <button type="button" id="blTplCancelSave">取消</button>
+                    </div>
+                    <p class="blTemplateStatus" id="blTemplateStatus" role="status"></p>
+                  </div>
+                  <label class="wsTextLabel" for="blText"><span>祝福词</span>
+                    <textarea id="blText" rows="3" maxlength="280" placeholder="祝王先生生日快乐"></textarea>
+                  </label>
+                  <div class="wsFields blFields">
+                    <label><span>显示时长</span><select id="blDuration">
+                      <option value="10">10 秒</option>
+                      <option value="30" selected>30 秒</option>
+                      <option value="60">1 分钟</option>
+                      <option value="0">一直显示（手动关）</option>
+                    </select></label>
+                    <label class="blCheckLabel"><span>循环展示</span><span class="blCheck"><input id="blRepeat" type="checkbox" /> 循环展示</span></label>
+                    <label><span>照片动画</span><select id="blPhotoMotion"></select></label>
+                    <label><span>照片大小</span><select id="blPhotoSize">
+                      <option value="normal" selected>标准（默认）</option>
+                      <option value="large">偏大（125%）</option>
+                      <option value="xlarge">特大（145%）</option>
+                      <option value="full">超大满屏（165%）</option>
+                    </select></label>
+                    <label><span>图层</span><select id="blOrder">
+                      <option value="above">前景照片（歌词始终在上）</option>
+                      <option value="below">背景照片</option>
+                    </select></label>
+                    <label class="blFileLabel"><span>选择本机照片</span><input id="blFiles" type="file" multiple accept="image/jpeg,image/png,image/webp" /></label>
+                  </div>
+                  <p class="wsNote">照片只在本机与大屏之间使用；最多 20 张，支持 JPG / PNG / WEBP。</p>
+                  <p class="wsFeedback" id="blStatus" role="status">等待编辑…</p>
+                </div>
+                <div class="wsPreviewBox blPreviewBox">
+                  <canvas id="blPreview" width="960" height="540" aria-label="祝福草稿预览"></canvas>
+                  <div class="wsPreviewOverlay">
+                    <span class="wsPreviewTag">草稿预览 · 不上大屏</span>
+                    <button type="button" id="blPreviewPublish" class="primary">上大屏</button>
+                  </div>
+                </div>
+              </div>
+              <details class="wsDraftCard" open>
+                <summary>大屏与祝福控制</summary>
+                <div class="wsActions">
+                  <button type="button" id="blShow" class="primary">上大屏</button>
+                  <button type="button" id="blHide">隐藏祝福</button>
+                  <button type="button" id="blClear" class="danger">停止并清除照片</button>
+                  <button type="button" id="blOpenStage">打开独立大屏窗口</button>
+                  <button type="button" id="blBlackout">黑场</button>
+                </div>
+                <div class="blQrRow">
+                  <img id="blQr" alt="现场祝福二维码" />
+                  <div><b>扫码加好友点歌</b><span>微信扫一扫 · 随时点歌互动</span><span id="blQrHint">正在读取二维码…</span></div>
+                </div>
+                <p class="wsNote">祝福文字与照片叠加在现有画面上，歌词始终显示在最上层；上屏内容随整幅画面的亮度与黑场控制。</p>
+              </details>
+            </section>
+          </div>
+
+          <div class="interactPane" id="interactPaneAlbum" data-interact-pane="album" hidden>
+            <section class="albumSettings" id="albumSettings" aria-label="动感相册设置">
+              <div class="wsHead">
+                <div>
+                  <h3>动感相册 / 祝福相册</h3>
+                  <small>本机照片 · 剪映风动效 · 实时上大屏</small>
+                </div>
+                <span class="wsStateChip" id="alStateChip">相册未展示</span>
+              </div>
+              <p class="wsNote">选择本机照片后点“上大屏”。照片只在本机与大屏之间使用，关闭窗口不会停止播放。</p>
+              <label class="alPhotoDrop" id="alPhotoDrop" for="alFiles">
+                <b>选择照片，或拖到这里</b>
+                <span>JPG / PNG / WEBP · 最多 20 张</span>
+                <input id="alFiles" type="file" multiple accept="image/jpeg,image/png,image/webp" />
+              </label>
+              <div class="alPhotoTools">
+                <button type="button" id="alManage">删除照片</button>
+                <button type="button" id="alSelectAll" hidden>全选</button>
+                <button type="button" id="alDeleteSel" hidden>删除所选（0）</button>
+                <button type="button" id="alClearAll" hidden>清空全部</button>
+                <span id="alPhotoCount">0 张照片</span>
+              </div>
+              <div class="alThumbs" id="alThumbs"><p class="album-empty">还没有照片，点上方选择照片或拖到照片区域添加。</p></div>
+              <div class="wsBody alBody">
+                <div class="alFormCol">
+                  <h4>相册动效设置</h4>
+                  <p class="wsNote">上方可一次选择多张照片，选一套剪映风动感相册即可上大屏。</p>
+                  <div class="wsFields">
+                    <label><span>相册动效模板</span><select id="alMotion">
+                      <option value="polaroid" selected>剪映 · 拍立得飞入堆叠（推荐）</option>
+                      <option value="cinema">剪映 · 影院景深流光</option>
+                      <option value="carousel3d">剪映 · 3D 旋转画廊</option>
+                      <option value="collage">剪映 · 节奏拼图卡点</option>
+                      <option value="fade">淡入淡出</option>
+                      <option value="kenburns">缓慢缩放</option>
+                      <option value="right">推移（左右滑）</option>
+                      <option value="still">无</option>
+                    </select></label>
+                    <label><span>每张停留秒数</span><input id="alSeconds" type="number" min="2" max="60" value="4" /></label>
+                    <label><span>照片大小</span><select id="alSize">
+                      <option value="normal" selected>标准（默认）</option>
+                      <option value="large">偏大（125%）</option>
+                      <option value="xlarge">特大（145%）</option>
+                      <option value="full">超大满屏（165%）</option>
+                    </select></label>
+                    <label><span>显示时长</span><select id="alDuration">
+                      <option value="10">10 秒</option>
+                      <option value="30">30 秒</option>
+                      <option value="60">1 分钟</option>
+                      <option value="0" selected>一直显示（手动关）</option>
+                    </select></label>
+                  </div>
+                  <div class="wsActions alActions">
+                    <button type="button" id="alStart" class="primary">上大屏</button>
+                    <button type="button" id="alPause">暂停</button>
+                    <button type="button" id="alNext">下一张</button>
+                    <button type="button" id="alStop" class="danger">停止相册</button>
+                  </div>
+                  <p class="wsFeedback" id="alStatus" role="status">等待选择照片。</p>
+                </div>
+                <div class="wsPreviewBox alPreviewBox">
+                  <canvas id="alPreview" width="960" height="540" aria-label="动感相册草稿预览"></canvas>
+                  <div class="wsPreviewOverlay"><span class="wsPreviewTag">草稿预览 · 不上大屏</span></div>
+                </div>
+              </div>
+              <p class="wsNote">需要导出祝福视频、加密 .fyv 或 WebM 相册模板？<a href="/album.html" target="_blank" rel="noopener" class="interactStandalone">打开祝福相册制作页 ↗</a></p>
+            </section>
+          </div>
+
+          <div class="interactPane" id="interactPaneGift" data-interact-pane="gift" hidden>
+            <section class="giftInteractSettings" id="giftInteractSettings" aria-label="礼物打赏设置">
+              <div class="wsHead">
+                <div>
+                  <h3>礼物打赏</h3>
+                  <small>勾选开放礼物并给每款礼物定价 · 观众在小程序送礼后自动上大屏 · <span id="giSplitInline">送礼收入 70% 结算给 DJ</span></small>
+                </div>
+                <span class="wsStateChip" id="giStateChip">加载中…</span>
+              </div>
+              <div class="giTopGrid giTopGridSingle">
+                <div class="giCol">
+                  <div class="giSecHead giSecHeadAction"><h4>已开放礼物</h4><span id="giGiftCount">0 款</span>
+                    <button type="button" id="giOpenGiftPicker" class="giPickBtn">选择礼物</button>
+                  </div>
+                  <p class="wsNote">这里只显示已选中的礼物，点击「选择礼物」在弹窗中勾选。</p>
+                  <div class="giSelectedList" id="giSelectedList"><p class="giEmpty">还没有开放礼物</p></div>
+                </div>
+              </div>
+
+              <div class="giPanels">
+                <div class="giPanel">
+                  <div class="giSecHead">
+                    <h4>大屏礼物队列</h4><span id="giQueueCount">0 个待播</span>
+                    <button type="button" id="giQueueClear" class="danger">清空队列</button>
+                  </div>
+                  <div id="giGiftQueue" class="giQueue"><p class="giEmpty">暂无礼物，观众在微信小程序送礼后会进入这里并自动上大屏。</p></div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="interactPane" id="interactPaneSong" data-interact-pane="song" hidden>
+            <section class="giftInteractSettings" id="interactSongSettings" aria-label="观众点歌设置">
+              <div class="wsHead">
+                <div>
+                  <h3>观众点歌</h3>
+                  <small>从当前曲库勾选开放给观众的歌曲并设置点歌价格 · 点歌收入 <span id="soSplitInline">70%</span> 结算给 DJ</small>
+                </div>
+                <span class="wsStateChip" id="soStateChip">加载中…</span>
+              </div>
+              <div class="giTopGrid giTopGridSingle">
+                <div class="giCol">
+                  <div class="giSecHead giSecHeadAction"><h4>已开放歌曲</h4><span id="giSongCount">0 首</span>
+                    <button type="button" id="giOpenSongPicker" class="giPickBtn">选择歌曲</button>
+                  </div>
+                  <p class="wsNote">这里只显示已选中的歌曲，点击「选择歌曲」从当前曲库弹窗勾选。</p>
+                  <div id="giSelectedSongs" class="giSongList giSelectedSongs"><p class="giEmpty">还没有开放歌曲</p></div>
+                </div>
+              </div>
+
+              <div class="giPanel giRequests">
+                <div class="giSecHead">
+                  <h4>观众点歌申请</h4><span id="giReqCount">0 条待处理</span>
+                  <button type="button" id="giReqClearHistory">清空历史</button>
+                  <button type="button" id="giReqClearActive" class="danger">清空待处理</button>
+                </div>
+                <div id="giRequestList" class="giReqList"><p class="giEmpty">暂无点歌申请。</p></div>
+              </div>
+            </section>
+          </div>
+        </div></div>
+      </article>
+      </div>
+
+      <article class="panel previewPanel">
+        <div class="panelHead">
+          <h2>现场预览</h2>
+        </div>
+
+        <div class="livePreview" id="livePreview">
+          <div class="previewBg"></div>
+          <div class="streamBgLayer" id="streamBgLayer" hidden></div>
+          <div class="streamBoxEditor" id="streamBoxEditor" hidden><span id="streamBoxSizeTag"></span></div>
+          <video id="previewVideo" muted loop playsinline hidden></video>
+
+          <div class="previewTicker" id="previewTicker"><span id="previewTickerText"></span></div>
+          <div class="previewLyric" id="previewLyric"></div>
+          <canvas id="previewLyricCanvas" class="previewLyricCanvas" width="1920" height="1080" aria-label="60fps 歌词实时画布预览"></canvas>
+          <canvas id="previewBlessingCanvas" class="previewOverlayCanvas" width="1920" height="1080" aria-hidden="true"></canvas>
+          <canvas id="previewWelcomeCanvas" class="previewOverlayCanvas" width="1920" height="1080" aria-hidden="true"></canvas>
+          <img class="logoOverlay" id="logoOverlay" alt="客户 Logo" hidden />
+
+          <div class="welcomeCard" id="welcomeCard" hidden>
+            <b>欢迎来到我的现场</b>
+            <span>扫码点歌 · 今晚一起嗨</span>
+          </div>
+
+          <div class="qrCard" id="previewQrCard">
+            <div class="qrTitle" id="previewQrTitle">扫码加好友点歌</div>
+            <img id="qrImg" class="qrImg" alt="现场祝福二维码" width="120" height="120" />
+            <div class="qrHint" id="qrHint">微信扫一扫 · 随时点歌互动</div>
+          </div>
+
+          <div class="liveGuide"><span>9:16 直播可见区（大屏不显示此线）</span></div>
+        </div>
+
+        <button class="openStageBtn" id="btnOpenStage2" type="button">▣ 打开大屏窗口</button>
+
+        <div class="previewFooter">
+          <button type="button" id="btnPickScreen" title="读取本机显示器并直接在大屏所在屏幕打开">🖥 选择屏幕</button>
+          <select id="displaySelect" aria-label="选择大屏输出屏幕" hidden></select>
+          <label>大屏显示
+            <select id="screenMode" aria-label="大屏显示">
+              <option value="contain">适应（保持比例）</option>
+              <option value="cover">铺满（裁边）</option>
+            </select>
+          </label>
+          <button type="button" id="btnReview">校对歌词</button>
+          <span class="welcomeState" id="welcomeState">欢迎词未展示</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- 现场子视图：本地素材 / 已购素材 -->
+    <section class="liveSubView" id="homeLocalView" hidden>
+      <div class="subViewHead">
+        <div>
+          <h2>本地素材 <button type="button" class="infoBtn" id="localHelpBtn" title="本地素材说明">ⓘ</button></h2>
+          <p>本地素材 · 原文件保持不变，拖入后即可用于现场背景</p>
+        </div>
+        <button type="button" class="subBack" data-subback>返回现场</button>
+      </div>
+      <div class="localToolbar">
+        <button type="button" id="localUploadBtn">上传</button>
+        <button type="button" class="active" id="localTabBtn">本地素材</button>
+        <button type="button" id="localDeleteSel" class="danger">删除素材</button>
+        <span id="localMeta">0 个素材 · 已选 0 个 · 顺序循环</span>
+      </div>
+      <div class="localControls">
+        <span>缩略图</span>
+        <button type="button" class="active" data-thumb="auto">自动</button>
+        <button type="button" data-thumb="lg">大</button>
+        <button type="button" data-thumb="md">中</button>
+        <button type="button" data-thumb="sm">小</button>
+        <span class="sep">↻</span>
+        <button type="button" class="active" data-loop="seq">顺序循环</button>
+        <button type="button" data-loop="random">随机播放</button>
+        <button type="button" data-loop="single">单个循环</button>
+      </div>
+      <div class="localDrop" id="localDrop">
+        <div class="dropIcon">⬆</div>
+        <b>把视频、图片或整个文件夹直接拖到这里</b>
+        <p>支持 MP4 / MOV / MKV / JPG / PNG · 拖进来马上就能用，或点右侧直接选</p>
+        <div class="localDropBtns">
+          <button type="button" id="localPickFile">选择文件</button>
+          <button type="button" id="localPickFolder">选择文件夹</button>
+        </div>
+        <input type="file" id="localFileInput" accept="video/*,image/*" multiple hidden />
+        <input type="file" id="localFolderInput" webkitdirectory multiple hidden />
+      </div>
+      <div class="localGrid" id="localGrid"></div>
+    </section>
+
+    <section class="liveSubView" id="homeOwnedView" hidden>
+      <div class="subViewHead">
+        <div>
+          <h2>已购素材</h2>
+          <p>已领取与已购买素材 · 可直接下载或应用到现场预览</p>
+        </div>
+        <button type="button" class="subBack" data-subback>返回现场</button>
+      </div>
+      <div class="localToolbar">
+        <span id="ownedMeta">0 个已购素材</span>
+        <input type="text" id="ownedSearch" placeholder="按名称找已购素材" spellcheck="false" />
+      </div>
+      <div class="ownedGrid" id="ownedGrid"></div>
+    </section>
+
+    <section class="panel historyPanel">
+      <div class="panelHead">
+        <h2>现场历史</h2>
+        <span class="info" id="historySource">Serato</span>
+        <button type="button" id="btnHistoryRefresh" class="historyRefresh">刷新</button>
+      </div>
+      <div class="historyList" id="historyList">
+        <div class="mallCount">正在读取历史曲目…</div>
+      </div>
+    </section>
+
+    <section class="panel setlistPanel">
+      <div class="panelHead">
+        <h2>现场歌单</h2>
+        <span class="info" id="setlistMeta">0 首</span>
+        <div class="setlistNav">
+          <button type="button" id="btnSetlistPrev">上一首</button>
+          <button type="button" id="btnSetlistNext">下一首</button>
+        </div>
+      </div>
+      <div class="setlistAdd">
+        <select id="setlistProject"></select>
+        <button type="button" id="btnAddSetlist">加入歌单</button>
+      </div>
+      <div class="setlistList" id="setlistList">
+        <div class="mallCount">歌单为空，先加入一个已识别工程。</div>
+      </div>
+    </section>
+  </main>
+
+  <iframe id="embedFrame" class="embedFrame" title="音术 Super DJ Mix 工作区" src="about:blank"></iframe>
+</div>
+
+<div class="castModal" id="castModal" hidden>
+  <div class="castBox">
+    <div class="castHead">
+      <b>无线投屏授权</b>
+      <button id="btnCastClose" type="button">关闭</button>
+    </div>
+    <div class="castStatus" id="castStatus">读取中…</div>
+    <div class="castDevice" id="castDevice"></div>
+    <div class="castPackages" id="castPackages"></div>
+    <div class="castMsg" id="castMsg"></div>
+    <div class="castActions">
+      <button id="btnBindCast" type="button">绑定当前设备</button>
+      <button id="btnRefreshCast" type="button">刷新</button>
+      <span>积分购买 · 不产生真实支付</span>
+    </div>
+  </div>
+</div>
+
+<div class="summaryModal" id="summaryModal" hidden>
+  <div class="summaryBox">
+    <div class="summaryHead">
+      <b>演出总结</b>
+      <button id="btnSummaryClose" type="button">关闭</button>
+    </div>
+    <div class="summaryBody" id="summaryBody">读取中…</div>
+    <div class="summaryActions">
+      <button id="btnSummarySave" type="button">保存图片</button>
+    </div>
+    <div class="summaryMsg" id="summaryMsg"></div>
+  </div>
+</div>
+
+<div class="accountModal" id="accountModal" hidden>
+  <div class="accountBox">
+    <div class="accountHead">
+      <b>账户与帮助</b>
+      <button type="button" id="accountClose">关闭</button>
+    </div>
+    <div class="accountStatusLine">
+      <span id="accMode">本地工作室模式</span>
+      <span id="accIdentity">本机会话</span>
+      <span id="accSync">余额待核对</span>
+    </div>
+    <div class="accountCloudBox" id="accountCloudBox"></div>
+    <div class="accountBalance">
+      <span>积分余额</span>
+      <b id="accountCredits">--</b>
+      <small>积分仅用于站内素材与功能兑换</small>
+    </div>
+    <div class="accountGrid">
+      <button type="button" id="accountRecharge" class="purple">充值</button>
+      <button type="button" id="accountInvite">邀请奖励</button>
+      <button type="button" id="accountOrders">订单管理</button>
+      <button type="button" id="accountFeedback">意见反馈</button>
+      <button type="button" id="accountExportLogs">导出日志</button>
+      <button type="button" id="accountLog">一键导出排查日志</button>
+      <button type="button" id="accountCheckUpdate">检查更新</button>
+      <button type="button" id="accountSupport">联系客服</button>
+      <a href="/help.html" id="accountHelpLink">帮助与协议</a>
+      <a href="/cast.html#buy">投屏授权与订单</a>
+    </div>
+    <div class="accountHint" id="accountHint">联系客服：微信 yinshu-dj · 邮箱 support@yinshu.local · 每天 10:00–23:00</div>
+  </div>
+</div>
+
+<div class="accountModal" id="schemeSaveModal" hidden>
+  <div class="accountBox schemeBox">
+    <div class="accountHead">
+      <b>保存演出方案</b>
+      <button type="button" id="schemeSaveClose">关闭</button>
+    </div>
+    <p class="schemeHint">将本场演出的全部配置打包保存到本机：歌词样式、大屏画面与素材队列、欢迎词/祝福、互动定价与礼物展示、直播与主题等。下次打开软件时可直接选择应用。</p>
+    <label class="schemeField"><span>方案名称</span><input type="text" id="schemeNameInput" maxlength="80" placeholder="例如：周五夜场方案" /></label>
+    <div class="schemeMsg" id="schemeSaveMsg"></div>
+    <div class="schemeActions">
+      <button type="button" id="schemeSaveConfirm" class="purple schemePrimary">保存方案</button>
+      <button type="button" id="schemeSaveCancel">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="accountModal" id="schemePromptModal" hidden>
+  <div class="accountBox schemeBox">
+    <div class="accountHead">
+      <b>应用已保存的演出方案？</b>
+      <button type="button" id="schemePromptClose">暂不应用</button>
+    </div>
+    <p class="schemeHint">检测到本机已保存演出方案，是否应用到本场演出？也可以从下面选择之前的方案：</p>
+    <label class="schemeField"><span>选择方案</span><select id="schemePromptSelect"></select></label>
+    <div class="schemeMsg" id="schemePromptMsg"></div>
+    <div class="schemeActions">
+      <button type="button" id="schemePromptApply" class="purple schemePrimary">应用方案</button>
+      <button type="button" id="schemePromptSkip">暂不应用</button>
+    </div>
+  </div>
+</div>
+
+<div class="djNotifyBar" id="djNotifyBar" role="status" aria-live="polite" hidden>
+  <span class="djNotifyIcon" id="djNotifyIcon">🎁</span>
+  <div class="djNotifyBody"><b id="djNotifyTitle"></b><span id="djNotifySub"></span></div>
+  <span class="djNotifyProgress" id="djNotifyProgress"></span>
+</div>
+
+<div class="accountModal screenMatModal" id="screenMatModal" hidden>
+  <div class="accountModalCard screenMatModalCard">
+    <div class="accountModalHead"><b>选择大屏素材</b><button type="button" class="accountModalX" id="screenMatModalClose" aria-label="关闭">×</button></div>
+    <div class="screenMatModalBody">
+      <div class="screenMatModalToolbar">
+        <input id="screenMatModalSearch" type="search" placeholder="搜索素材名称…" />
+        <span id="screenMatModalMeta">0 个可用视频素材</span>
+        <button type="button" id="screenMatModalDone" class="primary">完成选择</button>
+      </div>
+      <div class="screenMatPickGrid" id="screenMatPickGrid"></div>
+    </div>
+  </div>
+</div>
+
+<div class="accountModal giPickerModal" id="giGiftModal" hidden>
+  <div class="accountBox giPickerBox">
+    <div class="accountHead"><b>选择礼物</b><button type="button" id="giGiftModalClose">完成</button></div>
+    <p class="giPickerHint">点击礼物加入或移出已开放列表，顺序可在列表中调整。</p>
+    <input id="giGiftSearch" type="search" placeholder="搜索礼物名称…" class="giSongSearch" />
+    <div class="giGiftGrid giPickerGrid" id="giGiftGrid"><p class="giEmpty">正在读取礼物库…</p></div>
+  </div>
+</div>
+
+<div class="accountModal giPickerModal" id="giSongModal" hidden>
+  <div class="accountBox giPickerBox">
+    <div class="accountHead"><b>选择点歌歌曲</b><button type="button" id="giSongModalClose">完成</button></div>
+    <p class="giPickerHint">从当前曲库勾选开放给观众的歌曲，已选歌曲会显示在左侧列表。</p>
+    <div class="giSongPriceRow">
+      <label for="soSongPrice">单首点歌价格</label>
+      <span class="giSongPriceInput"><i>¥</i><input id="soSongPrice" type="number" min="0" step="1" value="0" /></span>
+      <button type="button" id="soSavePriceBtn">保存价格</button>
+      <span class="wsFeedback" id="soSettingsFeedback" role="status"></span>
+    </div>
+    <input id="giSongSearch" type="search" placeholder="搜索曲库歌曲…" class="giSongSearch" />
+    <div id="giSongbook" class="giSongList giPickerGrid"><p class="giEmpty">正在读取曲库…</p></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/live-engine.js?v=20261223a"></script>
+<script src="/stage-style.js"></script>
+<script src="/render-core.js"></script>
+<script src="/zh-trad-convert.js"></script>
+<script src="/stream-mode-engine.js"></script>
+<script src="/welcome-render.js"></script>
+<script src="/photo-layer.js"></script>
+<script src="/blessing.js"></script>
+<script src="/overlay-compositor.js"></script>
+<script src="/blessing-templates-data.js"></script>
+<script src="/vendor/svga.min.js?v=20261216a"></script>
+<script src="/gift-overlay.js?v=20261216a"></script>
+<script src="/cloud-auth.js?v=20261223a"></script>
+<script src="/home.js?v=20261224b"></script>
+<script src="/updater-ui.js?v=20261219c"></script>
+<script src="/interact-gifts.js?v=20261219c"></script>
+<script src="/track-sync.js?v=20261223c"></script>
+<script src="/guide-tour.js?v=20261224b"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>
+
+

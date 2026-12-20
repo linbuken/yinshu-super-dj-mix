@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · 歌曲识别</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+<style>
+  .modalMask{position:fixed;inset:0;z-index:2000;background:rgba(4,8,20,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;}
+  .modalMask[hidden]{display:none;}
+  .modal{width:min(620px,100%);max-height:88vh;overflow:auto;background:var(--surface,#111c2e);border:1px solid var(--line,#2c3951);border-radius:16px;padding:18px;box-shadow:0 24px 80px rgba(0,0,0,.5);}
+  .modalHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;}
+  .modalHead b{font-size:15px;}
+  .modal .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .modal .muted{color:var(--muted,#a3b1c9);font-size:11.5px;line-height:1.7;margin:6px 0;}
+  .badgeBtn{border:1px solid transparent;cursor:pointer;font:inherit;}
+  .badgeBtn:disabled{opacity:.55;cursor:wait;}
+  .badgeBtn:hover{filter:brightness(1.15);}
+  .btn.playing{background:rgba(239,68,68,.18);border-color:rgba(239,68,68,.55);color:#fca5a5;font-weight:600;}
+  .modal.lyricsModal{width:min(980px,100%);display:flex;flex-direction:column;max-height:90vh;overflow:hidden;}
+  .lyricsMeta{color:var(--muted,#a3b1c9);font-size:11.5px;margin-bottom:10px;line-height:1.6;flex:none;}
+  .lyricsRows{display:flex;flex-direction:column;gap:6px;overflow:auto;flex:1;min-height:140px;padding-right:4px;}
+  .lyricsRow{display:grid;grid-template-columns:34px 88px 88px minmax(0,1fr) 32px;gap:8px;align-items:center;}
+  .lyricsIdx{color:var(--muted,#a3b1c9);font-size:11px;text-align:right;}
+  .lyricsRow .input{min-height:30px;padding:5px 8px;font-size:12px;}
+  .lyricsRow .lyricDel{min-height:28px;padding:2px 8px;color:var(--muted,#a3b1c9);}
+  .lyricsFoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#2c3951);flex:none;}
+  .lyricsFoot .pageHint{flex:1;min-width:120px;}
+  @media(max-width:640px){.lyricsRow{grid-template-columns:26px 72px 72px minmax(0,1fr) 30px;gap:5px;}}
+</style>
+</head><body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>歌曲识别</h1>
+        <p>上传音频或扫描本地曲库，一键识别人声歌词；识别成功后自动保存到曲库，可直接用于大屏提词。</p>
+      </div>
+      <div class="pageActions">
+        <button class="btn" id="btnRefresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <div class="pageGrid4" style="margin-bottom:14px">
+      <div class="pageCard statCard"><span>曲库歌曲</span><b id="stTotal">—</b><small id="stSub">来自本地曲库索引</small></div>
+      <div class="pageCard statCard"><span>已识别</span><b id="stDone">—</b><small>可直接用于大屏</small></div>
+      <div class="pageCard statCard"><span>待识别</span><b id="stTodo">—</b><small>勾选后批量识别</small></div>
+      <div class="pageCard statCard"><span>积分余额</span><b data-sub-credits>--</b><small id="asrInfo">在线识别</small></div>
+    </div>
+
+    <div class="pageGrid2">
+      <section class="pageCard">
+        <h2>上传音频识别</h2>
+        <p class="pageHint" style="margin-bottom:10px">支持 MP3 / WAV / FLAC / M4A 等常见格式，单文件不超过 300MB；相同内容命中缓存时不重复扣积分。</p>
+        <label class="dropZone" id="recDrop" for="recFile">
+          <input id="recFile" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg" />
+          <b>点击选择音频，或拖到这里</b>
+          <span id="recFileName">尚未选择文件</span>
+        </label>
+        <div class="formRow">
+          <button class="btn primary" id="recStart" type="button" disabled>开始识别</button>
+          <span class="pageHint" id="recStatus">等待选择文件</span>
+        </div>
+        <div class="resultBox" id="recResult" hidden></div>
+      </section>
+
+      <section class="pageCard" id="panelScan">
+        <h2>扫描本地曲库</h2>
+        <p class="pageHint" style="margin-bottom:10px">选择或填写音乐文件夹路径，将音频索引进曲库；已存在的文件不会重复添加，识别完成后可直接用于大屏提词。</p>
+        <div class="inlineForm">
+          <input class="input" id="scanRoot" type="text" placeholder="选择或输入音乐文件夹，例如 D:\Music" spellcheck="false" />
+          <button class="btn ghost" id="btnPickScanRoot" type="button" data-yinshu-pick="folder" data-pick-target="scanRoot" data-pick-title="选择音乐文件夹">选择文件夹</button>
+          <button class="btn primary" id="btnScan" type="button">扫描目录</button>
+        </div>
+        <p class="pageHint" id="scanMsg" style="margin-top:10px">还没有扫描记录。</p>
+        <div class="quickLinks">
+          <a href="/library.html?tab=library">高级曲库管理</a>
+          <a href="/library.html?tab=history">识别历史</a>
+          <a href="/library.html?tab=diagnostics">诊断与维护</a>
+        </div>
+      </section>
+    </div>
+
+    <section class="pageCard" id="libSongsPanel" style="margin-top:14px">
+      <div class="sectionHead">
+        <div>
+          <h2>曲库歌曲</h2>
+          <p class="pageHint" id="libMeta">加载中…</p>
+        </div>
+        <div class="pageActions">
+          <input class="input" id="libSearch" type="text" placeholder="搜索歌名或路径" spellcheck="false" style="width:190px" />
+          <select class="select" id="filterStatus" style="width:130px">
+            <option value="all">全部状态</option>
+            <option value="new">未识别</option>
+            <option value="recognized">已识别</option>
+            <option value="error">识别失败</option>
+          </select>
+          <button class="btn" id="btnSelectTodo" type="button">全选待识别</button>
+          <button class="btn primary" id="btnRecognizeSel" type="button" disabled>识别所选</button>
+        </div>
+      </div>
+      <div class="pageTable" id="songList">
+        <div class="emptyBox">正在读取曲库…</div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modalMask" id="lyricsModal" hidden>
+  <div class="modal lyricsModal">
+    <div class="modalHead">
+      <b id="lyricsModalTitle">编辑已识别歌词</b>
+      <button id="btnLyricsClose" class="btn ghost sm" type="button">关闭</button>
+    </div>
+    <div class="lyricsMeta" id="lyricsMeta">读取歌词时间轴中…</div>
+    <div class="lyricsRows" id="lyricsRows"></div>
+    <div class="lyricsFoot">
+      <button class="btn sm" id="btnLyricsAdd" type="button">新增一句</button>
+      <span class="pageHint" id="lyricsMsg"></span>
+      <button class="btn primary" id="btnLyricsSave" type="button">保存歌词</button>
+    </div>
+  </div>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script src="/recognize.js?v=20261223a"></script>
+<script src="/guide-tour.js?v=20261224b"></script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>音术 Super DJ Mix · 邀请奖励</title>
+<link rel="stylesheet" href="/home.css" />
+<link rel="stylesheet" href="/theme.css?v=20261219a" />
+<link rel="stylesheet" href="/subpage.css" />
+<style>
+  .invCodeTop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .invCodeValue { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 24px; font-weight: 750; letter-spacing: 3px; color: var(--text, #e8ecf5); }
+  .invRule { border: 1px solid rgba(145,112,255,.32); background: rgba(116,87,255,.1); border-radius: 12px; padding: 12px 14px; font-size: 12px; line-height: 1.75; color: var(--text-2, #c5cfdf); }
+  .invRule b { color: var(--text, #e8ecf5); }
+  .invTable { display: flex; flex-direction: column; gap: 6px; }
+  .invRow { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.9fr); gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line, #2c3951); border-radius: 10px; background: rgba(255,255,255,.025); font-size: 12px; }
+  .invRow.head { background: transparent; border-style: dashed; color: var(--muted, #a3b1c9); font-size: 11px; padding: 7px 12px; }
+  .invRow .r { text-align: right; }
+  .invRow .nm { display: block; font-weight: 600; color: var(--text, #e8ecf5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .invRow .meta { display: block; margin-top: 2px; color: var(--muted, #a3b1c9); font-size: 10.5px; }
+  .invRewardRow { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,.8fr) minmax(0,.7fr) minmax(0,.8fr); gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line, #2c3951); border-radius: 10px; background: rgba(255,255,255,.025); font-size: 12px; }
+  .invRewardRow.head { background: transparent; border-style: dashed; color: var(--muted, #a3b1c9); font-size: 11px; padding: 7px 12px; }
+  .invRewardRow .r { text-align: right; }
+  .invRewardRow .plus { color: #86efac; font-weight: 650; }
+  .invGateBox { padding: 26px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .invGateBox p { margin: 0; color: var(--muted, #a3b1c9); font-size: 12.5px; line-height: 1.7; }
+  @media (max-width: 760px) {
+    .invRow { grid-template-columns: 1fr 1fr; }
+    .invRow.head { display: none; }
+    .invRewardRow { grid-template-columns: 1fr 1fr; }
+    .invRewardRow.head { display: none; }
+  }
+</style>
+<script src="/ui.js?v=20261218a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+</head>
+<body>
+<div class="homeShell">
+  <aside class="homeRail">
+    <div class="brand"><strong>音术</strong><small>Super DJ Mix</small></div>
+    <nav class="nav">
+      <a href="/live.html" class="navLink navTopLink">首页</a>
+      <a href="/recognize.html" class="navLink navTopLink">歌曲识别</a>
+      <div class="navSection">工具</div>
+      <a href="/library.html?tab=convert" class="navLink">格式转换</a>
+      <a href="/library.html?tab=separate" class="navLink">人声分离</a>
+      <a href="/library.html?tab=medley" class="navLink">串烧编排</a>
+      <a href="/dj-image.html" class="navLink">DJ形象</a>
+      <div class="navSection">账号</div>
+      <a href="/cast-shop.html" class="navLink">购买投屏设备</a>
+      <a href="/orders.html" class="navLink">订单管理</a>
+      <a href="/invite.html" class="navLink active">邀请奖励</a>
+      <a href="/logs.html" class="navLink">导出日志</a>
+      <a href="/recharge.html" class="navLink">充值</a>
+      <a href="/support.html" class="navLink">在线客服</a>
+      <a href="/system.html" class="navLink">系统信息</a>
+      <a href="/feedback.html" class="navLink">意见建议</a>
+    </nav>
+    <div class="railBottom">
+      <a class="railBtn warn" href="/logs.html">导出运行日志</a>
+      <a class="railBtn purple" href="/recharge.html">充值</a>
+      <div class="railAccount"><span>账户与帮助 · <b data-sub-credits>--</b> 积分</span></div>
+    </div>
+  </aside>
+  <main class="pageMain">
+    <header class="pageHead">
+      <div>
+        <h1>邀请奖励</h1>
+        <p>邀请好友注册并充值，按系统设置的比例获得邀请奖励；好友注册时填写你的 6 位邀请码即完成绑定。</p>
+      </div>
+      <div class="pageActions">
+        <button class="btn" id="invRefresh" type="button">刷新数据</button>
+        <a class="btn" href="/live.html">返回首页</a>
+      </div>
+    </header>
+
+    <section class="pageCard invGateBox" id="invGate" hidden>
+      <h2 style="margin:0">需要登录云端账号</h2>
+      <p id="invGateMsg">登录云端账号后，可查看自己的邀请码、已邀请用户和邀请奖励金额。</p>
+      <a class="btn primary" href="/live.html">返回首页登录 / 注册云端账号</a>
+    </section>
+
+    <div id="invContent">
+      <div class="pageGrid4" style="margin-bottom:14px">
+        <div class="pageCard statCard">
+          <span>我的邀请码</span>
+          <div class="invCodeTop">
+            <b class="invCodeValue" id="invCode">------</b>
+            <button class="btn sm" id="invCopyCode" type="button">复制邀请码</button>
+          </div>
+          <small>好友注册时填写，绑定邀请关系</small>
+        </div>
+        <div class="pageCard statCard"><span>已邀请用户</span><b id="invCount">0</b><small>成功注册并绑定邀请关系的用户</small></div>
+        <div class="pageCard statCard"><span>累计邀请充值</span><b id="invRecharge">¥0.00</b><small>被邀请人已履约充值金额合计</small></div>
+        <div class="pageCard statCard"><span>邀请奖励金额</span><b id="invReward">¥0.00</b><small id="invRewardHint">按邀请奖励规则计算</small></div>
+      </div>
+
+      <div class="invRule" id="invRule" style="margin-bottom:14px">正在读取邀请规则…</div>
+
+      <section class="pageCard" style="margin-bottom:14px">
+        <div class="sectionHead">
+          <div><h2>已邀请用户</h2><p class="pageHint">通过你的邀请码注册的本地端用户，以及他们带来的充值金额与奖励。</p></div>
+          <span class="pageHint" id="invListStatus"></span>
+        </div>
+        <div class="invTable" id="invList"><div class="emptyBox">正在读取邀请数据…</div></div>
+      </section>
+
+      <section class="pageCard">
+        <div class="sectionHead">
+          <div><h2>邀请奖励明细</h2><p class="pageHint">被邀请人的每笔充值订单完成履约后，按订单金额与奖励比例生成奖励记录。</p></div>
+        </div>
+        <div class="invTable" id="invRewards"><div class="emptyBox">正在读取奖励明细…</div></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="/subpage.js?v=20261224a"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var SP = window.SubPage;
+  var data = null;
+
+  function money(v) { return '¥' + (Number(v) || 0).toFixed(2); }
+
+  function showGate(message) {
+    if ($('invContent')) $('invContent').hidden = true;
+    if ($('invGate')) {
+      $('invGate').hidden = false;
+      if (message && $('invGateMsg')) $('invGateMsg').textContent = message;
+    }
+  }
+
+  function renderInvitees(items) {
+    var box = $('invList');
+    if (!items || !items.length) {
+      box.innerHTML = '<div class="emptyBox">还没有邀请用户；把你的邀请码发给 DJ 好友，对方注册时填写即可绑定。</div>';
+      return;
+    }
+    box.innerHTML = '<div class="invRow head"><span>被邀请用户</span><span>注册时间 / 手机号</span><span class="r">累计充值</span><span class="r">邀请奖励</span></div>' +
+      items.map(function (it) {
+        return '<div class="invRow">' +
+          '<div><span class="nm">' + SP.esc(it.nickname || '已注销用户') + '</span><span class="meta">会员 ID ' + SP.esc(String(it.mid || '-')) + ' · 邀请码 ' + SP.esc(it.invite_code || '-') + '</span></div>' +
+          '<div><span class="nm" style="font-weight:400">' + SP.esc(SP.fmtTime(it.registered_at)) + '</span><span class="meta">' + SP.esc(it.phone || '未绑定手机号') + '</span></div>' +
+          '<b class="r">' + money(it.total_recharge_amount) + '</b>' +
+          '<b class="r" style="color:#86efac">' + money(it.reward_amount) + '</b>' +
+        '</div>';
+      }).join('');
+  }
+
+  function renderRewards(items) {
+    var box = $('invRewards');
+    if (!items || !items.length) {
+      box.innerHTML = '<div class="emptyBox">暂无邀请奖励记录。被邀请人充值到账后，这里会自动出现奖励明细。</div>';
+      return;
+    }
+    box.innerHTML = '<div class="invRewardRow head"><span>时间</span><span>被邀请人 / 订单号</span><span class="r">充值金额</span><span class="r">比例</span><span class="r">奖励金额</span></div>' +
+      items.map(function (w) {
+        return '<div class="invRewardRow">' +
+          '<span>' + SP.esc(SP.fmtTime(w.created_at)) + '</span>' +
+          '<div><span class="nm">' + SP.esc(w.invitee_nickname || ('会员 #' + w.invitee_mid)) + '</span><span class="meta">' + SP.esc(w.order_num || '-') + '</span></div>' +
+          '<span class="r">' + money(w.recharge_amount) + '</span>' +
+          '<span class="r">' + SP.esc(String(Number(w.reward_rate) || 0)) + '%</span>' +
+          '<b class="r plus">+' + money(w.reward_amount) + '</b>' +
+        '</div>';
+      }).join('');
+  }
+
+  function render() {
+    if (!data) return;
+    if ($('invGate')) $('invGate').hidden = true;
+    if ($('invContent')) $('invContent').hidden = false;
+    if ($('invCode')) $('invCode').textContent = data.invite_code || '------';
+    if ($('invCount')) $('invCount').textContent = String(Number(data.invited_count) || 0);
+    if ($('invRecharge')) $('invRecharge').textContent = money(data.total_recharge_amount);
+    if ($('invReward')) $('invReward').textContent = money(data.total_reward_amount);
+    var rateText = data.reward_rate_text || ((Number(data.reward_rate) || 0) + '%');
+    if ($('invRewardHint')) $('invRewardHint').textContent = '当前奖励比例 ' + rateText;
+    if ($('invRule')) {
+      $('invRule').innerHTML = '当前邀请奖励比例：<b>' + SP.esc(rateText) + '</b> · 好友在本地端注册时填写你的邀请码即绑定；' +
+        '好友每笔充值订单完成履约后，按<b>充值金额 × ' + SP.esc(rateText) + '</b> 计入你的邀请奖励。' +
+        '没有邀请码的用户可联系客服获取，系统级邀请码注册不绑定具体 DJ。';
+    }
+    renderInvitees(data.invitees || []);
+    renderRewards(data.rewards || []);
+    if ($('invListStatus')) $('invListStatus').textContent = '共 ' + (Number(data.invited_count) || 0) + ' 位';
+  }
+
+  async function load() {
+    try {
+      var r = await SP.api('/api/invite');
+      data = r.invite || {};
+      render();
+    } catch (e) {
+      var msg = (e && e.message) || '邀请信息读取失败';
+      if (/登录/.test(msg)) showGate('请先登录云端账号，再查看邀请码、已邀请用户和邀请奖励金额。');
+      else SP.toast(msg);
+      if (/登录/.test(msg)) return;
+      if ($('invList')) $('invList').innerHTML = '<div class="emptyBox">读取失败：' + SP.esc(msg) + '</div>';
+      if ($('invRewards')) $('invRewards').innerHTML = '';
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    if ($('invRefresh')) $('invRefresh').addEventListener('click', function () { load(); SP.toast('已刷新邀请数据'); });
+    if ($('invCopyCode')) $('invCopyCode').addEventListener('click', function () {
+      var code = (data && data.invite_code) || $('invCode').textContent || '';
+      if (!code) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(function () { SP.toast('邀请码已复制：' + code); }).catch(function () { SP.toast('请手动复制：' + code); });
+      } else SP.toast('请手动复制：' + code);
+    });
+    load();
+  });
+})();
+</script>
+<script src="/brand.js?v=20261222a"></script>
+</body>
+</html>

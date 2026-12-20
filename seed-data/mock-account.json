@@ -1,0 +1,17 @@
+{
+  "schema": 2,
+  "id": "",
+  "nickname": "",
+  "avatar": "",
+  "phone": "",
+  "plan": {
+    "name": "未登录",
+    "expiresAt": ""
+  },
+  "credits": 0,
+  "totalRecharged": 0,
+  "totalSpent": 0,
+  "recognizeCount": 0,
+  "createdAt": 1797440000000,
+  "ledger": []
+}
