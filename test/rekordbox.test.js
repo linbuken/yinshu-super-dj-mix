@@ -62,4 +62,33 @@ const nodes = [
   assert.strictEqual(rb.pickFromTexts(['HidePaletteButton', 'ShowHideAutomixBrowseButton', '50', 'Eb']), null);
 }
 
+// 3.5) macOS AX 探针真实输出样本（窗口坐标含负值、曲名带 "06.【Pr】" 前缀）
+{
+  const macNodes = [
+    { t: 'rekordbox', x: -195, y: 224, w: 1680, h: 862, off: false },
+    { t: '06.【Pr】 周杰伦 - 夜曲', x: -131, y: 432, w: 589, h: 18, off: false },
+    { t: '-07:24', x: 341, y: 451, w: 46, h: 16, off: false },
+    { t: '.4', x: 387, y: 451, w: 12, h: 16, off: false },
+    { t: '00:00', x: 399, y: 451, w: 43, h: 16, off: false },
+    { t: '.0', x: 442, y: 451, w: 12, h: 16, off: false },
+    { t: '07.【Pr】 周杰伦 - 爱在西元前', x: 710, y: 432, w: 589, h: 18, off: false },
+    { t: '-01:10', x: 1182, y: 451, w: 46, h: 16, off: false },
+    { t: '.6', x: 1228, y: 451, w: 12, h: 16, off: false },
+    { t: '05:23', x: 1240, y: 451, w: 43, h: 16, off: false },
+    { t: '.2', x: 1283, y: 451, w: 12, h: 16, off: false },
+    { t: '03:36', x: -29, y: 555, w: 117, h: 11, off: false },
+    { t: '06:11', x: 96, y: 555, w: 117, h: 11, off: false },
+    { t: 'HOT CUE', x: -157, y: 619, w: 68, h: 20, off: false }
+  ];
+  const clocks = rb.parseDeckClocks(macNodes);
+  assert.strictEqual(clocks.length, 2);
+  const left = clocks.find(c => Math.abs(c.duration - 444.4) < 0.2);
+  const right = clocks.find(c => Math.abs(c.duration - 393.8) < 0.2);
+  assert.ok(left && right, '应解析出 macOS 双盘时钟');
+  const pLeft = rb.pickTrackFromNodes(macNodes, left);
+  assert.ok(pLeft && pLeft.artist === '周杰伦' && pLeft.title === '夜曲', '应选中左盘夜曲: ' + JSON.stringify(pLeft));
+  const pRight = rb.pickTrackFromNodes(macNodes, right);
+  assert.ok(pRight && pRight.artist === '周杰伦' && pRight.title === '爱在西元前', '应选中右盘爱在西元前: ' + JSON.stringify(pRight));
+}
+
 console.log('rekordbox 解析测试：全部通过');

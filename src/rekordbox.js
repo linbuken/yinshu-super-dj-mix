@@ -183,6 +183,19 @@ function isNoiseText(s) {
   return !s || UI_NOISE.test(s) || /Button$|Button\b/.test(s);
 }
 
+function cleanTrackLine(input) {
+  let s = String(input || '').trim();
+  // 去掉 rekordbox 列表/曲目名里的序号和标签，例如 "06.【Pr】 周杰伦 - 夜曲" → "周杰伦 - 夜曲"
+  for (let i = 0; i < 3; i++) {
+    const before = s;
+    s = s.replace(/^\d{1,3}\s*[.、:：)）]\s*/, '');
+    s = s.replace(/^【[^】]{1,12}】\s*/, '');
+    s = s.replace(/^\[[^\]]{1,12}\]\s*/, '');
+    if (s === before) break;
+  }
+  return s.trim();
+}
+
 /** 从节点（或文本）中抽取所有曲目候选：连字符格式「歌手 - 歌名」以及 rekordbox 7 的四连单元格 */
 function extractTrackCandidates(nodes) {
   const out = [];
@@ -193,7 +206,8 @@ function extractTrackCandidates(nodes) {
     if (isNoiseText(t)) continue;
     if (!/[-–—]/.test(t)) continue;
     if (/^[\d\s:./-]+$/.test(t)) continue;
-    const parts = t.split(/\s+[-–—]\s+/).map(x => x.trim()).filter(Boolean);
+    const cleaned = cleanTrackLine(t);
+    const parts = cleaned.split(/\s+[-–—]\s+/).map(x => cleanTrackLine(x)).filter(Boolean);
     if (parts.length >= 2 && parts[0].length <= 40 && parts.slice(1).join(' ').length <= 80) {
       const artist = parts[0];
       const title = parts.slice(1).join(' - ');
@@ -206,7 +220,7 @@ function extractTrackCandidates(nodes) {
     }
   }
   for (let i = 0; i + 3 < list.length; i++) {
-    const title = list[i], artist = list[i + 1], bpm = list[i + 2], key = list[i + 3];
+    const title = cleanTrackLine(list[i]), artist = cleanTrackLine(list[i + 1]), bpm = list[i + 2], key = list[i + 3];
     if (!title || !artist) continue;
     if (title.length < 2 || title.length > 80) continue;
     if (artist.length < 1 || artist.length > 60) continue;
@@ -262,13 +276,14 @@ function pickTrackFromNodes(input, activeClock) {
   if (!cands.length) return null;
   const hasGeo = !!(activeClock && activeClock.hasGeo && cands.some(c => c.hasGeo));
   if (!hasGeo) return pickFromTexts(pool.map(n => n.t));
-  let screenW = 0, screenH = 0;
+  let screenW = 0, screenH = 0, minX = Infinity, maxX = -Infinity;
   for (const n of pool) {
-    if (n.w > 0) screenW = Math.max(screenW, n.x + n.w);
+    if (n.w > 0) { screenW = Math.max(screenW, n.x + n.w); minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + n.w); }
     if (n.h > 0) screenH = Math.max(screenH, n.y + n.h);
   }
   if (!screenW || !screenH) return pickFromTexts(pool.map(n => n.t));
-  const side = cx => (cx < screenW / 2 ? 0 : 1);
+  const midX = Number.isFinite(minX) ? (minX + maxX) / 2 : screenW / 2;
+  const side = cx => (cx < midX ? 0 : 1);
   const clkSide = side(activeClock.cx);
   const geo = cands.filter(c => c.hasGeo);
   const sameSide = geo.filter(c => side(c.cx) === clkSide);
@@ -669,9 +684,9 @@ function createBridge() {
     lastProbeMeta = null;
   }
 
-  function sideOfX(x, screenW) {
-    if (!screenW) return 0;
-    return x < screenW / 2 ? 0 : 1;
+  function sideOfX(x, midX) {
+    if (!midX) return 0;
+    return x < midX ? 0 : 1;
   }
 
   function noteClk(clk, at) {
@@ -707,7 +722,7 @@ function createBridge() {
    * 选出「正在播放」的时钟：位置在走的优先；都在走沿用上次栏位；都停则沿用上次栏位。
    * 返回带 hasGeo 的时钟对象（无坐标时可能只返回最佳猜测）。
    */
-  function chooseActiveClock(clocks, at, screenW) {
+  function chooseActiveClock(clocks, at, midX) {
     if (!clocks.length) { prevClocks = []; return null; }
     const used = new Set();
     const withDelta = clocks.map(c => {
@@ -734,13 +749,13 @@ function createBridge() {
     let chosen = null;
     if (moving.length === 1) chosen = moving[0];
     else if (moving.length > 1) {
-      chosen = (activeSide != null && moving.find(c => c.hasGeo && sideOfX(c.cx, screenW) === activeSide)) || moving[0];
+      chosen = (activeSide != null && moving.find(c => c.hasGeo && sideOfX(c.cx, midX) === activeSide)) || moving[0];
     } else if (activeSide != null) {
-      chosen = withDelta.find(c => c.hasGeo && sideOfX(c.cx, screenW) === activeSide) || null;
+      chosen = withDelta.find(c => c.hasGeo && sideOfX(c.cx, midX) === activeSide) || null;
     }
     if (!chosen && withDelta.length === 1) chosen = withDelta[0];
     prevClocks = clocks.map(c => ({ position: c.position, duration: c.duration, at, cx: c.cx, cy: c.cy, hasGeo: c.hasGeo }));
-    if (chosen && chosen.hasGeo) activeSide = sideOfX(chosen.cx, screenW);
+    if (chosen && chosen.hasGeo) activeSide = sideOfX(chosen.cx, midX);
     return chosen;
   }
 
@@ -815,20 +830,21 @@ function createBridge() {
     }
     const visible = nodes.filter(n => !n.off && n.w > 0 && n.h > 0);
     const pool = visible.length >= 6 ? visible : nodes;
-    let screenW = 0, screenH = 0;
+    let screenW = 0, screenH = 0, minX = Infinity, maxX = -Infinity;
     for (const n of pool) {
-      if (n.w > 0) screenW = Math.max(screenW, n.x + n.w);
+      if (n.w > 0) { screenW = Math.max(screenW, n.x + n.w); minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + n.w); }
       if (n.h > 0) screenH = Math.max(screenH, n.y + n.h);
     }
+    const midX = Number.isFinite(minX) && minX !== maxX ? (minX + maxX) / 2 : screenW / 2;
     const clocks = parseDeckClocks(pool);
-    let active = chooseActiveClock(clocks, at, screenW);
+    let active = chooseActiveClock(clocks, at, midX);
     const picked = pickTrackFromNodes(pool, active);
     if (!active && clocks.length) {
       // 多个盘都停着且没有历史：按曲目候选所在栏位配对时钟
       let match = null;
-      if (picked && picked.cx != null && screenW && picked.hasGeo) {
-        const cs = sideOfX(picked.cx, screenW);
-        match = clocks.find(c => c.hasGeo && sideOfX(c.cx, screenW) === cs) || null;
+      if (picked && picked.cx != null && midX && picked.hasGeo) {
+        const cs = sideOfX(picked.cx, midX);
+        match = clocks.find(c => c.hasGeo && sideOfX(c.cx, midX) === cs) || null;
         if (match) activeSide = cs;
       }
       active = match || clocks[0];
