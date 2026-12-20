@@ -42,7 +42,14 @@ jobs:
 
       - name: Optional version override
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
-        run: npm version "${{ inputs.version }}" --no-git-tag-version
+        run: |
+          set -e
+          CURRENT=$(node -p "require('./package.json').version")
+          if [ "$CURRENT" != "${{ inputs.version }}" ]; then
+            npm version "${{ inputs.version }}" --no-git-tag-version
+          else
+            echo "version already $CURRENT, skip override"
+          fi
 
       - name: Install dependencies
         run: npm ci --include=optional
