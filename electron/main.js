@@ -8,7 +8,7 @@
  * - 支持 --smoke 自检模式：启动服务、校验 /api/status 与 /live.html 后退出，用于打包验收
  */
 
-const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, systemPreferences } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -383,6 +383,15 @@ if (!gotLock) {
         return;
       }
       await startLocalServer();
+      // macOS：启动时检查辅助功能权限，未授权则触发系统引导，让主应用出现在
+      // 「系统设置 → 隐私与安全性 → 辅助功能」列表中（rekordbox UI Automation 读取需要）
+      if (process.platform === 'darwin' && !SMOKE && !UPDATE_SMOKE) {
+        try {
+          if (!systemPreferences.isTrustedAccessibilityClient(false)) {
+            systemPreferences.isTrustedAccessibilityClient(true);
+          }
+        } catch (e) {}
+      }
       if (SMOKE) {
         const code = await runSmoke(paths.baseDir);
         shutdownAndExit(code);

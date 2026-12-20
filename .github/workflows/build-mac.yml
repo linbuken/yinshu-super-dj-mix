@@ -70,6 +70,17 @@ jobs:
           codesign --force --sign - "bin/mac-${{ matrix.arch }}/rekordbox-probe"
           file "bin/mac-${{ matrix.arch }}/rekordbox-probe"
 
+      - name: Build macOS rekordbox Accessibility addon
+        run: |
+          set -e
+          NODE_INC="$(node -p "require('path').resolve(path.dirname(process.execPath), '..', 'include', 'node')")"
+          test -f "$NODE_INC/node_api.h"
+          clang++ -std=c++17 -x objective-c++ -fPIC -shared -undefined dynamic_lookup -fobjc-arc \
+            -I"$NODE_INC" -framework Foundation -framework ApplicationServices \
+            tools/rekordbox-ax-mac.mm -o "bin/mac-${{ matrix.arch }}/rekordbox-ax.node"
+          codesign --force --sign - "bin/mac-${{ matrix.arch }}/rekordbox-ax.node"
+          file "bin/mac-${{ matrix.arch }}/rekordbox-ax.node"
+
       - name: Build macOS package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

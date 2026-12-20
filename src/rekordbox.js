@@ -12,18 +12,56 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { execFileSync, execFile, spawn } = require('node:child_process');
 const readline = require('node:readline');
+const { Worker } = require('node:worker_threads');
 
 const PROBE = path.join(__dirname, '..', 'tools', 'rekordbox-probe.ps1');
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
 const MAC_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
 const MAC_PROBE = path.join(__dirname, '..', 'bin', `mac-${MAC_ARCH}`, 'rekordbox-probe');
+const MAC_AX = (() => {
+  const raw = path.join(__dirname, '..', 'bin', `mac-${MAC_ARCH}`, 'rekordbox-ax.node');
+  const idx = raw.search(/app\.asar[\\/]/);
+  if (idx >= 0) {
+    const cand = raw.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+    try { if (fs.existsSync(cand)) return cand; } catch {}
+  }
+  return raw;
+})();
+const MAC_AX_WORKER_CODE = `
+const { parentPort, workerData } = require('node:worker_threads');
+try {
+  const mod = require(workerData.addonPath);
+  const json = mod.scan(Number(workerData.pid) || 0, Number(workerData.maxNodes) || 900, Number(workerData.maxMs) || 5000);
+  parentPort.postMessage({ ok: true, json: String(json || '') });
+} catch (e) {
+  parentPort.postMessage({ ok: false, error: String((e && e.message) || e) });
+}
+`;
 const PERMISSION_TIP = IS_MAC
-  ? '未读到 rekordbox 曲目：请在「系统设置 → 隐私与安全性 → 辅助功能」中允许“音术 Super DJ Mix”（如列表中出现 rekordbox-probe 也请一并开启），然后重启应用重试'
+  ? '未读到 rekordbox 曲目：请在「系统设置 → 隐私与安全性 → 辅助功能」中允许“音术 Super DJ Mix”，然后重启应用重试'
   : '未读到 rekordbox 曲目：若 rekordbox 以管理员身份运行，请同样以管理员身份启动本软件';
 
+let macAddon = undefined; // undefined=未加载, null=加载失败, 其他=模块
+
+function macAddonUsable() {
+  return IS_MAC && fs.existsSync(MAC_AX);
+}
+
+function getMacAddon() {
+  if (!IS_MAC) return null;
+  if (macAddon !== undefined) return macAddon;
+  macAddon = null;
+  try {
+    if (fs.existsSync(MAC_AX)) macAddon = require(MAC_AX);
+  } catch (e) {
+    macAddon = null;
+  }
+  return macAddon;
+}
+
 function macProbeUsable() {
-  return IS_MAC && fs.existsSync(MAC_PROBE);
+  return IS_MAC && (macAddonUsable() || fs.existsSync(MAC_PROBE));
 }
 const SYS_ROOT = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
 const PS_CANDIDATE = path.join(SYS_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -396,9 +434,10 @@ let workerStderr = '';
 function probeInfo() {
   const winOk = IS_WIN && fs.existsSync(PROBE);
   const macOk = macProbeUsable();
+  const macPath = macAddonUsable() ? MAC_AX : MAC_PROBE;
   return {
     supported: winOk || macOk,
-    path: IS_MAC ? MAC_PROBE : PROBE,
+    path: IS_MAC ? macPath : PROBE,
     exists: IS_MAC ? macOk : (IS_WIN && fs.existsSync(PROBE)),
     powershell: IS_WIN ? PS_EXE : '',
     workerRunning: !!(worker && !worker.killed),
@@ -551,6 +590,23 @@ function macProbeResult(out, pid) {
 }
 
 function runProbe(pid) {
+  if (macAddonUsable()) {
+    const addon = getMacAddon();
+    if (addon && typeof addon.scan === 'function') {
+      const now = Date.now();
+      const key = 'ax:' + String(pid || '') + ':' + fs.statSync(MAC_AX).mtimeMs;
+      if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) return probeCache.result;
+      let result;
+      try {
+        const out = addon.scan(Number(pid) || 0, PROBE_MAX_NODES, PROBE_MAX_MS);
+        result = macProbeResult(out, pid);
+      } catch (e) {
+        result = emptyProbe('read_error', { running: true, error: e.message });
+      }
+      probeCache = { key, at: Date.now(), result };
+      return result;
+    }
+  }
   if (macProbeUsable()) {
     const now = Date.now();
     const key = 'mac:' + String(pid || '') + ':' + fs.statSync(MAC_PROBE).mtimeMs;
@@ -589,6 +645,57 @@ function runProbe(pid) {
 }
 
 function runProbeAsync(pid, cb) {
+  // 优先：进程内 N-API 原生模块（在 worker 线程调用，不阻塞服务主线程，辅助功能权限归属主应用）
+  if (macAddonUsable()) {
+    const now = Date.now();
+    const key = 'ax:' + String(pid || '') + ':' + fs.statSync(MAC_AX).mtimeMs;
+    if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) {
+      cb(probeCache.result);
+      return;
+    }
+    let done = false;
+    let worker = null;
+    const finish = result => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      probeCache = { key, at: Date.now(), result };
+      cb(result);
+    };
+    const timer = setTimeout(() => {
+      try { if (worker) worker.terminate(); } catch {}
+      finish(emptyProbe('read_error', { running: true, error: 'macOS 读取超时（14000ms）' }));
+    }, 14000);
+    if (timer.unref) timer.unref();
+    try {
+      worker = new Worker(MAC_AX_WORKER_CODE, {
+        eval: true,
+        workerData: {
+          addonPath: MAC_AX,
+          pid: Number(pid) || 0,
+          maxNodes: PROBE_MAX_NODES,
+          maxMs: PROBE_MAX_MS
+        }
+      });
+      worker.on('message', msg => {
+        if (done) return;
+        if (msg && msg.ok) {
+          finish(macProbeResult(msg.json, pid));
+        } else {
+          finish(emptyProbe('read_error', { running: true, error: (msg && msg.error) || 'macOS AX 模块调用失败' }));
+        }
+      });
+      worker.on('error', e => {
+        finish(emptyProbe('read_error', { running: true, error: (e && e.message) || 'macOS AX worker 错误' }));
+      });
+      worker.on('exit', code => {
+        if (!done) finish(emptyProbe('read_error', { running: true, error: 'macOS AX worker 退出 code=' + code }));
+      });
+    } catch (e) {
+      finish(emptyProbe('read_error', { running: true, error: (e && e.message) || 'macOS AX worker 启动失败' }));
+    }
+    return;
+  }
   if (macProbeUsable()) {
     const now = Date.now();
     const key = 'mac:' + String(pid || '') + ':' + fs.statSync(MAC_PROBE).mtimeMs;

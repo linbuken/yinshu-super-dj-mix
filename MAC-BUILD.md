@@ -62,11 +62,16 @@ npm run pack:mac:x64
 
 ## rekordbox macOS 读取组件
 
-工作流会用 `swiftc` 把 `tools/rekordbox-probe-mac.swift` 编译为 `bin/mac-<arch>/rekordbox-probe`，用于 macOS 下通过 Accessibility API 只读读取 rekordbox 曲名、歌手与播放进度。本地打包前需先编译：
+工作流会编译两个 macOS 组件并打进应用包：
+
+- `bin/mac-<arch>/rekordbox-ax.node`：N-API 原生模块（`tools/rekordbox-ax-mac.mm`），在 Electron 主进程内调用 Accessibility API，辅助功能权限直接归属「音术 Super DJ Mix」主应用。
+- `bin/mac-<arch>/rekordbox-probe`：Swift 命令行探针（`tools/rekordbox-probe-mac.swift`），作为原生模块不可用时的回退。
+
+首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中允许「音术 Super DJ Mix」；应用启动时会自动弹出系统授权引导。本地打包前可这样编译原生模块：
 
 ```bash
-swiftc -O tools/rekordbox-probe-mac.swift -o bin/mac-arm64/rekordbox-probe
-chmod +x bin/mac-arm64/rekordbox-probe
+NODE_INC="$(node -p "require('path').resolve(path.dirname(process.execPath), '..', 'include', 'node')")"
+clang++ -std=c++17 -x objective-c++ -fPIC -shared -undefined dynamic_lookup -fobjc-arc \
+  -I"$NODE_INC" -framework Foundation -framework ApplicationServices \
+  tools/rekordbox-ax-mac.mm -o bin/mac-arm64/rekordbox-ax.node
 ```
-
-首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中允许“音术 Super DJ Mix”（如列表中出现 `rekordbox-probe` 也一并开启），并在「自动化」中允许控制 System Events。
