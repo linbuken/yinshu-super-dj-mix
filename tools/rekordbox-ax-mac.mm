@@ -57,7 +57,7 @@ static BOOL GetPoint(AXUIElementRef el, CFStringRef attr, CGPoint *out) {
   if (AXUIElementCopyAttributeValue(el, attr, &value) != kAXErrorSuccess || !value) return NO;
   BOOL ok = NO;
   if (CFGetTypeID(value) == AXValueGetTypeID()) {
-    ok = AXValueGetValue((AXValueRef)value, kAXValueCGPointType, out);
+    ok = AXValueGetValue((AXValueRef)value, (AXValueType)kAXValueCGPointType, out);
   }
   CFRelease(value);
   return ok;
@@ -68,7 +68,7 @@ static BOOL GetSize(AXUIElementRef el, CFStringRef attr, CGSize *out) {
   if (AXUIElementCopyAttributeValue(el, attr, &value) != kAXErrorSuccess || !value) return NO;
   BOOL ok = NO;
   if (CFGetTypeID(value) == AXValueGetTypeID()) {
-    ok = AXValueGetValue((AXValueRef)value, kAXValueCGSizeType, out);
+    ok = AXValueGetValue((AXValueRef)value, (AXValueType)kAXValueCGSizeType, out);
   }
   CFRelease(value);
   return ok;
