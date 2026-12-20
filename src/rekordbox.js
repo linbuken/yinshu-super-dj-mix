@@ -3,9 +3,10 @@
  * rekordbox 现场联动（Windows / macOS）：
  *  - 进程检测：先由常驻探针（单个 powershell 进程）内部用 Get-Process 完成，失败时回退 tasklist
  *  - Windows 下通过常驻探针 tools/rekordbox-probe.ps1 做只读 UI Automation 读取（曲名/歌手/计时 + 节点坐标）
+ *  - macOS 下通过 bin/mac-<arch>/rekordbox-probe（Swift Accessibility API）做同样的只读 UI Automation 读取
  *  - 按坐标区分左右盘位：优先采用「计时在变化的那一只盘」的曲名/歌手与进度，避免双盘载歌时选错
  *  - 曲目切换做相邻两次一致防抖；探针失败/截断有明确降级
- *  - macOS 仍为窗口标题读取（无播放进度）
+ *  - macOS 探针不可用/未授权时回退窗口标题读取（无播放进度）
  */
 const path = require('node:path');
 const fs = require('node:fs');
@@ -14,6 +15,16 @@ const readline = require('node:readline');
 
 const PROBE = path.join(__dirname, '..', 'tools', 'rekordbox-probe.ps1');
 const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
+const MAC_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
+const MAC_PROBE = path.join(__dirname, '..', 'bin', `mac-${MAC_ARCH}`, 'rekordbox-probe');
+const PERMISSION_TIP = IS_MAC
+  ? '未读到 rekordbox 曲目：请在「系统设置 → 隐私与安全性 → 辅助功能」中允许“音术 Super DJ Mix”（如列表中出现 rekordbox-probe 也请一并开启），然后重启应用重试'
+  : '未读到 rekordbox 曲目：若 rekordbox 以管理员身份运行，请同样以管理员身份启动本软件';
+
+function macProbeUsable() {
+  return IS_MAC && fs.existsSync(MAC_PROBE);
+}
 const SYS_ROOT = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
 const PS_CANDIDATE = path.join(SYS_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const PS_EXE = fs.existsSync(PS_CANDIDATE) ? PS_CANDIDATE : 'powershell.exe';
@@ -75,7 +86,10 @@ function macScanSync() {
   const pids = String(out || '').split(/\r?\n/).map(x => Number(x)).filter(Boolean);
   if (!pids.length) return { running: false, windowTitle: '', pid: null, scanOk: true };
   let title = '';
-  for (const pid of pids.slice(0, 4)) { title = macWindowTitle(pid); if (title) break; }
+  // macOS 原生探针可用时，窗口标题由探针的 AX 读取一并返回，不再单独调用 osascript（避免额外授权/延迟）
+  if (!macProbeUsable()) {
+    for (const pid of pids.slice(0, 4)) { title = macWindowTitle(pid); if (title) break; }
+  }
   return { running: true, windowTitle: title, pid: pids[0], scanOk: true };
 }
 
@@ -89,6 +103,7 @@ function macScanAsync(cb) {
     const pids = String(stdout || '').split(/\r?\n/).map(x => Number(x)).filter(Boolean);
     if (!pids.length) { cb({ running: false, windowTitle: '', pid: null, scanOk: true }); return; }
     const pid = pids[0];
+    if (macProbeUsable()) { cb({ running: true, windowTitle: '', pid, scanOk: true }); return; }
     const script = `tell application "System Events" to get name of first window of (first process whose unix id is ${pid})`;
     execFile('osascript', ['-e', script], { encoding: 'utf8', timeout: 3000 }, (e2, out2) => {
       cb({ running: true, windowTitle: e2 ? '' : String(out2 || '').trim(), pid, scanOk: true });
@@ -364,11 +379,13 @@ let workerLastErr = '';
 let workerStderr = '';
 
 function probeInfo() {
+  const winOk = IS_WIN && fs.existsSync(PROBE);
+  const macOk = macProbeUsable();
   return {
-    supported: IS_WIN && fs.existsSync(PROBE),
-    path: PROBE,
-    exists: fs.existsSync(PROBE),
-    powershell: PS_EXE,
+    supported: winOk || macOk,
+    path: IS_MAC ? MAC_PROBE : PROBE,
+    exists: IS_MAC ? macOk : (IS_WIN && fs.existsSync(PROBE)),
+    powershell: IS_WIN ? PS_EXE : '',
     workerRunning: !!(worker && !worker.killed),
     workerDisabled,
     lastError: workerLastErr || ''
@@ -507,7 +524,34 @@ process.once('exit', () => {
 let probeCache = { key: '', at: 0, result: null };
 const PROBE_TTL = 1000;
 
+function macProbeArgs(pid) {
+  return [String(Number(pid) || 0), String(PROBE_MAX_NODES), String(PROBE_MAX_MS)];
+}
+
+function macProbeResult(out, pid) {
+  const result = probeResultFromStdout(out);
+  if (!result.pid && pid) result.pid = Number(pid) || null;
+  if (result.status !== 'not_running') result.running = true;
+  return result;
+}
+
 function runProbe(pid) {
+  if (macProbeUsable()) {
+    const now = Date.now();
+    const key = 'mac:' + String(pid || '') + ':' + fs.statSync(MAC_PROBE).mtimeMs;
+    if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) return probeCache.result;
+    let result;
+    try {
+      const out = execFileSync(MAC_PROBE, macProbeArgs(pid), {
+        encoding: 'utf8', timeout: 14000, maxBuffer: 8 * 1024 * 1024
+      });
+      result = macProbeResult(out, pid);
+    } catch (e) {
+      result = emptyProbe('read_error', { running: true, error: e.message });
+    }
+    probeCache = { key, at: Date.now(), result };
+    return result;
+  }
   if (!IS_WIN || !fs.existsSync(PROBE)) {
     return { status: 'unsupported', source: 'uia', texts: [] };
   }
@@ -530,6 +574,28 @@ function runProbe(pid) {
 }
 
 function runProbeAsync(pid, cb) {
+  if (macProbeUsable()) {
+    const now = Date.now();
+    const key = 'mac:' + String(pid || '') + ':' + fs.statSync(MAC_PROBE).mtimeMs;
+    if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) {
+      cb(probeCache.result);
+      return;
+    }
+    execFile(MAC_PROBE, macProbeArgs(pid), { encoding: 'utf8', timeout: 14000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+      let result;
+      if (err) {
+        const msg = (err.code === 'EACCES' || err.code === 'ENOENT')
+          ? 'macOS 读取组件无法执行：' + err.message
+          : err.message;
+        result = emptyProbe('read_error', { running: true, error: msg });
+      } else {
+        result = macProbeResult(stdout, pid);
+      }
+      probeCache = { key, at: Date.now(), result };
+      cb(result);
+    });
+    return;
+  }
   if (!IS_WIN || !fs.existsSync(PROBE)) {
     cb({ status: 'unsupported', source: 'uia', texts: [] });
     return;
@@ -725,6 +791,7 @@ function createBridge() {
   function processProbe(res, at) {
     const nodes = normalizeNodes(res.nodes && res.nodes.length ? res.nodes : res.texts);
     const ok = res.status === 'ok';
+    const permissionBlocked = res.permission === false || /accessibility_not_trusted|not authorized|assistive/i.test(String(res.error || ''));
     lastProbeMeta = {
       status: res.status,
       elapsedMs: Number(res.elapsedMs) || 0,
@@ -736,8 +803,13 @@ function createBridge() {
       updateTrackCandidate(null, false, res, at);
       if (stableTrack) stableTrack = Object.assign({}, stableTrack, { at });
       if (res.status === 'read_error' || res.status === 'window_unavailable') {
-        permissionStreak++;
-        if (permissionStreak >= 3) permissionHint = true;
+        if (IS_MAC && permissionBlocked) {
+          permissionStreak = 3;
+          permissionHint = true;
+        } else {
+          permissionStreak++;
+          if (permissionStreak >= 3) permissionHint = true;
+        }
       }
       return;
     }
@@ -770,8 +842,14 @@ function createBridge() {
       permissionStreak = 0;
       permissionHint = false;
     } else if (textCount < 4) {
-      permissionStreak++;
-      if (permissionStreak >= 3) permissionHint = true;
+      // macOS 探针已确认有辅助功能权限但界面元素过少时，不再误报“需要授权”
+      if (IS_MAC && res.permission === true) {
+        permissionStreak = 0;
+        permissionHint = false;
+      } else {
+        permissionStreak++;
+        if (permissionStreak >= 3) permissionHint = true;
+      }
     } else {
       permissionStreak = 0;
       permissionHint = false;
@@ -945,6 +1023,7 @@ function createBridge() {
         lastOkAt: lastOkAt || null,
         probeError: lastProbeError || '',
         permissionHint: false,
+        permissionTip: '',
         playing: false
       };
     }
@@ -970,6 +1049,7 @@ function createBridge() {
         lastOkAt: lastOkAt || null,
         probeError: lastProbeError || '',
         permissionHint: false,
+        permissionTip: '',
         playing: false
       };
     }
@@ -997,6 +1077,7 @@ function createBridge() {
       lastOkAt: lastOkAt || null,
       probeError: meta.error || lastProbeError || '',
       permissionHint: !!permissionHint && !useUia,
+      permissionTip: (permissionHint && !useUia) ? PERMISSION_TIP : '',
       playing: !!(pos && (Number(pos.rate) || 0) > 0.15),
       deck: pos ? {
         title: finalInfo.title, artist: finalInfo.artist,

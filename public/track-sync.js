@@ -249,7 +249,7 @@
       meta = live.file ? '已取到文件路径' : '读盘软件暂未提供文件路径';
     }
     if (!track && live && live.running) {
-      if (live.permissionHint) meta = '未读到 rekordbox 曲目：若 rekordbox 以管理员身份运行，请同样以管理员身份启动本软件';
+      if (live.permissionHint) meta = live.permissionTip || '未读到 rekordbox 曲目：请在系统设置中允许本软件读取读盘软件界面';
       else if (live.scanError) meta = '正在重新检测读盘软件，请稍候…';
       else if (live.probeStatus === 'pending') meta = '正在读取 rekordbox 曲目…';
     }
@@ -843,7 +843,7 @@
               <li>打开 <b>Serato DJ Pro</b>，进入 <b>Performance</b> 模式。</li>
               <li>将歌曲加载到 Deck A 或 B，并<b>点击播放</b>；暂停或空盘时不会显示曲目。</li>
               <li>回到音术 Super DJ Mix，点击顶部 <b>Serato</b> 按钮重新检测；连接成功后会自动读取曲名、歌手与播放进度。</li>
-              <li>不要最小化 Serato 窗口。macOS 首次使用请在「系统设置 → 隐私与安全性 → 辅助功能」中允许音术 Super DJ Mix 读取窗口标题。</li>
+              <li>不要最小化 Serato 窗口。macOS 首次使用请在「系统设置 → 隐私与安全性 → 辅助功能」中允许音术 Super DJ Mix，并在「自动化」中允许控制 System Events。</li>
             </ol>
           </section>
           <section class="tsHowCard">
@@ -851,8 +851,8 @@
             <ol>
               <li>打开 <b>rekordbox 6/7</b>，切换到 <b>PERFORMANCE</b> 模式，不要停留在 EXPORT / 浏览模式。</li>
               <li>将歌曲加载到 Deck 并<b>开始播放</b>，保持主界面窗口可见、不要最小化。</li>
-              <li>回到音术 Super DJ Mix，点击顶部 <b>rekordbox</b> 按钮；Windows 下通过 UI Automation 读取曲名，检测到运行后会自动连接。</li>
-              <li>若仍等待歌曲：确认音术 Super DJ Mix 与 rekordbox 权限一致（rekordbox 以管理员启动时，音术 Super DJ Mix 也需以管理员身份运行）；macOS 需授权「辅助功能」，且仅支持窗口标题读取。</li>
+              <li>回到音术 Super DJ Mix，点击顶部 <b>rekordbox</b> 按钮；Windows 与 macOS 均通过只读 UI Automation 读取曲名、歌手与播放进度，检测到运行后会自动连接。</li>
+              <li>若仍等待歌曲：确认音术 Super DJ Mix 与 rekordbox 权限一致（Windows 下 rekordbox 以管理员启动时，音术 Super DJ Mix 也需以管理员身份运行）；macOS 需在「系统设置 → 隐私与安全性 → 辅助功能」中允许音术 Super DJ Mix，并在「自动化」中允许控制 System Events。</li>
             </ol>
           </section>
         </div>

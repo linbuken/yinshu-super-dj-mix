@@ -59,3 +59,14 @@ npm run pack:mac:x64
 ```
 
 产物在 `release/` 目录。
+
+## rekordbox macOS 读取组件
+
+工作流会用 `swiftc` 把 `tools/rekordbox-probe-mac.swift` 编译为 `bin/mac-<arch>/rekordbox-probe`，用于 macOS 下通过 Accessibility API 只读读取 rekordbox 曲名、歌手与播放进度。本地打包前需先编译：
+
+```bash
+swiftc -O tools/rekordbox-probe-mac.swift -o bin/mac-arm64/rekordbox-probe
+chmod +x bin/mac-arm64/rekordbox-probe
+```
+
+首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中允许“音术 Super DJ Mix”（如列表中出现 `rekordbox-probe` 也一并开启），并在「自动化」中允许控制 System Events。

@@ -2631,11 +2631,15 @@ async function handle(req, res, settings) {
       if (!probe.exists) linkDetail = '读取组件缺失，无法读取 rekordbox 曲目';
       else if (probe.workerDisabled) linkDetail = `组件加载异常${probe.lastError ? '：' + probe.lastError : ''}（已回退兼容读取）`;
       else linkDetail = '读取组件就绪';
+    } else if (process.platform === 'darwin') {
+      linkOk = !!probe.exists;
+      if (!probe.exists) linkDetail = '读取组件缺失，无法通过 UI Automation 读取 rekordbox 曲目';
+      else linkDetail = 'UI Automation 读取组件就绪（macOS）';
     } else {
       linkDetail = '窗口标题读取（' + process.platform + '）';
     }
     if (linkOk && rbLink && rbLink.permissionHint) {
-      linkDetail += '；检测到 rekordbox 在运行但读不到曲目，若 rekordbox 以管理员身份运行，请同样以管理员身份启动本软件';
+      linkDetail += '；' + (rbLink.permissionTip || '检测到 rekordbox 在运行但读不到曲目，请检查系统权限设置');
     } else if (linkOk && rbLink && rbLink.running) {
       linkDetail += rbLink.connected ? '；rekordbox 已连接' : '；rekordbox 运行中（未连接）';
     } else if (linkOk && serLink && (serLink.running || serLink.connected)) {

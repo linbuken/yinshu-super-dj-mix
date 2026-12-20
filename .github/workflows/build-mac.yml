@@ -61,6 +61,15 @@ jobs:
           test -f "bin/mac-${{ matrix.arch }}/ffprobe"
           chmod +x "bin/mac-${{ matrix.arch }}/ffmpeg" "bin/mac-${{ matrix.arch }}/ffprobe"
 
+      - name: Build macOS rekordbox UI Automation probe
+        run: |
+          set -e
+          mkdir -p "bin/mac-${{ matrix.arch }}"
+          swiftc -O tools/rekordbox-probe-mac.swift -o "bin/mac-${{ matrix.arch }}/rekordbox-probe"
+          chmod +x "bin/mac-${{ matrix.arch }}/rekordbox-probe"
+          codesign --force --sign - "bin/mac-${{ matrix.arch }}/rekordbox-probe"
+          file "bin/mac-${{ matrix.arch }}/rekordbox-probe"
+
       - name: Build macOS package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

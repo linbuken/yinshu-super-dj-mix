@@ -2480,7 +2480,7 @@ async function refreshLive() {
     $('seratoTrack').textContent = track ? `正在播放：${track}` : '';
     if (liveSource === 'rekordbox' && s.running) {
       let hint = '';
-      if (s.permissionHint && !track) hint = '未读到曲目：若 rekordbox 以管理员身份运行，请同样以管理员身份启动本软件';
+      if (s.permissionHint && !track) hint = s.permissionTip || '未读到曲目：请在系统设置中允许本软件读取读盘软件界面';
       else if (s.scanError) hint = '正在重新检测 rekordbox…';
       else if (!track && s.probeStatus === 'pending') hint = '正在读取曲目…';
       $('seratoTrack').textContent = track ? `正在播放：${track}` : (hint || 'rekordbox 已运行，等待播放歌曲');

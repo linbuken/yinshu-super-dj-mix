@@ -49,7 +49,7 @@ async function afterPack(context) {
       if (d === 'win') rm(path.join(binDir, d));
     }
     const keepBin = path.join(binDir, `mac-${arch}`);
-    for (const exe of ['ffmpeg', 'ffprobe']) {
+    for (const exe of ['ffmpeg', 'ffprobe', 'rekordbox-probe']) {
       const file = path.join(keepBin, exe);
       if (fs.existsSync(file)) {
         try { fs.chmodSync(file, 0o755); } catch (e) {}
