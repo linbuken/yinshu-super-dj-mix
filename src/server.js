@@ -693,12 +693,6 @@ function refreshMedleyLyricsBridge() {
   return medleyLyricsIndex;
 }
 refreshMedleyLyricsBridge();
-const medleyAi = require('./medley-ai.cjs').makeMedleyAi({
-  outputDir: MEDLEY_STUDIO_DIR,
-  dataDir: config.DATA_DIR,
-  ffmpegBin: medleyStudioFF.ffmpeg,
-  trackChild: child => { try { globalThis.__fanyuTrackChild?.(child); } catch {} }
-});
 const medleyStudio304 = require('./medley-studio304.cjs').createMedleyStudio304({
   outputDir: MEDLEY_STUDIO_DIR,
   ffmpegBin: medleyStudioFF.ffmpeg,
@@ -706,7 +700,6 @@ const medleyStudio304 = require('./medley-studio304.cjs').createMedleyStudio304(
   liveLyricsDirs: [MEDLEY_LIVE_LYRICS_DIR, path.join(config.DATA_DIR, '.live-lyrics')],
   apiToken: null,
   reply: json,
-  medleyAi,
   resolveAsset: id => { try { const s = library.get(String(id || '')); return s && s.path ? { path: s.path } : null; } catch { return null; } },
   getSearchRoots: () => { try { return library.getRoots(); } catch { return []; } },
   getLibrarySongs: () => {
@@ -786,9 +779,9 @@ function externalDriveKey(d) {
 function externalDriveLabel(d) {
   return String((d && (d.label || d.name || d.model)) || (d && d.path) || '外接设备');
 }
-function externalScanDrive(d, opts = {}) {
+async function externalScanDrive(d, opts = {}) {
   let r;
-  try { r = library.scan(d.path); } catch (e) { r = { error: (e && e.message) || '扫描失败' }; }
+  try { r = await library.scanAsync(d.path); } catch (e) { r = { error: (e && e.message) || '扫描失败' }; }
   const ok = !!(r && !r.error);
   const entry = {
     at: Date.now(), path: d.path || '', label: externalDriveLabel(d), auto: !!opts.auto, ok,
@@ -869,7 +862,7 @@ async function refreshExternalDrivesAndAutoScan(reason = 'manual') {
         externalScanState.autoScanned.set(k, Date.now());
         await new Promise(r => setImmediate(r));
         try {
-          const entry = externalScanDrive(d, { auto: true });
+          const entry = await externalScanDrive(d, { auto: true });
           if (entry.error) externalScanState.autoScanned.delete(k);
           if (reason === 'startup' || entry.error || entry.added || entry.scanned) {
             console.log(`[library] ${reason === 'startup' ? '检测到外接设备' : '外接设备有变化'} ${d.path}（${externalDriveLabel(d)}）：发现 ${entry.scanned} 个音频，新增 ${entry.added} 首${entry.error ? '，' + entry.error : ''}`);
@@ -6641,7 +6634,7 @@ async function handle(req, res, settings) {
     let body = {};
     try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
     try {
-      const r = library.scan(body.root);
+      const r = await library.scanAsync(body.root);
       return json(res, 200, { ok: true, ...r });
     } catch (e) {
       return json(res, 400, { ok: false, error: e.message, roots: library.getRoots() });
@@ -6690,7 +6683,7 @@ async function handle(req, res, settings) {
         await new Promise(r => setImmediate(r));
         // 手动扫描前先占位，避免看门狗/poll 同时自动再扫一次
         externalScanState.autoScanned.set(externalDriveKey(d), Date.now());
-        const entry = externalScanDrive(d, { auto: false });
+        const entry = await externalScanDrive(d, { auto: false });
         if (entry.error) externalScanState.autoScanned.delete(externalDriveKey(d));
         results.push(entry);
         scanned += entry.scanned; added += entry.added; total = Math.max(total, entry.total);
@@ -8119,9 +8112,9 @@ function start({ port } = {}) {
     // 已保存的曲库文件夹位置会在启动后自动增量刷新索引（不重复保存、不要求用户再次扫描）
     const savedLibraryRoots = library.getRoots();
     savedLibraryRoots.forEach((root, idx) => {
-      const timer = setTimeout(() => {
+      const timer = setTimeout(async () => {
         try {
-          const r = library.scan(root);
+          const r = await library.scanAsync(root);
           if (r && r.added) console.log(`[library] 已自动更新曲库目录 ${root}：新增 ${r.added} 首`);
         } catch {}
       }, 2500 + idx * 150);

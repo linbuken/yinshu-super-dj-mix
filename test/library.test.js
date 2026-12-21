@@ -17,6 +17,10 @@ const test = (name, fn) => {
   try { fn(); console.log('  ✓', name); passed++; }
   catch (e) { console.log('  ✗', name, '\n     ', e.message); failed++; }
 };
+const testAsync = async (name, fn) => {
+  try { await fn(); console.log('  ✓', name); passed++; }
+  catch (e) { console.log('  ✗', name, '\n     ', e.message); failed++; }
+};
 
 console.log('\n歌曲库 · 单元测试\n');
 const lib = makeStore(tmp);
@@ -64,6 +68,17 @@ test('删除索引', () => {
   assert.strictEqual(lib.list().length, 1);
 });
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n结果：${passed} 通过，${failed} 失败\n`);
-process.exitCode = failed ? 1 : 0;
+(async () => {
+  await testAsync('异步扫描与同步扫描结果一致', async () => {
+    const r0 = await lib.scanAsync(music + path.sep);
+    assert.strictEqual(r0.scanned, 2);
+    assert.strictEqual(r0.added, 1);
+    fs.writeFileSync(path.join(music, 'sub', 'c.ogg'), 'x');
+    const r1 = await lib.scanAsync(music);
+    assert.strictEqual(r1.scanned, 3);
+    assert.strictEqual(r1.added, 1);
+  });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(`\n结果：${passed} 通过，${failed} 失败\n`);
+  process.exitCode = failed ? 1 : 0;
+})();

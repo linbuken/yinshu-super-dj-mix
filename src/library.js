@@ -4,6 +4,7 @@
  * 文件：data/library.json
  */
 const fs = require('node:fs');
+const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readAudioTags } = require('./audio-tags');
@@ -211,6 +212,121 @@ function makeStore(dataDir) {
     return { roots: s.roots, scanned: files.length, added, total: s.items.length };
   }
 
+  async function walkAsync(dir, out, depth = 0, lastYield = { t: Date.now() }) {
+    if (depth > 10 || out.length > 50000) return;
+    let entries;
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (SKIP_DIRS.has(e.name.toLowerCase())) continue;
+        await walkAsync(p, out, depth + 1, lastYield);
+      } else if (e.isFile() && AUDIO_EXT.has(path.extname(e.name).toLowerCase())) out.push(p);
+      if (Date.now() - lastYield.t > 12) {
+        await new Promise(r => setImmediate(r));
+        lastYield.t = Date.now();
+      }
+    }
+  }
+
+  const nextTick = () => new Promise(r => setImmediate(r));
+
+  /**
+   * 异步扫描：目录遍历、stat 与标签读取分阶段让出事件循环，
+   * 避免扫描 U 盘 / 大曲库时阻塞 Electron 主进程导致界面卡死。
+   */
+  async function doScanAsync(root) {
+    const rootAbs = cleanRoot(root);
+    const files = [];
+    await walkAsync(rootAbs, files);
+    const entries = [];
+    let lastYield = Date.now();
+    for (const file of files) {
+      let stat = null;
+      try { stat = await fsp.stat(file); } catch { continue; }
+      if (!stat || !stat.isFile()) continue;
+      entries.push({ file, stat });
+      if (Date.now() - lastYield > 12) { await nextTick(); lastYield = Date.now(); }
+    }
+    // 先按当前快照判断哪些文件需要读标签；读标签阶段只读不写，不会覆盖并发修改
+    const snap = read();
+    const oldById = new Map((Array.isArray(snap.items) ? snap.items : []).map(x => [x && x.id, x]));
+    const tagById = new Map();
+    let lastTagYield = Date.now();
+    for (const ent of entries) {
+      const id = idFor(ent.file);
+      const old = oldById.get(id);
+      const changed = old && (ent.stat.size !== old.size || Math.abs((ent.stat.mtimeMs || 0) - (old.mtime || 0)) > 1000);
+      const needTags = !old || changed || (!old.title && !old.artist);
+      if (needTags) tagById.set(id, readAudioTags(ent.file));
+      if (Date.now() - lastTagYield > 12) { await nextTick(); lastTagYield = Date.now(); }
+    }
+    // 应用阶段一次性同步写回，避免和并发更新交错覆盖
+    const s = read();
+    if (!Array.isArray(s.roots)) s.roots = [];
+    if (!Array.isArray(s.items)) s.items = [];
+    const rootK = rootKey(rootAbs);
+    const roots = dedupeRoots(s.roots);
+    const rootIdx = roots.findIndex(r => rootKey(r) === rootK);
+    if (rootIdx >= 0) roots[rootIdx] = rootAbs;
+    else roots.push(rootAbs);
+    s.roots = roots;
+    let added = 0;
+    const now = Date.now();
+    const byId = new Map(s.items.map(x => [x && x.id, x]));
+    for (const ent of entries) {
+      const { file, stat } = ent;
+      const id = idFor(file);
+      const old = byId.get(id);
+      if (old) {
+        const changed = stat.size !== old.size || Math.abs((stat.mtimeMs || 0) - (old.mtime || 0)) > 1000;
+        if (stat.size !== old.size) old.size = stat.size;
+        if (Math.abs((stat.mtimeMs || 0) - (old.mtime || 0)) > 1000) old.mtime = stat.mtimeMs;
+        if (changed || (!old.title && !old.artist)) {
+          const tags = tagById.get(id) || {};
+          if (tags.title) old.title = tags.title.slice(0, 240);
+          if (tags.artist) old.artist = tags.artist.slice(0, 160);
+          if (tags.album) old.album = tags.album.slice(0, 160);
+        }
+        continue;
+      }
+      const folder = path.dirname(path.resolve(file));
+      const hint = `${path.basename(file)} ${path.basename(folder)}`;
+      const tags = tagById.get(id) || {};
+      const item = {
+        id,
+        path: file,
+        name: path.basename(file),
+        title: tags.title ? tags.title.slice(0, 240) : '',
+        artist: tags.artist ? tags.artist.slice(0, 160) : '',
+        album: tags.album ? tags.album.slice(0, 160) : '',
+        ext: path.extname(file).toLowerCase(),
+        size: stat.size,
+        mtime: stat.mtimeMs,
+        addedAt: now,
+        status: 'new',
+        language: inferLanguage(hint),
+        style: folder === rootAbs ? (inferStyle(hint) || '') : (inferStyle(path.basename(folder)) || path.basename(folder).slice(0, 40)),
+        durationMs: 0,
+        bpm: 0,
+        musicalKey: ''
+      };
+      s.items.push(item);
+      byId.set(id, item);
+      added++;
+    }
+    write(s);
+    return { roots: s.roots, scanned: files.length, added, total: s.items.length };
+  }
+
+  let scanChain = Promise.resolve();
+  function scanAsync(root) {
+    const run = scanChain.then(() => doScanAsync(root));
+    scanChain = run.catch(() => {});
+    return run;
+  }
+
   /**
    * 列表 + 筛选：q 关键字；status: new|recognized|error；language: zh|en|yue|mixed|none；
    * style: 风格名或 none（未分类）。兼容旧调用 list('keyword')。
@@ -379,7 +495,7 @@ function makeStore(dataDir) {
     return item;
   }
 
-  return { FILE, scan, rememberRoot, getRoots, getPrefs, setPrefs, rootKey, list, facets, updateMany, get, update, remove, ensureUploadedSong, AUDIO_EXT, inferLanguage, inferStyle };
+  return { FILE, scan, scanAsync, rememberRoot, getRoots, getPrefs, setPrefs, rootKey, list, facets, updateMany, get, update, remove, ensureUploadedSong, AUDIO_EXT, inferLanguage, inferStyle };
 }
 
 module.exports = { makeStore, AUDIO_EXT, inferLanguage, inferStyle };

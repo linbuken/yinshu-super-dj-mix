@@ -1117,8 +1117,6 @@
   // ===== 状态定义 =====
   var state = {
     songs: [],
-    mode: (function () { try { return localStorage.getItem('yinshu_medley_mode') === 'manual' ? 'manual' : 'ai'; } catch (e) { return 'ai'; } })(),
-    ai: { loading: true, available: false, ready: false, running: false, jobId: '', percent: 0, stage: '', error: '', lastSummary: '', features: [], capabilities: {} },
     options: {
       tempoMode: 'global',
       autoSync: true,
@@ -1455,24 +1453,12 @@
     var videoPromise = apiGet('/api/live/medley/video-materials').then(function (d) {
       state.videoMaterials = (d && d.materials) || [];
     }).catch(function () {});
-    var aiPromise = apiGet('/api/live/medley/ai-status').then(function (d) {
-      if (!d) return;
-      state.ai.loading = false;
-      state.ai.available = !!d.available;
-      state.ai.ready = !!d.ready;
-      state.ai.error = d.error || '';
-      state.ai.features = d.features || [];
-      state.ai.capabilities = d.capabilities || {};
-    }).catch(function () {
-      state.ai.loading = false;
-      state.ai.error = '无法连接本地 AI 状态接口';
-    });
     return apiGet('/api/live/medley/state').then(function (d) {
       if (!d) return;
       state.searchRoots = d.searchRoots || [];
       state.savedProjects = d.savedProjects || [];
       if (!state.exportDir && d.defaultExportDir) state.exportDir = d.defaultExportDir;
-    }).catch(function () {}).then(function () { return Promise.all([videoPromise, aiPromise]); });
+    }).catch(function () {}).then(function () { return videoPromise; });
   }
 
   function replan(recommendOrder, autoFocusFirstSeam) {
@@ -3310,196 +3296,6 @@
     }
   }
 
-  // ===== AI 处理 / 人工串烧模式 =====
-  function setMedleyMode(mode) {
-    var next = mode === 'manual' ? 'manual' : 'ai';
-    if (state.mode === next) return;
-    state.mode = next;
-    try { localStorage.setItem('yinshu_medley_mode', next); } catch (e) {}
-    if (next === 'ai') refreshAiStatus();
-    render();
-  }
-
-  function refreshAiStatus() {
-    return apiGet('/api/live/medley/ai-status').then(function (d) {
-      if (!d) return;
-      state.ai.loading = false;
-      state.ai.available = !!d.available;
-      state.ai.ready = !!d.ready;
-      state.ai.error = d.error || '';
-      state.ai.features = d.features || [];
-      state.ai.capabilities = d.capabilities || {};
-      if (rootEl) render();
-    }).catch(function () {
-      state.ai.loading = false;
-    });
-  }
-
-  function updateAiPanelDom() {
-    if (!rootEl) return;
-    var q = function (id) { return rootEl.querySelector('#' + id); };
-    var ai = state.ai;
-    var st = q('flAiState');
-    if (st) st.textContent = ai.running ? '分析中' : (ai.ready ? '已就绪' : '未就绪');
-    var btn = q('flAiRunBtn');
-    if (btn) {
-      btn.disabled = !!(ai.running || !ai.ready || !state.songs.length);
-      btn.textContent = ai.running ? ('AI 处理中 ' + (ai.percent || 0) + '%') : 'AI 一键分析并编排';
-    }
-    var fill = q('flAiProgressFill');
-    if (fill) {
-      fill.style.width = (ai.percent || 0) + '%';
-      if (fill.parentNode) fill.parentNode.classList.toggle('is-on', !!ai.running);
-    }
-    var stage = q('flAiStage');
-    if (stage) stage.textContent = ai.running ? (ai.stage || '准备中…') : (ai.lastSummary || '');
-  }
-
-  function sameAudioPath(a, b) {
-    return String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase();
-  }
-
-  function applyAiEnhanceResults(results) {
-    var okCount = 0, failCount = 0, summaries = [], firstErr = '';
-    for (var i = 0; i < (results || []).length; i++) {
-      var r = results[i];
-      if (!r || !r.ok) { failCount++; if (!firstErr && r && r.error) firstErr = r.error; continue; }
-      var song = null;
-      for (var si = 0; si < state.songs.length; si++) {
-        if (sameAudioPath(state.songs[si].path, r.input)) { song = state.songs[si]; break; }
-      }
-      if (!song) { failCount++; continue; }
-      try {
-        if (!song.analysis) song.analysis = {};
-        if (r.grid) {
-          song.analysis.grid = Object.assign({}, song.analysis.grid || {}, r.grid);
-          if (!song.customBpm && r.bpm) song.analysis.bpm = r.bpm;
-        }
-        if (r.bpm) {
-          song.analysis.bpm = r.bpm;
-          if (!song.customBpm) song.bpm = r.bpm;
-        }
-        var st = Object.assign({}, song.analysis.structure || {});
-        if (r.stemFeatures && Array.isArray(r.stemFeatures.voiceSegments) && r.stemFeatures.voiceSegments.length) st.voiceSegments = r.stemFeatures.voiceSegments;
-        if (r.structure) {
-          if (Array.isArray(r.structure.voiceSegments) && r.structure.voiceSegments.length) st.voiceSegments = r.structure.voiceSegments;
-          if (Array.isArray(r.sections) && r.sections.length) { st.sections = r.sections; st.aiSections = r.sections; }
-          if (r.structure.dropTime != null) st.dropTime = r.structure.dropTime;
-          if (r.structure.chorusStart != null) st.chorusStart = r.structure.chorusStart;
-          if (r.structure.chorusEnd != null) st.chorusEnd = r.structure.chorusEnd;
-          if (r.structure.firstVocalStart != null) st.firstVocalStart = r.structure.firstVocalStart;
-          if (r.structure.lastVocalEnd != null) st.lastVocalEnd = r.structure.lastVocalEnd;
-          if (Array.isArray(r.structure.dropCandidates)) {
-            st.aiDropCandidates = r.structure.dropCandidates;
-            var cands = Array.isArray(st.cueInCandidates) ? st.cueInCandidates.slice() : [];
-            var g = song.analysis.grid || {};
-            for (var ci = 0; ci < Math.min(3, r.structure.dropCandidates.length); ci++) {
-              var dc = r.structure.dropCandidates[ci];
-              if (!dc || dc.sec == null) continue;
-              cands.push({
-                id: 'ai_drop_' + ci,
-                label: 'AI ' + (dc.label || '推荐落点') + ' ' + fmtTime(dc.sec),
-                sec: dc.sec,
-                bar: Math.max(0, Math.round((dc.sec - (g.firstBeat || 0)) / (g.barSec || 1.8)))
-              });
-            }
-            st.cueInCandidates = cands;
-          }
-          st.ai = {
-            summary: r.structure.summary || '',
-            dropTime: r.structure.dropTime != null ? r.structure.dropTime : null,
-            sections: Array.isArray(r.sections) ? r.sections : [],
-            updatedAt: Date.now()
-          };
-        }
-        song.analysis.structure = st;
-        song.ai = {
-          ready: true,
-          summary: (r.structure && r.structure.summary) || ('节拍已校正 · BPM ' + (r.bpm || '—')),
-          bpm: r.bpm || null,
-          dropTime: r.structure ? r.structure.dropTime : null,
-          sections: Array.isArray(r.sections) ? r.sections : [],
-          cached: !!r.cached,
-          warnings: r.warnings || []
-        };
-        okCount++;
-        if (song.ai.summary) summaries.push(song.ai.summary);
-      } catch (e) { failCount++; }
-    }
-    if (okCount > 0) state.plan = null;
-    return { okCount: okCount, failCount: failCount, firstErr: firstErr, summary: summaries.join('；') };
-  }
-
-  function pollAiEnhanceJob(jobId) {
-    apiGet('/api/live/medley/ai/job?id=' + encodeURIComponent(jobId)).then(function (d) {
-      if (!d) throw new Error('AI 任务状态读取失败');
-      if (d.status === 'running') {
-        state.ai.percent = Number(d.percent) || 0;
-        state.ai.stage = d.stage || 'AI 分析中…';
-        updateAiPanelDom();
-        setTimeout(function () { pollAiEnhanceJob(jobId); }, 750);
-        return;
-      }
-      if (d.status === 'done') {
-        state.ai.running = false;
-        state.ai.percent = 100;
-        state.ai.stage = 'AI 分析完成';
-        var applied = applyAiEnhanceResults(d.results || []);
-        if (!applied.okCount) {
-          state.ai.error = (applied.firstErr || 'AI 分析未返回有效结果');
-          render();
-          showToast('AI 分析失败：' + state.ai.error, { isError: true });
-          return;
-        }
-        state.ai.error = '';
-        state.ai.lastSummary = '已完成 ' + applied.okCount + ' 首' + (applied.failCount ? (' · 失败 ' + applied.failCount + ' 首') : '') + (applied.summary ? ' · ' + applied.summary.split('；')[0] : '');
-        render();
-        showToast('AI 处理完成，正在按新的节拍与结构重新排歌…');
-        replan(false).then(function () {
-          showToast('AI 编排完成：可继续手动微调或直接试听/导出');
-        }).catch(function () {});
-        return;
-      }
-      state.ai.running = false;
-      state.ai.error = d.error || 'AI 分析失败';
-      render();
-      showToast('AI 分析失败：' + state.ai.error, { isError: true });
-    }).catch(function (err) {
-      state.ai.running = false;
-      state.ai.error = err && err.message ? err.message : String(err);
-      render();
-      showToast('AI 分析失败：' + state.ai.error, { isError: true });
-    });
-  }
-
-  function runAiEnhance() {
-    if (state.ai.running) return;
-    if (!state.ai.ready) { showToast(state.ai.error || '本地 AI 辅助未就绪', { isError: true }); return; }
-    if (!state.songs.length) { showToast('请先添加歌曲', { isError: true }); return; }
-    var list = [];
-    for (var i = 0; i < state.songs.length; i++) {
-      if (state.songs[i] && state.songs[i].path) list.push({ path: state.songs[i].path, id: state.songs[i].id });
-    }
-    if (!list.length) { showToast('已加载歌曲没有本地文件路径', { isError: true }); return; }
-    state.ai.running = true;
-    state.ai.error = '';
-    state.ai.percent = 0;
-    state.ai.stage = '提交 AI 分析任务…';
-    state.ai.lastSummary = '';
-    state.ai.jobId = '';
-    render();
-    apiPost('/api/live/medley/ai/enhance', { songs: list }).then(function (res) {
-      if (!res || !res.jobId) throw new Error((res && res.error) || 'AI 任务创建失败');
-      state.ai.jobId = res.jobId;
-      pollAiEnhanceJob(res.jobId);
-    }).catch(function (err) {
-      state.ai.running = false;
-      state.ai.error = err && err.message ? err.message : String(err);
-      render();
-      showToast('启动 AI 分析失败：' + state.ai.error, { isError: true });
-    });
-  }
-
   // ===== 主渲染 =====
   function render() {
     if (!rootEl) return;
@@ -3819,23 +3615,6 @@
 
       '<div class="fl-main">' +
         '<aside class="fl-rack" data-drop-kind="medley-songs">' +
-          '<div class="fl-mode-tabs">' +
-            '<button type="button" data-medley-mode="ai"' + (state.mode === 'ai' ? ' class="is-active"' : '') + '>AI 处理</button>' +
-            '<button type="button" data-medley-mode="manual"' + (state.mode === 'manual' ? ' class="is-active"' : '') + '>人工串烧</button>' +
-          '</div>' +
-          (state.mode === 'ai' ? (
-            '<div class="fl-ai-panel">' +
-              '<div class="fl-ai-head"><span class="fl-ai-title">本地 AI 辅助</span><span class="fl-ai-state" id="flAiState">' + (state.ai.loading ? '检测中' : (state.ai.running ? '分析中' : (state.ai.ready ? '已就绪' : '未就绪'))) + '</span></div>' +
-              '<div class="fl-ai-desc">' + (state.ai.ready ? '结构分析 · 节拍校正 · 人声/鼓点特征，完成后仍可手动微调' : esc(state.ai.loading ? '正在检测本地 AI 环境…' : (state.ai.error || '本地 AI 辅助不可用'))) + '</div>' +
-              '<button type="button" class="fl-btn is-orange is-sm fl-ai-run" id="flAiRunBtn"' + ((state.songs.length < 1 || !state.ai.ready || state.ai.running) ? ' disabled' : '') + '>' + (state.ai.running ? 'AI 处理中 ' + (state.ai.percent || 0) + '%' : 'AI 一键分析并编排') + '</button>' +
-              '<div class="fl-ai-progress' + (state.ai.running ? ' is-on' : '') + '"><i id="flAiProgressFill" style="width:' + (state.ai.percent || 0) + '%"></i></div>' +
-              '<div class="fl-ai-stage" id="flAiStage">' + esc(state.ai.running ? (state.ai.stage || '准备中…') : (state.ai.lastSummary || '')) + '</div>' +
-              (state.ai.error && !state.ai.running ? '<div class="fl-ai-err">' + esc(state.ai.error) + '</div>' : '') +
-              '<div class="fl-ai-foot">AI 处理与人工串烧共用同一套工程，可随时切换手动微调</div>' +
-            '</div>'
-          ) : (
-            '<div class="fl-manual-tip">人工串烧模式 · 全部参数手动控制</div>'
-          )) +
           '<div class="fl-rack-head"><span class="fl-rack-title">歌单 (' + state.songs.length + '/30)</span><button type="button" class="fl-btn is-sm is-orange" id="flAddMenuBtn">+ 添加音乐</button></div>' +
           '<div class="fl-rack-list" id="flRackList">' + listHtml + '</div>' +
         '</aside>' +
@@ -3989,11 +3768,6 @@
     if (byId('flProjectsBtn')) byId('flProjectsBtn').addEventListener('click', openProjectsModal);
     if (byId('flExportBtn')) byId('flExportBtn').addEventListener('click', function () { state.exportOpen = true; state.exportJob.error = ''; render(); });
     if (byId('flAddMenuBtn')) byId('flAddMenuBtn').addEventListener('click', function (ev) { ev.stopPropagation(); openMenuAt('flAddMenu', ev.currentTarget); });
-    var modeBtns = rootEl.querySelectorAll('[data-medley-mode]');
-    for (var mm = 0; mm < modeBtns.length; mm++) {
-      modeBtns[mm].addEventListener('click', function () { setMedleyMode(this.getAttribute('data-medley-mode')); });
-    }
-    if (byId('flAiRunBtn')) byId('flAiRunBtn').addEventListener('click', runAiEnhance);
     if (byId('flMoreMenuBtn')) byId('flMoreMenuBtn').addEventListener('click', function (ev) { ev.stopPropagation(); openMenuAt('flMoreMenu', ev.currentTarget); });
 
     if (byId('flEmptyFiles')) byId('flEmptyFiles').addEventListener('click', pickNativeFiles);

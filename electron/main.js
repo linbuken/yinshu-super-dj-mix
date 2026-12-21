@@ -167,10 +167,12 @@ function prepareDataDir(dataDir) {
 }
 
 async function startLocalServer() {
+  log('local server module loading');
   const serverModule = require(path.join(ROOT, 'src', 'server.js'));
   if (typeof serverModule.start !== 'function') {
     throw new Error('src/server.js 未导出 start()');
   }
+  log('local server module loaded');
   httpServer = serverModule.start({ port: 0 });
   log('local server starting (port 0)');
   await new Promise((resolve, reject) => {
@@ -192,6 +194,7 @@ async function startLocalServer() {
 }
 
 function createMainWindow(port) {
+  log('creating main window for port ' + port);
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -256,17 +259,47 @@ function createMainWindow(port) {
     }
   });
 
-  mainWindow.once('ready-to-show', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
-  });
+  let shown = false;
+  const showWindow = (why) => {
+    if (shown) return;
+    shown = true;
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      log('show main window (' + why + ')');
+      mainWindow.show();
+    }
+  };
+  mainWindow.once('ready-to-show', () => showWindow('ready-to-show'));
+  // 兜底：即使渲染进程首帧迟迟未就绪，也保证窗口可见，避免看起来像卡死
+  const showFallbackTimer = setTimeout(() => showWindow('fallback-timeout'), 4000);
+  mainWindow.on('closed', () => { clearTimeout(showFallbackTimer); });
+  mainWindow.webContents.on('did-finish-load', () => log('window did-finish-load'));
   mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
     log('window load failed: ' + code + ' ' + desc + ' ' + url);
   });
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    log('render process gone: ' + JSON.stringify(details || {}));
+  });
+  mainWindow.on('unresponsive', () => log('main window unresponsive'));
+  mainWindow.on('responsive', () => log('main window responsive'));
   mainWindow.on('closed', () => { mainWindow = null; });
 
-  mainWindow.loadURL(origin + '/live.html').catch((err) => {
+  mainWindow.loadURL(origin + '/live.html').then(() => log('loadURL resolved')).catch((err) => {
     log('loadURL error: ' + (err && err.stack || err));
   });
+}
+
+function promptAccessibilityOnce() {
+  if (process.platform !== 'darwin' || SMOKE || UPDATE_SMOKE) return;
+  setTimeout(() => {
+    try {
+      if (!systemPreferences.isTrustedAccessibilityClient(false)) {
+        log('requesting accessibility permission prompt');
+        systemPreferences.isTrustedAccessibilityClient(true);
+      }
+    } catch (e) {
+      log('accessibility prompt failed: ' + (e && e.message || e));
+    }
+  }, 1500);
 }
 
 async function runSmoke(resultDir) {
@@ -387,21 +420,14 @@ if (!gotLock) {
         return;
       }
       await startLocalServer();
-      // macOS：启动时检查辅助功能权限，未授权则触发系统引导，让主应用出现在
-      // 「系统设置 → 隐私与安全性 → 辅助功能」列表中（rekordbox UI Automation 读取需要）
-      if (process.platform === 'darwin' && !SMOKE && !UPDATE_SMOKE) {
-        try {
-          if (!systemPreferences.isTrustedAccessibilityClient(false)) {
-            systemPreferences.isTrustedAccessibilityClient(true);
-          }
-        } catch (e) {}
-      }
       if (SMOKE) {
         const code = await runSmoke(paths.baseDir);
         shutdownAndExit(code);
         return;
       }
       createMainWindow(serverPort);
+      // 窗口创建后再延迟触发辅助功能授权引导，避免系统弹窗阻塞首屏显示
+      promptAccessibilityOnce();
       updater.startAutoCheck();
     } catch (err) {
       log('startup failed: ' + (err && err.stack || err));

@@ -190,8 +190,7 @@ function revealInFileManager(targetPath) {
   return false;
 }
 
-function createMedleyStudio304({ outputDir, ffmpegBin, ffprobeBin, liveLyricsDirs = [], apiToken, reply, resolveAsset, getSearchRoots, getLibrarySongs = null, getVideoMaterials = null, medleyAi = null, diagnosticsLog = null, trackChild = null }) {
-  const aiJobs = new Map();
+function createMedleyStudio304({ outputDir, ffmpegBin, ffprobeBin, liveLyricsDirs = [], apiToken, reply, resolveAsset, getSearchRoots, getLibrarySongs = null, getVideoMaterials = null, diagnosticsLog = null, trackChild = null }) {
   const baseCacheDir = path.join(outputDir, '.medley-cache');
   const analysisCacheDir = path.join(baseCacheDir, 'analysis');
   const auditionDir = path.join(baseCacheDir, 'audition');
@@ -351,100 +350,6 @@ function createMedleyStudio304({ outputDir, ffmpegBin, ffprobeBin, liveLyricsDir
         let items = [];
         try { items = typeof getVideoMaterials === 'function' ? (getVideoMaterials() || []) : []; } catch {}
         reply(res, 200, { ok: true, materials: items });
-        return true;
-      }
-
-      // 2c. 本地 AI 辅助状态 / 分析任务
-      if (req.method === 'GET' && pathname === '/api/live/medley/ai-status') {
-        if (!medleyAi || typeof medleyAi.status !== 'function') {
-          reply(res, 200, { ok: true, available: false, ready: false, label: '本地 AI 辅助', error: '未启用本地 AI 辅助', capabilities: {}, features: [] });
-        } else {
-          reply(res, 200, { ok: true, ...medleyAi.status() });
-        }
-        return true;
-      }
-      if (req.method === 'POST' && pathname === '/api/live/medley/ai/enhance') {
-        if (!medleyAi || typeof medleyAi.analyzeSong !== 'function') {
-          reply(res, 503, { error: '本地 AI 辅助未就绪' });
-          return true;
-        }
-        const body = await readJsonBody(req);
-        const list = Array.isArray(body.songs) ? body.songs : [];
-        const paths = [];
-        for (const item of list) {
-          const p = String(item && item.path ? item.path : item || '').trim();
-          if (p && fs.existsSync(p) && !paths.some(x => x.toLowerCase() === p.toLowerCase())) paths.push(p);
-        }
-        if (!paths.length) {
-          reply(res, 400, { error: '请先加载歌曲并选择存在的音频文件' });
-          return true;
-        }
-        // 清理过期任务
-        const now = Date.now();
-        for (const [k, v] of aiJobs) {
-          if (v.finishedAt && now - v.finishedAt > 30 * 60 * 1000) aiJobs.delete(k);
-        }
-        const jobId = crypto.randomBytes(8).toString('hex');
-        const job = {
-          id: jobId, status: 'running', total: paths.length, current: 0, index: 0,
-          stage: '准备 AI 分析…', progress: 0, percent: 0, error: '', results: [],
-          startedAt: now, finishedAt: 0, currentPath: ''
-        };
-        aiJobs.set(jobId, job);
-        reply(res, 200, { ok: true, jobId, total: paths.length });
-        (async () => {
-          try {
-            for (let i = 0; i < paths.length; i++) {
-              const p = paths[i];
-              job.index = i; job.current = i + 1; job.currentPath = p;
-              job.stage = `第 ${i + 1}/${paths.length} 首：准备 AI 分析…`;
-              job.percent = Math.round((i / paths.length) * 100);
-              job.progress = 0;
-              const r = await medleyAi.analyzeSong(p, {
-                onProgress: ev => {
-                  if (!ev) return;
-                  if (ev.type === 'stage') {
-                    job.stage = `第 ${i + 1}/${paths.length} 首：${ev.text || 'AI 分析中…'}`;
-                    job.progress = Number(ev.progress) || 0;
-                  } else if (ev.type === 'done') {
-                    job.stage = `第 ${i + 1}/${paths.length} 首：分析完成`;
-                    job.progress = 100;
-                  }
-                  job.percent = Math.max(job.percent, Math.min(99, Math.round(((i + job.progress / 100) / paths.length) * 100)));
-                }
-              }).catch(err => {
-                // 单首失败不阻断整批，返回带 error 的占位结果
-                return { ok: false, input: p, error: err && err.message ? err.message : String(err), warnings: [] };
-              });
-              job.results.push(r);
-              job.percent = Math.round(((i + 1) / paths.length) * 100);
-            }
-            job.status = 'done';
-            job.stage = 'AI 分析完成';
-            job.percent = 100;
-            job.finishedAt = Date.now();
-          } catch (err) {
-            job.status = 'error';
-            job.error = err && err.message ? err.message : String(err);
-            job.finishedAt = Date.now();
-          }
-        })();
-        return true;
-      }
-      if (req.method === 'GET' && pathname === '/api/live/medley/ai/job') {
-        const id = String(searchParams.get('id') || '');
-        const job = aiJobs.get(id);
-        if (!job) {
-          reply(res, 404, { error: 'AI 分析任务不存在或已过期' });
-          return true;
-        }
-        const payload = {
-          ok: true, jobId: job.id, status: job.status, total: job.total, current: job.current,
-          stage: job.stage, progress: job.progress, percent: job.percent, error: job.error,
-          currentPath: job.currentPath || ''
-        };
-        if (job.status === 'done') payload.results = job.results;
-        reply(res, 200, payload);
         return true;
       }
 

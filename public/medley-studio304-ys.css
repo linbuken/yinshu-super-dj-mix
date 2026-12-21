@@ -291,87 +291,8 @@
 #fanyuMedleyStudio304 .fl-clip-mover { background: rgba(117, 73, 218, .2) !important; }
 #fanyuMedleyStudio304 .fl-path { color: var(--text-2, #c5cfdf) !important; }
 
-/* 新增：AI 处理 / 人工串烧模式切换与 AI 面板 */
+/* 串烧编排台侧栏布局 */
 #fanyuMedleyStudio304 .fl-rack { display: flex; flex-direction: column; min-height: 0; }
-#fanyuMedleyStudio304 .fl-mode-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 8px 8px 0;
-  background: var(--surface, #111c2e);
-  flex: none;
-}
-#fanyuMedleyStudio304 .fl-mode-tabs button {
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid var(--line, #2c3951);
-  background: var(--surface-2, #16233a);
-  color: var(--muted, #a3b1c9);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background .12s, border-color .12s, color .12s;
-}
-#fanyuMedleyStudio304 .fl-mode-tabs button:hover { color: var(--text, #e8ecf5); border-color: var(--line-strong, #3e4f6d); }
-#fanyuMedleyStudio304 .fl-mode-tabs button.is-active {
-  background: linear-gradient(180deg, var(--accent, #7549da), #6039c8);
-  border-color: var(--accent-soft, #a78bfa);
-  color: #fff;
-}
-#fanyuMedleyStudio304 .fl-ai-panel {
-  flex: none;
-  margin: 8px 8px 0;
-  padding: 9px 10px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(167, 139, 250, .35);
-  background: linear-gradient(180deg, rgba(117, 73, 218, .14), rgba(117, 73, 218, .04)), var(--surface-2, #16233a);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-#fanyuMedleyStudio304 .fl-ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#fanyuMedleyStudio304 .fl-ai-title { font-size: 12px; font-weight: 700; color: var(--text, #e8ecf5); }
-#fanyuMedleyStudio304 .fl-ai-state {
-  font-size: 10px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(52, 211, 153, .15);
-  color: var(--accent2, #34d399);
-  border: 1px solid rgba(52, 211, 153, .35);
-}
-#fanyuMedleyStudio304 .fl-ai-desc { font-size: 11px; line-height: 1.5; color: var(--muted, #a3b1c9); }
-#fanyuMedleyStudio304 .fl-ai-run { width: 100%; height: 29px !important; border-radius: 8px !important; font-size: 12px !important; }
-#fanyuMedleyStudio304 .fl-ai-progress {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--input-bg, #0d1626);
-  overflow: hidden;
-  display: none;
-}
-#fanyuMedleyStudio304 .fl-ai-progress.is-on { display: block; }
-#fanyuMedleyStudio304 .fl-ai-progress > i {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent, #7549da), var(--accent-soft, #a78bfa));
-  transition: width .3s ease;
-}
-#fanyuMedleyStudio304 .fl-ai-stage { font-size: 11px; line-height: 1.45; color: var(--text-2, #c5cfdf); min-height: 0; word-break: break-word; }
-#fanyuMedleyStudio304 .fl-ai-stage:empty { display: none; }
-#fanyuMedleyStudio304 .fl-ai-err { font-size: 11px; line-height: 1.45; color: var(--danger, #ef4444); word-break: break-word; }
-#fanyuMedleyStudio304 .fl-ai-foot { font-size: 10.5px; line-height: 1.4; color: var(--muted, #a3b1c9); opacity: .9; }
-#fanyuMedleyStudio304 .fl-manual-tip {
-  flex: none;
-  margin: 8px 8px 0;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px dashed var(--line-strong, #3e4f6d);
-  background: var(--surface-2, #16233a);
-  color: var(--muted, #a3b1c9);
-  font-size: 11px;
-  line-height: 1.45;
-}
 #fanyuMedleyStudio304 .fl-rack-head { flex: none !important; }
 #fanyuMedleyStudio304 .fl-rack-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
@@ -389,7 +310,6 @@
 
 /* 浅色主题局部补齐（画布保持深色编辑区不变，其余 chrome 随主题变量自动切换） */
 html[data-theme="light"] #fanyuMedleyStudio304 .fl-chan.is-selected { background: #ece6fb !important; }
-html[data-theme="light"] #fanyuMedleyStudio304 .fl-ai-panel { background: linear-gradient(180deg, rgba(106, 69, 212, .10), rgba(106, 69, 212, .03)), #f4f6fb !important; }
 html[data-theme="light"] #fanyuMedleyStudio304 .fl-btn.is-orange { color: #fff !important; }
 html[data-theme="light"] #fanyuMedleyStudio304 .fl-btn.is-active { color: #fff !important; }
 html[data-theme="light"] #fanyuMedleyStudio304 [style*="color:#94a3b8"] { color: var(--muted, #64728b) !important; }
