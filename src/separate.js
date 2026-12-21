@@ -69,6 +69,32 @@ function resolveModelDir() {
   return '';
 }
 
+function pythonCandidates(platform, arch, root) {
+  const base = path.join(root, 'runtime');
+  if (platform === 'win32') {
+    return [
+      path.join(base, 'demucs', 'python.exe'),
+      path.join(base, 'demucs', 'bin', 'python.exe'),
+      path.join(base, 'demucs', 'Scripts', 'python.exe')
+    ];
+  }
+  if (platform === 'darwin') {
+    const a = arch === 'arm64' ? 'arm64' : 'x64';
+    return [
+      path.join(base, `demucs-mac-${a}`, 'bin', 'python3'),
+      path.join(base, `demucs-mac-${a}`, 'bin', 'python'),
+      path.join(base, 'demucs', 'bin', 'python3'),
+      path.join(base, 'demucs', 'bin', 'python')
+    ];
+  }
+  return [
+    path.join(base, `demucs-linux-${arch || 'x64'}`, 'bin', 'python3'),
+    path.join(base, `demucs-linux-${arch || 'x64'}`, 'bin', 'python'),
+    path.join(base, 'demucs', 'bin', 'python3'),
+    path.join(base, 'demucs', 'bin', 'python')
+  ];
+}
+
 function resolvePython() {
   const envs = [process.env.LYRICLAB_SEPARATION_PYTHON, process.env.FANYU_SEPARATION_PYTHON];
   for (const raw of envs) {
@@ -76,16 +102,7 @@ function resolvePython() {
     if (!s) continue;
     try { if (fs.statSync(s).isFile()) return s; } catch {}
   }
-  const candidates = process.platform === 'win32'
-    ? [
-        path.join(ROOT, 'runtime', 'demucs', 'python.exe'),
-        path.join(ROOT, 'runtime', 'demucs', 'bin', 'python.exe'),
-        path.join(ROOT, 'runtime', 'demucs', 'Scripts', 'python.exe')
-      ]
-    : [
-        path.join(ROOT, 'runtime', 'demucs', 'bin', 'python3'),
-        path.join(ROOT, 'runtime', 'demucs', 'bin', 'python')
-      ];
+  const candidates = pythonCandidates(process.platform, process.arch, ROOT);
   for (const p of candidates) {
     try { if (fs.statSync(p).isFile()) return p; } catch {}
   }
@@ -580,4 +597,4 @@ function makeSeparator(dataDir, options = {}) {
   };
 }
 
-module.exports = { makeSeparator, getEngine, MODES, MODE_LABELS, FORMATS, MODEL_NAME, MODEL_VERSION, MODEL_FILE };
+module.exports = { makeSeparator, getEngine, pythonCandidates, MODES, MODE_LABELS, FORMATS, MODEL_NAME, MODEL_VERSION, MODEL_FILE };

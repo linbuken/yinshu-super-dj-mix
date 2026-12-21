@@ -17,6 +17,10 @@ const macExtract = require('./rekordbox-mac');
 const PROBE = path.join(__dirname, '..', 'tools', 'rekordbox-probe.ps1');
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
+// 只按进程名精确匹配 rekordbox 主程序；不能用 `-f 'rekordbox.*\.app/Contents/MacOS/'`，
+// 该正则会同时命中 `rekordbox Helper.app/Contents/MacOS/rekordbox Helper` 等 Chromium 子进程，
+// 导致单个 rekordbox 被误判为多个实例（multiple_instances）而停止读取。
+const MAC_PGREP_ARGS = ['-x', 'rekordbox'];
 const MAC_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
 const MAC_PROBE = path.join(__dirname, '..', 'bin', `mac-${MAC_ARCH}`, 'rekordbox-probe');
 const MAC_AX = (() => {
@@ -122,7 +126,7 @@ function macWindowTitle(pid) {
 function macScanSync() {
   let out = '';
   try {
-    out = execFileSync('pgrep', ['-f', 'rekordbox.*\\.app/Contents/MacOS/'], { encoding: 'utf8', timeout: 5000 });
+    out = execFileSync('pgrep', MAC_PGREP_ARGS, { encoding: 'utf8', timeout: 5000 });
   } catch (e) {
     if (e && e.status === 1) return { running: false, windowTitle: '', pid: null, scanOk: true };
     return { running: false, windowTitle: '', pid: null, scanOk: false };
@@ -139,7 +143,7 @@ function macScanSync() {
 }
 
 function macScanAsync(cb) {
-  execFile('pgrep', ['-f', 'rekordbox.*\\.app/Contents/MacOS/'], { encoding: 'utf8', timeout: 5000 }, (err, stdout) => {
+  execFile('pgrep', MAC_PGREP_ARGS, { encoding: 'utf8', timeout: 5000 }, (err, stdout) => {
     if (err) {
       if (err.code === 1 || err.status === 1) { cb({ running: false, windowTitle: '', pid: null, scanOk: true }); return; }
       cb({ running: false, windowTitle: '', pid: null, scanOk: false });
@@ -1915,5 +1919,5 @@ function createBridge(options = {}) {
 module.exports = {
   createBridge, scan, parseTrack, pickFromTexts, runProbe, parseClock, parseDeckClock,
   parseDeckClocks, parseFaders, pickTrackFromNodes, normalizeNodes, probeInfo,
-  macTranslate: translateMacCapture, macProbeFromOutput: macProbeResult, cleanTrackLine
+  MAC_PGREP_ARGS, macTranslate: translateMacCapture, macProbeFromOutput: macProbeResult, cleanTrackLine
 };

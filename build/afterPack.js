@@ -2,8 +2,8 @@
 /**
  * electron-builder afterPack 钩子：
  * 打包时只保留目标系统/架构需要的二进制与原生模块，避免安装包膨胀。
- *  Windows：保留 bin/ffmpeg.exe、bin/ffprobe.exe 与 canvas-win32-x64-msvc
- *  macOS：保留 bin/mac-<arch>/ffmpeg、ffprobe（并补可执行权限）与 canvas-darwin-<arch>
+ *  Windows：保留 bin/ffmpeg.exe、bin/ffprobe.exe、runtime/demucs 与 canvas-win32-x64-msvc
+ *  macOS：保留 bin/mac-<arch>/ffmpeg、ffprobe、runtime/demucs-mac-<arch>（并补可执行权限）与 canvas-darwin-<arch>
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,6 +16,24 @@ function listDirs(dir) {
   try {
     return fs.readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
   } catch (e) { return []; }
+}
+
+function removeCaches(rootDir) {
+  const stack = [rootDir];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === '__pycache__') rm(full);
+        else stack.push(full);
+      } else if (ent.name.endsWith('.pyc') || ent.name.endsWith('.pyo')) {
+        rm(full);
+      }
+    }
+  }
 }
 
 function prunePythonRuntime(runtimeDir) {
@@ -32,20 +50,60 @@ function prunePythonRuntime(runtimeDir) {
     ['libs'],
     ['Scripts']
   ]) rm(path.join(runtimeDir, ...rel));
-  // 清理 __pycache__ / .pyc，减少冗余体积
-  const stack = [runtimeDir];
-  while (stack.length) {
-    const dir = stack.pop();
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
-    for (const ent of entries) {
-      const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        if (ent.name === '__pycache__') rm(full);
-        else stack.push(full);
-      } else if (ent.name.endsWith('.pyc')) rm(full);
+  removeCaches(runtimeDir);
+}
+
+function pruneMacPythonRuntime(runtimeDir) {
+  if (!fs.existsSync(runtimeDir)) return;
+  // macOS 独立 Python（python-build-standalone）布局：lib/pythonX.Y/site-packages
+  const libDir = path.join(runtimeDir, 'lib');
+  for (const d of listDirs(libDir)) {
+    if (!d.startsWith('python')) continue;
+    const pyLib = path.join(libDir, d);
+    for (const rel of [
+      ['site-packages', 'torch', 'include'],
+      ['site-packages', 'torch', 'share'],
+      ['site-packages', 'torch', 'test'],
+      ['site-packages', 'torch', 'testing'],
+      ['site-packages', 'numpy', 'tests'],
+      ['site-packages', 'numpy', 'testing'],
+      ['test'],
+      ['idlelib'],
+      ['tkinter'],
+      ['turtledemo'],
+      ['ensurepip'],
+      ['lib2to3']
+    ]) rm(path.join(pyLib, ...rel));
+  }
+  // 静态库与调试符号不参与运行
+  const siteDir = (() => {
+    for (const d of listDirs(libDir)) {
+      if (d.startsWith('python')) return path.join(libDir, d, 'site-packages');
+    }
+    return '';
+  })();
+  if (siteDir) {
+    const torchLib = path.join(siteDir, 'torch', 'lib');
+    for (const name of (() => { try { return fs.readdirSync(torchLib); } catch (e) { return []; } })()) {
+      const lower = name.toLowerCase();
+      if (lower.endsWith('.a') || lower.endsWith('.dSYM')) rm(path.join(torchLib, name));
     }
   }
+  // bin 下可能没有 python3 链接，打包前补齐并确保可执行
+  const binDir = path.join(runtimeDir, 'bin');
+  try {
+    if (!fs.existsSync(path.join(binDir, 'python3'))) {
+      const cand = fs.readdirSync(binDir).find(n => /^python3\.\d+$/.test(n));
+      if (cand) fs.symlinkSync(cand, path.join(binDir, 'python3'));
+    }
+  } catch (e) {}
+  for (const name of (() => { try { return fs.readdirSync(binDir); } catch (e) { return []; } })()) {
+    try {
+      const full = path.join(binDir, name);
+      if (fs.statSync(full).isFile()) fs.chmodSync(full, 0o755);
+    } catch (e) {}
+  }
+  removeCaches(runtimeDir);
 }
 
 async function afterPack(context) {
@@ -60,6 +118,7 @@ async function afterPack(context) {
 
   const binDir = path.join(appDir, 'bin');
   const napiDir = path.join(appDir, 'node_modules', '@napi-rs');
+  const runtimeDir = path.join(appDir, 'runtime');
 
   if (platform === 'win32') {
     for (const d of ['mac-arm64', 'mac-x64', 'win']) rm(path.join(binDir, d));
@@ -68,7 +127,10 @@ async function afterPack(context) {
         rm(path.join(napiDir, d));
       }
     }
-    prunePythonRuntime(path.join(appDir, 'runtime', 'demucs'));
+    for (const d of listDirs(runtimeDir)) {
+      if (d.startsWith('demucs-mac-') || d.startsWith('demucs-linux-')) rm(path.join(runtimeDir, d));
+    }
+    prunePythonRuntime(path.join(runtimeDir, 'demucs'));
     return;
   }
 
@@ -91,6 +153,13 @@ async function afterPack(context) {
         rm(path.join(napiDir, d));
       }
     }
+    // 只保留当前架构的 macOS AI 分轨运行时，Windows 运行时与其他架构不进包
+    for (const d of listDirs(runtimeDir)) {
+      if (d === 'demucs') rm(path.join(runtimeDir, d));
+      else if (d.startsWith('demucs-mac-') && d !== `demucs-mac-${arch}`) rm(path.join(runtimeDir, d));
+      else if (d.startsWith('demucs-linux-')) rm(path.join(runtimeDir, d));
+    }
+    pruneMacPythonRuntime(path.join(runtimeDir, `demucs-mac-${arch}`));
   }
 }
 

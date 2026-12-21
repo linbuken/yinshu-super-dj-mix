@@ -1,6 +1,6 @@
 {
   "name": "yinshu-dj",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
   "description": "音术 Super DJ Mix — 本地歌词识别/排轴/大屏/导出（Mock 账号与积分调试版）",
   "main": "electron/main.js",
@@ -65,6 +65,8 @@
       "tools/**/*",
       "assets/models/**/*",
       "runtime/demucs/**/*",
+      "runtime/demucs-mac-*/**/*",
+      "runtime/demucs-linux-*/**/*",
       "!tools/__pycache__/**",
       "!tools/**/__pycache__/**",
       "!**/__pycache__/**",

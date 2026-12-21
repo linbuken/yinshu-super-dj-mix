@@ -52,15 +52,19 @@ if args.count > 2, let v = Int(args[2]) { maxNodes = max(50, v) }
 if args.count > 3, let v = Int(args[3]) { maxMs = max(500, v) }
 
 func findRekordboxPid() -> pid_t {
+  var fallback: pid_t = 0
   for app in NSWorkspace.shared.runningApplications {
     if app.isTerminated { continue }
     let exe = (app.executableURL?.lastPathComponent ?? "").lowercased()
     let bundle = (app.bundleIdentifier ?? "").lowercased()
-    if exe.contains("rekordbox") || bundle.contains("rekordbox") {
-      return app.processIdentifier
+    // 跳过 Chromium/Electron Helper 子进程，避免把主程序存在误判为多个实例。
+    if exe.contains("helper") || bundle.contains("helper") { continue }
+    if exe == "rekordbox" { return app.processIdentifier }
+    if fallback == 0 && (exe.contains("rekordbox") || bundle.contains("rekordbox")) {
+      fallback = app.processIdentifier
     }
   }
-  return 0
+  return fallback
 }
 
 var pid = wantedPid

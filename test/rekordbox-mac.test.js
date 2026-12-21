@@ -34,6 +34,7 @@ function slider(value, min, max, f) {
 }
 
 /* ---------- 1) 时间与语义辅助 ---------- */
+assert.deepEqual(rb.MAC_PGREP_ARGS, ['-x', 'rekordbox'], 'macOS 只能按主进程名精确匹配，不能匹配 Helper 子进程');
 assert.equal(mac.timeMS('−01:02.3'), 62300, 'Unicode 负号 + 1 位小数');
 assert.equal(mac.timeMS('00:10.5'), 10500);
 assert.equal(mac.timeMS('1:02:03.456'), 3723456, 'h:mm:ss + 3 位小数');

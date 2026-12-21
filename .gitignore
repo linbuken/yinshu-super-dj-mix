@@ -19,6 +19,8 @@ bin/ffprobe.exe
 # 本地 AI 人声分离（Demucs htdemucs）大体积模型与运行时，不随 Git 仓库提交
 assets/models/demucs/
 runtime/demucs/
+runtime/demucs-mac-*/
+runtime/demucs-linux-*/
 
 # 系统文件
 Thumbs.db

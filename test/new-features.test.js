@@ -206,7 +206,12 @@ console.log('\n补齐功能 · 集成测试\n');
     });
 
     /* ---------- 本地 AI 分离任务管理（用假 worker 避免单测跑真实模型） ---------- */
-    const { makeSeparator } = require('../src/separate');
+    const { makeSeparator, pythonCandidates } = require('../src/separate');
+    const macArmCandidates = pythonCandidates('darwin', 'arm64', '/app').map(p => p.replace(/\\/g, '/'));
+    const macX64Candidates = pythonCandidates('darwin', 'x64', '/app').map(p => p.replace(/\\/g, '/'));
+    assert.ok(macArmCandidates[0].endsWith('/runtime/demucs-mac-arm64/bin/python3'));
+    assert.ok(macX64Candidates[0].endsWith('/runtime/demucs-mac-x64/bin/python3'));
+    assert.ok(pythonCandidates('win32', 'x64', '/app')[0].replace(/\\/g, '/').endsWith('/runtime/demucs/python.exe'));
     await test('AI 分离任务可生成三轨并复用缓存', async () => {
       const fakeWorker = path.join(tmp, 'fake-sep-worker.js');
       fs.writeFileSync(fakeWorker, `

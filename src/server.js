@@ -3323,8 +3323,14 @@ async function handle(req, res, settings) {
     } else {
       linkDetail = '窗口标题读取（' + process.platform + '）';
     }
+    let rbReadFailed = false;
     if (linkOk && rbLink && rbLink.permissionHint) {
       linkDetail += '；' + (rbLink.permissionTip || '检测到 rekordbox 在运行但读不到曲目，请检查系统权限设置');
+      rbReadFailed = true;
+    } else if (linkOk && rbLink && rbLink.running && rbLink.probeStatus === 'read_error') {
+      const why = rbLink.probeReason || rbLink.windowEmptyTip || rbLink.probeError || '请查看读盘软件状态';
+      linkDetail += '；rekordbox 读取失败：' + why;
+      rbReadFailed = true;
     } else if (linkOk && rbLink && rbLink.running) {
       linkDetail += rbLink.connected ? '；rekordbox 已连接' : '；rekordbox 运行中（未连接）';
     } else if (linkOk && serLink && (serLink.running || serLink.connected)) {
@@ -3332,7 +3338,11 @@ async function handle(req, res, settings) {
     } else if (linkOk) {
       linkDetail += '；等待读盘软件启动';
     }
+    if (rbReadFailed) linkOk = false;
     add('readlink', '读盘软件联动', linkOk, linkDetail);
+    let sepEngine = {};
+    try { sepEngine = separator.engine(); } catch {}
+    add('separation', '本地 AI 分轨', !!sepEngine.available, sepEngine.available ? '运行环境与模型就绪' : (sepEngine.error || '本地 AI 分轨不可用'));
     let accountSummary = account.summary();
     if (cloud.readConfig().mode === 'cloud') {
       accountSummary = await cloudAccountSummary(30000);

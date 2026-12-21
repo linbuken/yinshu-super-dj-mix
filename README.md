@@ -23,7 +23,7 @@ node src/server.js     :: 或用 npm start
 
 - 模型目录：`assets/models/demucs/hub/checkpoints/955717e8-8726e21a.th`
 - Windows 运行时：`runtime/demucs/python.exe`（内置 Python + PyTorch + Demucs，约 1.2GB）
-- macOS 需放置对应平台的 Python/PyTorch/Demucs 运行时到 `runtime/demucs/bin/python3`，或通过环境变量外挂：
+- macOS 运行时：安装包内置 `runtime/demucs-mac-arm64/` 或 `runtime/demucs-mac-x64/`（独立 Python + PyTorch + Demucs），模型随包放在 `assets/models/demucs`；也支持通过环境变量外挂：
   `LYRICLAB_SEPARATION_PYTHON`（或 `FANYU_SEPARATION_PYTHON`）+ `LYRICLAB_SEPARATION_MODEL`（或 `FANYU_SEPARATION_MODEL`，指向模型文件或 hub/checkpoints 目录）
 - 支持音频时长：1 秒～10 分钟（可用 `LYRICLAB_SEPARATION_MAX_SECONDS` 调整上限）；CPU 推理耗时较长。
 - 结果缓存：数据目录 `separated/cache/`；同一首歌同一格式再次分离直接复用缓存。

@@ -61,6 +61,64 @@ jobs:
           test -f "bin/mac-${{ matrix.arch }}/ffprobe"
           chmod +x "bin/mac-${{ matrix.arch }}/ffmpeg" "bin/mac-${{ matrix.arch }}/ffprobe"
 
+      - name: Fetch bundled AI separation model
+        run: |
+          set -euo pipefail
+          MODEL_DIR="assets/models/demucs/hub/checkpoints"
+          MODEL="$MODEL_DIR/955717e8-8726e21a.th"
+          mkdir -p "$MODEL_DIR"
+          if [ ! -f "$MODEL" ]; then
+            curl -fL --retry 5 --retry-delay 3 --connect-timeout 20 -o "$MODEL" \
+              "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th"
+          fi
+          echo "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4  $MODEL" | shasum -a 256 -c -
+
+      - name: Build bundled macOS AI separation runtime
+        run: |
+          set -euo pipefail
+          ARCH="${{ matrix.arch }}"
+          RT="runtime/demucs-mac-${ARCH}"
+          rm -rf "$RT"
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          uv python install 3.11
+          PY_BIN="$(uv python find --python-preference only-managed 3.11)"
+          PY_ROOT="$(cd "$(dirname "$PY_BIN")/.." && pwd)"
+          echo "Standalone Python: $PY_ROOT"
+          mkdir -p runtime
+          cp -R "$PY_ROOT" "$RT"
+          PY="$PWD/$RT/bin/python3"
+          if [ ! -e "$PY" ]; then
+            CAND="$(ls "$PWD/$RT"/bin/python3.* | head -n 1)"
+            ln -sf "$(basename "$CAND")" "$PWD/$RT/bin/python3"
+          fi
+          chmod +x "$PWD/$RT/bin/"python*
+          PY="$PWD/$RT/bin/python3"
+          "$PY" -m ensurepip --upgrade
+          "$PY" -m pip install --no-cache-dir --upgrade "pip<25" "setuptools<70" wheel
+          "$PY" -m pip install --no-cache-dir "numpy==1.26.4" "torch==2.2.2" "torchaudio==2.2.2"
+          "$PY" -m pip install --no-cache-dir "demucs==4.0.1" "soundfile==0.12.1"
+          PYTHONNOUSERSITE=1 "$PY" -c "import torch, torchaudio, soundfile, demucs, numpy; print('torch', torch.__version__, 'torchaudio', torchaudio.__version__, 'numpy', numpy.__version__)"
+          PYTHONNOUSERSITE=1 TORCH_HOME="$PWD/assets/models/demucs/hub" "$PY" -c "from demucs.pretrained import get_model; m=get_model('htdemucs'); print('model sources', m.sources)"
+
+      - name: Smoke test macOS AI separation
+        run: |
+          set -euo pipefail
+          ARCH="${{ matrix.arch }}"
+          PY="$PWD/runtime/demucs-mac-${ARCH}/bin/python3"
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          "bin/mac-${ARCH}/ffmpeg" -y -hide_banner -v error -f lavfi -i "sine=frequency=440:duration=3" -ar 44100 -ac 2 "$TMP/input.wav"
+          PYTHONNOUSERSITE=1 "$PY" tools/separate_demucs.py \
+            --input "$TMP/input.wav" --outdir "$TMP/out" \
+            --ffmpeg "$PWD/bin/mac-${ARCH}/ffmpeg" \
+            --model-dir "$PWD/assets/models/demucs/hub" \
+            --format wav --threads 2 --max-seconds 10 > "$TMP/sep.log"
+          tail -n 5 "$TMP/sep.log"
+          for mode in vocal instrumental drums; do
+            test -s "$TMP/out/${mode}.wav"
+          done
+
       - name: Build macOS rekordbox UI Automation probe
         run: |
           set -e
@@ -91,6 +149,18 @@ jobs:
           else
             npm run pack:mac:x64 -- --publish never
           fi
+
+      - name: Verify packaged macOS runtime
+        run: |
+          set -euo pipefail
+          ARCH="${{ matrix.arch }}"
+          APP="$(find release -maxdepth 3 -name '*.app' -type d | head -n 1)"
+          test -n "$APP"
+          APPRES="$APP/Contents/Resources/app"
+          test -f "$APPRES/runtime/demucs-mac-${ARCH}/bin/python3"
+          test -f "$APPRES/assets/models/demucs/hub/checkpoints/955717e8-8726e21a.th"
+          test ! -d "$APPRES/runtime/demucs"
+          ls -lh "$APPRES/runtime/demucs-mac-${ARCH}/bin/python3"
 
       - name: List build artifacts
         run: ls -lh release
