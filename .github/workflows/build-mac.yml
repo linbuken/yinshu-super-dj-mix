@@ -83,10 +83,13 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           uv python install 3.11
           PY_BIN="$(uv python find --python-preference only-managed 3.11)"
-          PY_ROOT="$(cd "$(dirname "$PY_BIN")/.." && pwd)"
+          # pwd -P 解析 uv 的版本目录符号链接，确保复制真实目录而不是把链接打进安装包
+          PY_ROOT="$(cd "$(dirname "$PY_BIN")/.." && pwd -P)"
           echo "Standalone Python: $PY_ROOT"
           mkdir -p runtime
-          cp -R "$PY_ROOT" "$RT"
+          mkdir -p "$RT"
+          cp -R "$PY_ROOT/." "$RT/"
+          test -d "$RT" && test ! -L "$RT"
           PY="$PWD/$RT/bin/python3"
           if [ ! -e "$PY" ]; then
             CAND="$(ls "$PWD/$RT"/bin/python3.* | head -n 1)"
@@ -96,6 +99,9 @@ jobs:
           # uv 管理的 Python 带 PEP 668 标记；复制进应用包后移除，允许安装本地依赖
           find "$RT" -name EXTERNALLY-MANAGED -delete
           PY="$PWD/$RT/bin/python3"
+          PREFIX="$("$PY" -c 'import sys; print(sys.prefix)')"
+          echo "Runtime Python prefix: $PREFIX"
+          case "$PREFIX" in "$PWD/$RT"*) ;; *) echo "Python prefix escaped bundle runtime: $PREFIX"; exit 1;; esac
           "$PY" -m ensurepip --upgrade
           "$PY" -m pip install --no-cache-dir --upgrade "pip<25" "setuptools<70" wheel
           "$PY" -m pip install --no-cache-dir "numpy==1.26.4" "torch==2.2.2" "torchaudio==2.2.2"
