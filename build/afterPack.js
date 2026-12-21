@@ -64,15 +64,15 @@ function pruneMacPythonRuntime(runtimeDir) {
       ['site-packages', 'torch', 'include'],
       ['site-packages', 'torch', 'share'],
       ['site-packages', 'torch', 'test'],
-      ['site-packages', 'torch', 'testing'],
       ['site-packages', 'numpy', 'tests'],
-      ['site-packages', 'numpy', 'testing'],
       ['test'],
       ['idlelib'],
       ['tkinter'],
       ['turtledemo'],
       ['ensurepip'],
-      ['lib2to3']
+      ['lib2to3'],
+      ['include'],
+      ['share']
     ]) rm(path.join(pyLib, ...rel));
   }
   // 静态库与调试符号不参与运行
@@ -160,6 +160,8 @@ async function afterPack(context) {
       else if (d.startsWith('demucs-linux-')) rm(path.join(runtimeDir, d));
     }
     pruneMacPythonRuntime(path.join(runtimeDir, `demucs-mac-${arch}`));
+    // 防止历史测试在模型目录下生成重复的 hub/hub 副本
+    rm(path.join(appDir, 'assets', 'models', 'demucs', 'hub', 'hub'));
   }
 }
 

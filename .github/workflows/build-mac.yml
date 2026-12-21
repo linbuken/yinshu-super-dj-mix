@@ -107,7 +107,7 @@ jobs:
           "$PY" -m pip install --no-cache-dir "numpy==1.26.4" "torch==2.2.2" "torchaudio==2.2.2"
           "$PY" -m pip install --no-cache-dir "demucs==4.0.1" "soundfile==0.12.1"
           PYTHONNOUSERSITE=1 "$PY" -c "import torch, torchaudio, soundfile, demucs, numpy; print('torch', torch.__version__, 'torchaudio', torchaudio.__version__, 'numpy', numpy.__version__)"
-          PYTHONNOUSERSITE=1 TORCH_HOME="$PWD/assets/models/demucs/hub" "$PY" -c "from demucs.pretrained import get_model; m=get_model('htdemucs'); print('model sources', m.sources)"
+          PYTHONNOUSERSITE=1 "$PY" -c "import torch; torch.hub.set_dir('assets/models/demucs/hub'); from demucs.pretrained import get_model; m=get_model('htdemucs'); print('model sources', m.sources)"
 
       - name: Smoke test macOS AI separation
         run: |
@@ -126,6 +126,7 @@ jobs:
           for mode in vocal instrumental drums; do
             test -s "$TMP/out/${mode}.wav"
           done
+          rm -rf assets/models/demucs/hub/hub
 
       - name: Build macOS rekordbox UI Automation probe
         run: |
@@ -168,7 +169,11 @@ jobs:
           test -f "$APPRES/runtime/demucs-mac-${ARCH}/bin/python3"
           test -f "$APPRES/assets/models/demucs/hub/checkpoints/955717e8-8726e21a.th"
           test ! -d "$APPRES/runtime/demucs"
-          ls -lh "$APPRES/runtime/demucs-mac-${ARCH}/bin/python3"
+          test ! -d "$APPRES/assets/models/demucs/hub/hub"
+          PY="$APPRES/runtime/demucs-mac-${ARCH}/bin/python3"
+          chmod +x "$PY"
+          PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$PY" -c "import torch, torchaudio, soundfile, demucs; torch.hub.set_dir('$APPRES/assets/models/demucs/hub'); from demucs.pretrained import get_model; m=get_model('htdemucs'); print('packaged torch', torch.__version__, 'model sources', m.sources)"
+          ls -lh "$PY"
 
       - name: List build artifacts
         run: ls -lh release
