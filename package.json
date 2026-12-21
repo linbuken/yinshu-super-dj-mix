@@ -1,6 +1,6 @@
 {
   "name": "yinshu-dj",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "音术 Super DJ Mix — 本地歌词识别/排轴/大屏/导出（Mock 账号与积分调试版）",
   "main": "electron/main.js",
@@ -128,7 +128,6 @@
       "icon": "build/icon.png",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "identity": "-",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "音术 Super DJ Mix需要使用麦克风录制现场祝福语音",
         "NSCameraUsageDescription": "音术 Super DJ Mix需要使用相机录制祝福视频",

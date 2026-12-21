@@ -43,7 +43,7 @@ try {
 }
 `;
 const PERMISSION_TIP = IS_MAC
-  ? '未读到 rekordbox 曲目：请在「系统设置 → 隐私与安全性 → 辅助功能」中允许“音术 Super DJ Mix”，然后重启应用重试'
+  ? '未读到 rekordbox 曲目：请在「系统设置 → 隐私与安全性 → 辅助功能」中开启“音术 Super DJ Mix”。若已开启仍无效：选中列表中的旧“音术 Super DJ Mix”条目点「−」删除，再点「+」重新添加“应用程序”中的音术 Super DJ Mix，然后完全退出并重启应用'
   : '未读到 rekordbox 曲目：若 rekordbox 以管理员身份运行，请同样以管理员身份启动本软件';
 
 let macAddon = undefined; // undefined=未加载, null=加载失败, 其他=模块

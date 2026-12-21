@@ -25,8 +25,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: arm64
-            runner: macos-latest
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
@@ -148,9 +146,29 @@ jobs:
           codesign --force --sign - "bin/mac-${{ matrix.arch }}/rekordbox-ax.node"
           file "bin/mac-${{ matrix.arch }}/rekordbox-ax.node"
 
+      - name: Prepare macOS code signing certificate
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$MAC_CSC_LINK"
+          test -n "$MAC_CSC_KEY_PASSWORD"
+          CERT="$RUNNER_TEMP/yinshu-sign.p12"
+          PEM="$RUNNER_TEMP/yinshu-sign.pem"
+          printf '%s' "$MAC_CSC_LINK" | base64 --decode > "$CERT"
+          openssl pkcs12 -in "$CERT" -clcerts -nokeys -passin "pass:$MAC_CSC_KEY_PASSWORD" -out "$PEM"
+          openssl x509 -in "$PEM" -noout -subject -fingerprint -sha1
+          # 将自签名证书设为系统受信任根，确保 TCC 的设计需求绑定到证书而不是每次变化的 cdhash
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$PEM"
+          security verify-cert -c "$PEM" -p codeSign || echo "verify-cert warning; continuing, post-build signature check remains the gate"
+          echo "CSC_LINK=$CERT" >> "$GITHUB_ENV"
+          echo "CSC_KEY_PASSWORD=$MAC_CSC_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "CSC_NAME=Yinshu Super DJ Mix Code Signing" >> "$GITHUB_ENV"
+
       - name: Build macOS package
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          CSC_IDENTITY_AUTO_DISCOVERY: "true"
         run: |
           set -e
           if [ "${{ matrix.arch }}" = "arm64" ]; then
@@ -158,6 +176,19 @@ jobs:
           else
             npm run pack:mac:x64 -- --publish never
           fi
+
+      - name: Verify macOS code signature and designated requirement
+        run: |
+          set -euo pipefail
+          APP="$(find release -maxdepth 3 -name '*.app' -type d | head -n 1)"
+          test -n "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
+          grep -q "Authority=Yinshu Super DJ Mix Code Signing" "$RUNNER_TEMP/codesign.txt"
+          codesign -d -r- "$APP" 2>&1 | tee "$RUNNER_TEMP/designated-requirement.txt"
+          # TCC 必须看到基于证书的稳定设计需求，而不是容易变化的 cdhash
+          grep -q 'certificate leaf' "$RUNNER_TEMP/designated-requirement.txt"
+          ! grep -q '^designated => cdhash' "$RUNNER_TEMP/designated-requirement.txt"
 
       - name: Verify packaged macOS runtime
         run: |
