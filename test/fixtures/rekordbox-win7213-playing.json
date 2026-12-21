@@ -1,0 +1,790 @@
+{
+ "source": "uia",
+ "windowTitle": "rekordbox",
+ "totalNodes": 374,
+ "running": true,
+ "truncated": false,
+ "elapsedMs": 522,
+ "texts": [
+  "rekordbox",
+  "ShowHideTreeShortcutButton",
+  "ShowHideSubBrowseButton",
+  "TAG",
+  "On",
+  "Off",
+  "ShowHidePaletteButton",
+  "0",
+  "WiFiSyncDetectButton",
+  "blank list",
+  "MenuButton",
+  "SelectPartialArtworkButton",
+  "SelectFullArtworkButton",
+  "Attribute",
+  "Preview",
+  "Artwork",
+  "Track Title",
+  "Artist",
+  "Album",
+  "Genre",
+  "BPM",
+  "Rating",
+  "Time",
+  "ShowHideMyTagButton",
+  "ShowHideRelatedTracksButton",
+  "ShowHideTrackSuggestionButton",
+  "ShowHideTrackInfoButton",
+  "ShowHideAutomixBrowseButton",
+  "HidePaletteButton",
+  "50",
+  "2Deck Horizontal",
+  "TRIAL",
+  "PERFORMANCE",
+  "LINK",
+  "9:33",
+  "AudioCpuGraphButton",
+  "RST",
+  "【51Mix独家】大欢 - 让我哭的人是你(Dj练仔 ProgHouse Remix)国会鼓",
+  "www.51mix.com",
+  "128.00",
+  "BEAT\nSYNC",
+  "KEY SYNC",
+  "-01:23",
+  ".1",
+  "03:50",
+  ".0",
+  "±0",
+  "MASTER",
+  "Not Loaded.",
+  "-00:00",
+  "00:00",
+  "1",
+  "2",
+  "A",
+  "E",
+  "I",
+  "M",
+  "B",
+  "F",
+  "J",
+  "N",
+  "C",
+  "G",
+  "K",
+  "O",
+  "D",
+  "H",
+  "L",
+  "P",
+  "HOT CUE",
+  "0.0",
+  "%",
+  "±10",
+  "INT",
+  "SLIP",
+  "Cue",
+  "Q",
+  "Play/Pause",
+  "MT",
+  "00.00",
+  "± 0",
+  "4",
+  "AU",
+  "MA",
+  "Trial expires in 26 days.",
+  "btnMultiWindow"
+ ],
+ "nodes": [
+  {
+   "h": 320,
+   "t": "rekordbox",
+   "y": 410,
+   "x": -160,
+   "w": 1280,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "ShowHideTreeShortcutButton",
+   "y": 410,
+   "x": -154,
+   "w": 18,
+   "off": false
+  },
+  {
+   "h": 19,
+   "t": "ShowHideSubBrowseButton",
+   "y": 411,
+   "x": -111,
+   "w": 20,
+   "off": false
+  },
+  {
+   "h": 10,
+   "t": "TAG",
+   "y": 415,
+   "x": -84,
+   "w": 22,
+   "off": false
+  },
+  {
+   "h": 10,
+   "t": "On",
+   "y": 415,
+   "x": -57,
+   "w": 22,
+   "off": false
+  },
+  {
+   "h": 10,
+   "t": "Off",
+   "y": 415,
+   "x": -30,
+   "w": 22,
+   "off": false
+  },
+  {
+   "h": 10,
+   "t": "ShowHidePaletteButton",
+   "y": 415,
+   "x": 24,
+   "w": 29,
+   "off": false
+  },
+  {
+   "h": 261,
+   "t": "0",
+   "y": 432,
+   "x": -131,
+   "w": 8,
+   "off": false
+  },
+  {
+   "h": 37,
+   "t": "WiFiSyncDetectButton",
+   "y": 693,
+   "x": -158,
+   "w": 37,
+   "off": false
+  },
+  {
+   "h": 26,
+   "t": "blank list",
+   "y": 410,
+   "x": 86,
+   "w": 199,
+   "off": false
+  },
+  {
+   "h": 13,
+   "t": "MenuButton",
+   "y": 416,
+   "x": 285,
+   "w": 12,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "SelectPartialArtworkButton",
+   "y": 445,
+   "x": 690,
+   "w": 18,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "SelectFullArtworkButton",
+   "y": 445,
+   "x": 728,
+   "w": 18,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Attribute",
+   "y": 467,
+   "x": 61,
+   "w": 30,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Preview",
+   "y": 467,
+   "x": 121,
+   "w": 200,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Artwork",
+   "y": 467,
+   "x": 321,
+   "w": 80,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Track Title",
+   "y": 467,
+   "x": 401,
+   "w": 128,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Artist",
+   "y": 467,
+   "x": 529,
+   "w": 128,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Album",
+   "y": 467,
+   "x": 657,
+   "w": 128,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Genre",
+   "y": 467,
+   "x": 785,
+   "w": 128,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "BPM",
+   "y": 467,
+   "x": 913,
+   "w": 80,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Rating",
+   "y": 467,
+   "x": 993,
+   "w": 90,
+   "off": false
+  },
+  {
+   "h": 15,
+   "t": "Time",
+   "y": 467,
+   "x": 1083,
+   "w": 80,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "ShowHideMyTagButton",
+   "y": 481,
+   "x": 1096,
+   "w": 24,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "ShowHideRelatedTracksButton",
+   "y": 515,
+   "x": 1096,
+   "w": 24,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "ShowHideTrackSuggestionButton",
+   "y": 549,
+   "x": 1096,
+   "w": 24,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "ShowHideTrackInfoButton",
+   "y": 583,
+   "x": 1096,
+   "w": 24,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "ShowHideAutomixBrowseButton",
+   "y": 651,
+   "x": 1096,
+   "w": 24,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "HidePaletteButton",
+   "y": 415,
+   "x": 1098,
+   "w": 18,
+   "off": false
+  },
+  {
+   "h": 22,
+   "t": "50",
+   "y": 13,
+   "x": 885,
+   "w": 22,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "2Deck Horizontal",
+   "y": 14,
+   "x": -26,
+   "w": 40,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "TRIAL",
+   "y": 15,
+   "x": 771,
+   "w": 57,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "PERFORMANCE",
+   "y": 16,
+   "x": -151,
+   "w": 110,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "LINK",
+   "y": 16,
+   "x": 237,
+   "w": 40,
+   "off": false
+  },
+  {
+   "h": 12,
+   "t": "9:33",
+   "y": 18,
+   "x": 1067,
+   "w": 38,
+   "off": false
+  },
+  {
+   "h": 10,
+   "t": "AudioCpuGraphButton",
+   "y": 23,
+   "x": 1014,
+   "w": 35,
+   "off": false
+  },
+  {
+   "h": 14,
+   "t": "RST",
+   "y": 101,
+   "x": -159,
+   "w": 18,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "【51Mix独家】大欢 - 让我哭的人是你(Dj练仔 ProgHouse Remix)国会鼓",
+   "y": 190,
+   "x": -97,
+   "w": 389,
+   "off": false
+  },
+  {
+   "h": 14,
+   "t": "www.51mix.com",
+   "y": 211,
+   "x": -97,
+   "w": 100,
+   "off": false
+  },
+  {
+   "h": 14,
+   "t": "128.00",
+   "y": 211,
+   "x": 18,
+   "w": 44,
+   "off": false
+  },
+  {
+   "h": 22,
+   "t": "BEAT\nSYNC",
+   "y": 188,
+   "x": 400,
+   "w": 44,
+   "off": false
+  },
+  {
+   "h": 13,
+   "t": "KEY SYNC",
+   "y": 192,
+   "x": 316,
+   "w": 70,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "-01:23",
+   "y": 209,
+   "x": 175,
+   "w": 46,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": ".1",
+   "y": 209,
+   "x": 221,
+   "w": 12,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "03:50",
+   "y": 209,
+   "x": 233,
+   "w": 43,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": ".0",
+   "y": 209,
+   "x": 276,
+   "w": 12,
+   "off": false
+  },
+  {
+   "h": 12,
+   "t": "±0",
+   "y": 214,
+   "x": 357,
+   "w": 15,
+   "off": false
+  },
+  {
+   "h": 13,
+   "t": "MASTER",
+   "y": 214,
+   "x": 400,
+   "w": 70,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "Not Loaded.",
+   "y": 190,
+   "x": 544,
+   "w": 389,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "-00:00",
+   "y": 209,
+   "x": 816,
+   "w": 46,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "00:00",
+   "y": 209,
+   "x": 874,
+   "w": 43,
+   "off": false
+  },
+  {
+   "h": 12,
+   "t": "1",
+   "y": 188,
+   "x": -153,
+   "w": 12,
+   "off": false
+  },
+  {
+   "h": 12,
+   "t": "2",
+   "y": 188,
+   "x": 488,
+   "w": 12,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "A",
+   "y": 291,
+   "x": -115,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "E",
+   "y": 291,
+   "x": 37,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "I",
+   "y": 291,
+   "x": 189,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "M",
+   "y": 291,
+   "x": 341,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "B",
+   "y": 312,
+   "x": -115,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "F",
+   "y": 312,
+   "x": 37,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "J",
+   "y": 312,
+   "x": 189,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "N",
+   "y": 312,
+   "x": 341,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "C",
+   "y": 333,
+   "x": -115,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "G",
+   "y": 333,
+   "x": 37,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "K",
+   "y": 333,
+   "x": 189,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "O",
+   "y": 333,
+   "x": 341,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "D",
+   "y": 354,
+   "x": -115,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "H",
+   "y": 354,
+   "x": 37,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "L",
+   "y": 354,
+   "x": 189,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "P",
+   "y": 354,
+   "x": 341,
+   "w": 11,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "HOT CUE",
+   "y": 377,
+   "x": -123,
+   "w": 68,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "0.0",
+   "y": 346,
+   "x": 336,
+   "w": 26,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "%",
+   "y": 346,
+   "x": 363,
+   "w": 8,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "±10",
+   "y": 346,
+   "x": 375,
+   "w": 32,
+   "off": false
+  },
+  {
+   "h": 20,
+   "t": "INT",
+   "y": 287,
+   "x": 268,
+   "w": 40,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "SLIP",
+   "y": 287,
+   "x": 438,
+   "w": 30,
+   "off": false
+  },
+  {
+   "h": 36,
+   "t": "Cue",
+   "y": 315,
+   "x": 270,
+   "w": 36,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "Q",
+   "y": 315,
+   "x": 438,
+   "w": 30,
+   "off": false
+  },
+  {
+   "h": 36,
+   "t": "Play/Pause",
+   "y": 361,
+   "x": 270,
+   "w": 36,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "MT",
+   "y": 379,
+   "x": 438,
+   "w": 30,
+   "off": false
+  },
+  {
+   "h": 23,
+   "t": "00.00",
+   "y": 323,
+   "x": 568,
+   "w": 54,
+   "off": false
+  },
+  {
+   "h": 11,
+   "t": "± 0",
+   "y": 346,
+   "x": 597,
+   "w": 32,
+   "off": false
+  },
+  {
+   "h": 32,
+   "t": "4",
+   "y": 287,
+   "x": 190,
+   "w": 68,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "AU",
+   "y": 356,
+   "x": 190,
+   "w": 33,
+   "off": false
+  },
+  {
+   "h": 18,
+   "t": "MA",
+   "y": 356,
+   "x": 225,
+   "w": 33,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "Trial expires in 26 days.",
+   "y": 736,
+   "x": -31,
+   "w": 1080,
+   "off": false
+  },
+  {
+   "h": 16,
+   "t": "btnMultiWindow",
+   "y": 736,
+   "x": 1091,
+   "w": 16,
+   "off": false
+  }
+ ],
+ "pid": 16204,
+ "status": "ok",
+ "nodesScanned": 374,
+ "at": 1797816839419
+}

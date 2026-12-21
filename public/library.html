@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';if(window.self!==window.top)document.documentElement.classList.add('embed-mode');if(localStorage.getItem('yinshu.nav.railCollapsed.v1')==='1')document.documentElement.classList.add('rail-collapsed');}catch(e){try{document.documentElement.dataset.theme='dark';}catch(_){}}</script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>音术 Super DJ Mix · 歌曲库</title>
@@ -9,8 +9,14 @@
 <link rel="stylesheet" href="/library.css?v=20261219a" />
 <link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
 <link rel="stylesheet" href="/theme.css?v=20261219a" />
-<script src="/ui.js?v=20261218a" defer></script>
+<link rel="stylesheet" href="/medley-studio304.css?v=20261225a2" />
+<script src="/ui.js?v=20261226a" defer></script>
 <style>
+  #fanyuMedleyStudio304 { left: 0 !important; }
+  .medleyStudioPromo { margin:0 0 12px; padding:12px 14px; border:1px solid var(--line-strong,#3e4f6d); border-radius:13px; background:linear-gradient(135deg,rgba(117,73,218,.14),rgba(52,211,153,.06)), var(--surface,#111c2e); display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .medleyStudioPromo b { font-size:13.5px; color:var(--text,#e8ecf5); }
+  .medleyStudioPromo span { display:block; font-size:12px; color:var(--muted,#a3b1c9); margin-top:3px; }
+  .medleyStudioPromo button { flex:none; }
   #panel-separate .convertBar { display:grid; grid-template-columns:minmax(220px,1fr) auto auto auto; gap:10px; align-items:center; }
   #panel-separate .convertBar select { min-width:0; }
   #panel-medley .convertBar { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px 10px; align-items:center; }
@@ -56,7 +62,7 @@
   .blessFyvPreview { margin-top:10px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   #fyvVideo { max-width:100%; max-height:320px; border-radius:12px; background:#000; }
 </style>
-  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261226a" />
 </head>
 <body>
 <div class="homeShell">
@@ -106,7 +112,8 @@
 
     <section class="libPanel" id="panel-library">
       <div class="scanBar">
-        <input id="scanRoot" type="text" placeholder="选择或输入音乐文件夹绝对路径，例如 D:\Music" spellcheck="false" />
+        <input id="scanRoot" list="scanRootList" type="text" placeholder="选择或输入音乐文件夹绝对路径，例如 D:\Music" spellcheck="false" />
+        <datalist id="scanRootList"></datalist>
         <button id="btnPickScanRoot" class="ghost" type="button" data-yinshu-pick="folder" data-pick-target="scanRoot" data-pick-title="选择音乐文件夹">选择文件夹</button>
         <button id="btnScan" class="purple">扫描目录</button>
         <button id="btnRekordbox" class="ghost">导出 rekordbox XML</button>
@@ -130,6 +137,17 @@
         </select>
       </div>
       <div class="libMeta" id="libMeta">尚未扫描</div>
+      <div class="extDriveBox" id="extDriveBox">
+        <div class="extDriveHead">
+          <label class="extDriveCheck"><input id="autoExternalDetect" type="checkbox" checked /> 自动检测并扫描 U 盘 / 移动硬盘（默认开启）</label>
+          <span class="extDriveActions">
+            <button id="btnScanAllDrives" class="purple" type="button" hidden>扫描全部外接设备</button>
+            <button id="btnRefreshDrives" class="ghost" type="button">重新检测外接设备</button>
+          </span>
+        </div>
+        <div class="extDriveList" id="driveList"><div class="extDriveEmpty">正在检测外接 U 盘 / 移动硬盘…</div></div>
+        <p class="libMeta" id="driveMsg" style="margin:6px 0 0"></p>
+      </div>
       <div class="songTable" id="songTable"></div>
       <div class="pager" id="libPager" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px;font-size:13px"></div>
     </section>
@@ -171,6 +189,13 @@
     </section>
 
     <section class="libPanel" id="panel-medley" hidden>
+      <div class="medleyStudioPromo">
+        <div>
+          <b>AI 串烧工坊（AI 处理 / 人工串烧）</b>
+          <span>曲库/文件夹导入 · 本地 AI 结构分析与节拍校正 · 智能排歌 · 双轨波形 · 单缝试听 · 变速移调 · 过门炸点 · 视频与歌词导出 · 免费使用</span>
+        </div>
+        <button type="button" id="btnOpenMedleyStudio" class="purple">打开自动串烧工坊</button>
+      </div>
       <div class="convertBar">
         <span class="muted">勾选歌曲，顺序按列表从上到下</span>
         <select id="medleyCrossfade">
@@ -254,12 +279,16 @@
     <section class="libPanel" id="panel-separate" hidden>
       <div class="convertBar">
         <select id="sepSong"></select>
-        <button id="btnSepInst" class="purple">生成伴奏</button>
-        <button id="btnSepVocal" class="ghost">提取人声</button>
-        <button id="btnSepDrums" class="ghost">提取鼓点</button>
+        <select id="sepFormat" title="分离结果输出格式">
+          <option value="mp3">输出 · MP3 320k</option>
+          <option value="wav">输出 · WAV 16bit</option>
+          <option value="flac">输出 · FLAC 无损</option>
+        </select>
+        <button id="btnSepAll" class="purple">一键 AI 分离</button>
         <button id="btnSepRefresh">刷新任务</button>
       </div>
-      <div class="libMeta">快速分轨，无需外部资源：伴奏 / 人声 / 鼓点独立提取，适合现场应急。鼓点为中置通道 + 底鼓/军鼓/踩镲三段 EQ 提升并压低人声主频段，速度优先。生成结果会缓存，重复生成不重新处理。</div>
+      <div class="libMeta" id="sepEngineMeta">正在检测本地 AI 分离环境…</div>
+      <div class="libMeta">本地 AI 分轨：一次推理生成<strong>人声 / 伴奏 / 鼓点</strong>三轨，原曲和歌词不受影响；支持试听、取消、重复生成复用缓存，结果可下载为 MP3 320k / WAV 16bit / FLAC。纯本机离线处理，不上传音频；CPU 推理耗时较长，一首歌可能需要数分钟。<strong>免费使用，不限次数。</strong></div>
       <div class="songTable" id="sepJobs"></div>
     </section>
 
@@ -326,9 +355,46 @@
 .customLibSong b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;}
 .customLibSong small{color:var(--muted,#a3b1c9);font-size:10px;white-space:nowrap;}
 .customLibSong button{height:24px;padding:0 6px;font-size:11px;}
+.extDriveBox{margin-top:10px;padding:10px 12px;border:1px solid var(--line,#2c3951);border-radius:12px;background:rgba(12,20,36,.45);}
+.extDriveHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.extDriveCheck{display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;}
+.extDriveActions{display:flex;gap:6px;flex-wrap:wrap;}
+.extDriveList{display:flex;flex-direction:column;gap:6px;margin-top:8px;}
+.extDriveRow{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);}
+.extDriveRow .grow{flex:1;min-width:0;}
+.extDriveRow b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.extDriveRow small{display:block;font-size:11px;color:var(--muted,#a3b1c9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.extDriveRow button{flex:none;height:28px;padding:0 10px;border-radius:8px;font-size:12px;}
+.extDriveEmpty{font-size:12px;color:var(--muted,#a3b1c9);padding:4px 0;line-height:1.6;}
+.extDriveTag{font-size:10px;padding:2px 6px;border-radius:999px;background:rgba(34,197,94,.16);color:#86efac;white-space:nowrap;}
+[data-theme="light"] .extDriveBox{background:rgba(241,245,249,.9);}
+[data-theme="light"] .extDriveRow{background:#fff;border-color:#e2e8f0;}
+[data-theme="light"] .extDriveTag{background:rgba(22,163,74,.12);color:#15803d;}
+.sepEngineOk{color:#86efac;font-weight:600;}
+.sepEngineBad{color:#fca5a5;font-weight:600;}
+[data-theme="light"] .sepEngineOk{color:#15803d;}
+[data-theme="light"] .sepEngineBad{color:#b91c1c;}
+.sepJobRow{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line,#2c3951);border-radius:11px;background:rgba(12,20,36,.45);margin:8px 0;}
+[data-theme="light"] .sepJobRow{background:#fff;border-color:#e2e8f0;}
+.sepJobTop{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;font-size:12.5px;}
+.sepJobTop .nm{font-weight:600;color:var(--text,#e8ecf5);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:42%;}
+.sepJobTop .meta{color:var(--muted,#a3b1c9);font-size:12px;}
+.sepJobTop .sepSpacer{flex:1;}
+.sepJobTop button,.sepJobTop a{font-size:12px;}
+.sepProgress{flex:1 1 180px;height:7px;border-radius:999px;background:rgba(148,163,184,.2);overflow:hidden;min-width:120px;}
+.sepProgress>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#22d3ee);border-radius:999px;transition:width .35s ease;}
+.sepOutputs{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;font-size:12px;color:var(--muted,#a3b1c9);}
+.sepOutputs select{height:28px;border-radius:7px;background:var(--surface-2,#0f1a2c);color:var(--text,#e8ecf5);border:1px solid var(--line,#2c3951);font-size:12px;padding:0 6px;}
+.sepOutputs audio{height:32px;max-width:290px;width:100%;}
+.sepOutputs a{display:inline-flex;align-items:center;height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--line,#2c3951);background:var(--surface-2,#0f1a2c);color:var(--text,#e8ecf5);text-decoration:none;font-size:12px;}
+.sepOutputs a:hover{border-color:var(--accent,#8552ee);color:var(--accent-soft,#c4b5fd);}
+.sepError{color:#fca5a5;font-size:12px;line-height:1.5;}
+[data-theme="light"] .sepError{color:#b91c1c;}
 @media (max-width:900px){.customLibTop{grid-template-columns:1fr;}.customLibColumns{grid-template-columns:1fr;}}
 </style>
-<script src="/library.js?v=20261219b"></script>
+<link rel="stylesheet" href="/medley-studio304-ys.css?v=20261225a2" />
+<script src="/medley-studio304.js?v=20261225a2"></script>
+<script src="/library.js?v=20261226a"></script>
 <script src="/guide-tour.js?v=20261224b"></script>
 <script src="/brand.js?v=20261222a"></script>
 </body>

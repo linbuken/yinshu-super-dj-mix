@@ -355,6 +355,11 @@ function makeCloud(dataDir, opts = {}) {
     const mime = options.mime || ({ '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.aac': 'audio/aac' }[ext] || 'application/octet-stream');
     const form = new FormData();
     form.append(options.field || 'file', new Blob([buf], { type: mime }), options.filename || path.basename(filePath));
+    if (options.fields && typeof options.fields === 'object') {
+      for (const [key, value] of Object.entries(options.fields)) {
+        if (['clientKey','language','name'].includes(key)) form.append(key, String(value));
+      }
+    }
     const url = `${base}/api/${String(apiPath || '').replace(/^\/+/, '')}`;
     const headers = {
       Accept: 'application/json',

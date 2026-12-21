@@ -2986,3 +2986,180 @@ body > main .card li,
 @media (max-width: 1400px) {
   .topBand .topBandStatus > span:not(#statusConn) { display: none; }
 }
+
+/* ===== 左侧菜单：紧凑宽度 / 可折叠为图标 / 扁平选中样式 ===== */
+html body .homeRail {
+  --ys-rail-hover: rgba(255, 255, 255, .055);
+  --ys-rail-active: rgba(125, 155, 215, .17);
+  width: 160px !important;
+  padding: 18px 8px 12px !important;
+  background: var(--rail) !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+html[data-theme="light"] body .homeRail {
+  --ys-rail-hover: rgba(20, 40, 80, .055);
+  --ys-rail-active: rgba(30, 60, 130, .10);
+}
+html body .homeRail .brand {
+  position: relative;
+  grid-template-columns: 36px minmax(0, 1fr) !important;
+  column-gap: 9px !important;
+  min-height: 38px;
+  padding: 0 26px 4px 4px !important;
+}
+html body .homeRail .brand::before {
+  width: 36px !important;
+  height: 36px !important;
+  box-shadow: none !important;
+}
+html body .homeRail .brand strong { font-size: 16px !important; }
+html body .homeRail .brand small { font-size: 9.5px !important; }
+.homeRail .railCollapseBtn {
+  position: absolute;
+  right: 0;
+  top: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.homeRail .railCollapseBtn:hover { background: var(--ys-rail-hover); color: var(--text); }
+.homeRail .railCollapseBtn svg { display: block; transition: transform .18s ease; }
+html.rail-collapsed .homeRail .railCollapseBtn svg { transform: rotate(180deg); }
+html body .homeRail .nav {
+  margin-top: 12px !important;
+  gap: 3px !important;
+  padding-right: 0 !important;
+}
+html body .homeRail .navLink {
+  gap: 9px !important;
+  min-height: 36px !important;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  font-size: 13px !important;
+  box-shadow: none !important;
+}
+html body .homeRail .navLink:hover { background: var(--ys-rail-hover) !important; }
+/* 选中态：纯色浅填充，不使用渐变、发光和左侧竖条 */
+html body .homeRail .navLink.active,
+html body .homeRail .navLink[aria-current="page"] {
+  background: var(--ys-rail-active) !important;
+  border: 0 !important;
+  color: var(--text) !important;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+html body .homeRail .navLink .navIcon { width: 17px; height: 17px; opacity: .82; color: inherit; }
+html body .homeRail .navLink.active .navIcon,
+html body .homeRail .navLink[aria-current="page"] .navIcon { opacity: 1; color: inherit; }
+html body .homeRail .navSubGroup {
+  margin: 2px 0 5px 2px !important;
+  padding-left: 0 !important;
+  border-left: 0 !important;
+  gap: 2px !important;
+}
+html body .homeRail .navLink.navSubLink {
+  min-height: 32px !important;
+  padding: 0 10px 0 28px !important;
+  font-size: 12px !important;
+  border-radius: 8px !important;
+  font-weight: 450;
+}
+html body .homeRail .navLink.navSubLink.active { font-weight: 600; }
+.navLink.has-active { color: var(--text); }
+html body .homeRail .railBottom {
+  padding-top: 10px !important;
+  border-top: 0 !important;
+  gap: 7px !important;
+}
+html body .homeRail .railBtn { min-height: 34px !important; font-size: 12px !important; }
+html body .homeRail .railBottom,
+html body .homeRail .railAccount { border-color: transparent !important; }
+
+/* 折叠：仅保留图标 */
+html.rail-collapsed body .homeRail {
+  width: 58px !important;
+  padding: 14px 7px 12px !important;
+}
+html.rail-collapsed .homeRail .brand {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 !important;
+  min-height: 0;
+}
+html.rail-collapsed .homeRail .brand::before { width: 34px !important; height: 34px !important; }
+html.rail-collapsed .homeRail .brand strong,
+html.rail-collapsed .homeRail .brand small { display: none !important; }
+html.rail-collapsed .homeRail .railCollapseBtn { position: static; width: 28px; height: 24px; }
+html.rail-collapsed body .homeRail .nav {
+  margin-top: 10px !important;
+  gap: 5px !important;
+  overflow: visible !important;
+  align-items: center;
+}
+html.rail-collapsed .homeRail .navLink {
+  width: 38px !important;
+  min-height: 38px !important;
+  height: 38px;
+  margin: 0 auto;
+  padding: 0 !important;
+  justify-content: center !important;
+  gap: 0 !important;
+  border-radius: 9px !important;
+}
+html.rail-collapsed .homeRail .navLink > span:not(.navIcon),
+html.rail-collapsed .homeRail .navLink .navParentText,
+html.rail-collapsed .homeRail .navLink .navChevron,
+html.rail-collapsed .homeRail .navLink em,
+html.rail-collapsed .homeRail .navLink .navDot { display: none !important; }
+html.rail-collapsed .homeRail .navSubGroup { display: none !important; }
+html.rail-collapsed .homeRail .navLink.has-active {
+  background: var(--ys-rail-active) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+html.rail-collapsed .homeRail .railBottom {
+  align-items: center;
+  padding-top: 8px !important;
+  gap: 8px !important;
+}
+html.rail-collapsed .homeRail .railBtn {
+  width: 36px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+  font-size: 0 !important;
+  display: grid;
+  place-items: center;
+  border-radius: 9px !important;
+}
+html.rail-collapsed .homeRail .railBtn::before { font-size: 15px; font-weight: 600; line-height: 1; }
+html.rail-collapsed .homeRail .railBtn.warn::before { content: "⇩"; }
+html.rail-collapsed .homeRail .railBtn.purple::before { content: "¥"; }
+html.rail-collapsed .homeRail .railBtn.guide::before { content: "?"; }
+html.rail-collapsed .homeRail .railAccount { display: none !important; }
+html.rail-collapsed .homeRail .themeSwitch {
+  width: 100%;
+  justify-content: center !important;
+  padding: 4px 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+html.rail-collapsed .homeRail .themeSwitch .tsLabel { display: none !important; }
+html.rail-collapsed .homeRail .themeSwitch .tsTrack { margin: 0 auto; }
+@media (max-width: 760px) {
+  html body .homeRail { width: 148px !important; }
+  html.rail-collapsed body .homeRail { width: 56px !important; }
+}

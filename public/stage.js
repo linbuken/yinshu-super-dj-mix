@@ -258,6 +258,20 @@ async function fetchLiveShared(maxAgeMs) {
 let sseOk = false;
 let sseES = null;
 let sseRetry = 0;
+let sseLastEventAt = 0;
+let sseReconnectTimer = null;
+function noteSseAlive() {
+  sseOk = true;
+  sseRetry = 0;
+  sseLastEventAt = Date.now();
+}
+function scheduleSseReconnect(delay) {
+  if (sseReconnectTimer) return;
+  sseReconnectTimer = setTimeout(() => {
+    sseReconnectTimer = null;
+    connectEvents();
+  }, Math.max(300, Number(delay) || 800));
+}
 
 function applyLivePayload(d) {
   if (!d) return;
@@ -295,35 +309,47 @@ function applyLivePayload(d) {
 
 function connectEvents() {
   if (typeof EventSource === 'undefined') return;
+  if (sseReconnectTimer) { clearTimeout(sseReconnectTimer); sseReconnectTimer = null; }
   try { if (sseES) sseES.close(); } catch {}
   let es;
   try { es = new EventSource('/api/events'); } catch { return; }
   sseES = es;
-  es.addEventListener('open', () => { sseOk = true; sseRetry = 0; });
+  es.addEventListener('open', () => {
+    noteSseAlive();
+    // 断线期间可能错过曲目切换：连上后立即补拉一次当前大屏状态，不等下一轮轮询
+    try { pollScreen(true); } catch {}
+    loadMpQr(); syncControlSwitches();
+  });
+  es.addEventListener('ping', () => { noteSseAlive(); });
   es.addEventListener('screen', ev => {
+    noteSseAlive();
     try {
       const data = JSON.parse(ev.data);
       if (data) applyScreen(data);
     } catch {}
+    syncControlSwitches();
   });
   es.addEventListener('live', ev => {
+    noteSseAlive();
     try { applyLivePayload(JSON.parse(ev.data)); } catch {}
   });
   es.addEventListener('gifts', () => {
+    noteSseAlive();
     // 礼物/点歌变化：只在有变化时拉一次（含云端合并的大屏状态）
     fetch('/api/screen', { cache: 'no-store' })
       .then(r => r.json())
       .then(d => { if (d && d.ok && d.screen) applyScreen(d.screen); })
       .catch(() => {});
   });
-  es.addEventListener('interact-qr', () => { loadMpQr(); syncControlSwitches(); });
-  es.addEventListener('open', () => { loadMpQr(); syncControlSwitches(); });
-  es.addEventListener('screen', () => { syncControlSwitches(); });
+  es.addEventListener('interact-qr', () => { noteSseAlive(); loadMpQr(); syncControlSwitches(); });
   es.addEventListener('error', () => {
     sseOk = false;
-    // EventSource 自带重连；这里只负责在断开期间恢复轮询
     sseRetry += 1;
-    if (sseRetry > 6) { try { es.close(); } catch {} }
+    // 不能永久关闭 EventSource（之前重试超过 6 次就 close，重启服务后大屏只剩 10 秒轮询，表现就是切歌后歌词慢半拍）。
+    // 断开期间立刻拉一次 /api/screen 兜底；若浏览器把它置为 CLOSED，则主动安排重连。
+    try { pollScreen(); } catch {}
+    try { pollLiveTracks(); } catch {}
+    if (es.readyState === 2) scheduleSseReconnect(Math.min(2500, 500 + sseRetry * 400));
   });
 }
 
@@ -1541,8 +1567,9 @@ async function applyScreenTrackFromServer(tr, force) {
   const seq = ++screenTrackSeq;
   const rev = timelineRevision;
   screenTrackApplied = false;
-  let tl = null;
-  if (tr.audioId) {
+  // 服务端写屏时会在 SSE 的 track 上附带一次性的 _timeline（不落盘），大屏可直接应用，省掉一轮 /api/subtitles 请求
+  let tl = (tr._timeline && Array.isArray(tr._timeline.segments) && tr._timeline.segments.length) ? tr._timeline : null;
+  if (!tl && tr.audioId) {
     try {
       const r = await fetch('/api/subtitles/' + encodeURIComponent(tr.audioId), { cache: 'no-store' });
       if (r.ok) {
@@ -1665,8 +1692,8 @@ async function syncLivePlayhead() {
 }
 
 let screenPollBusy = false;
-async function pollScreen() {
-  if (sseOk || screenPollBusy) return;
+async function pollScreen(force) {
+  if ((sseOk && !force) || screenPollBusy) return;
   screenPollBusy = true;
   try {
     const r = await fetch('/api/screen', { cache: 'no-store' });
@@ -1681,7 +1708,28 @@ async function pollScreen() {
 pollScreen();
 pollLiveTracks();
 connectEvents();
-setInterval(() => { if (!document.hidden) pollScreen(); }, 10000); // SSE 断线时的兜底轮询
+// SSE 断线时的兜底轮询：缩短到 1 秒，保证即便流断开也能尽快同步歌词（大屏被遮挡/后台也继续）
+setInterval(() => { pollScreen(); }, 1000);
+// SSE 看门狗：服务端每 3 秒发 ping；超过 12 秒没有任何事件视为半开连接，主动重建
+setInterval(() => {
+  const now = Date.now();
+  if (sseES && sseOk && sseLastEventAt && now - sseLastEventAt > 12000) {
+    sseOk = false;
+    try { sseES.close(); } catch {}
+    connectEvents();
+    pollScreen();
+    return;
+  }
+  if (!sseES || sseES.readyState === 2) scheduleSseReconnect(500);
+}, 2000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!sseOk || !sseLastEventAt || Date.now() - sseLastEventAt > 12000) {
+    try { if (sseES) sseES.close(); } catch {}
+    connectEvents();
+    pollScreen();
+  }
+});
 
 function hello() { bc.postMessage({ type: 'hello' }); }
 hello();

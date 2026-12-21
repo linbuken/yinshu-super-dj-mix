@@ -60,12 +60,14 @@ npm run pack:mac:x64
 
 产物在 `release/` 目录。
 
-## rekordbox macOS 读取组件
+## rekordbox Windows / macOS 读取组件
 
-工作流会编译两个 macOS 组件并打进应用包：
+Windows 与 macOS 现在都输出同一份 `rbprobe-tree/v1` 富采集树，由 `src/rekordbox-mac.js` 做语义解析、`src/rekordbox.js` 桥接：
 
-- `bin/mac-<arch>/rekordbox-ax.node`：N-API 原生模块（`tools/rekordbox-ax-mac.mm`），在 Electron 主进程内通过 worker 线程调用 Accessibility API，辅助功能权限直接归属「音术 Super DJ Mix」主应用。
-- `bin/mac-<arch>/rekordbox-probe`：Swift 命令行探针（`tools/rekordbox-probe-mac.swift`），作为原生模块不可用时的回退。
+- Windows：`tools/rekordbox-probe.ps1`（PowerShell UIAutomation，常驻 `-Watch` 模式由 worker 调用），读取全部顶层窗口、角色、值、范围、描述、坐标、最小化/弹窗状态；对 JUCE 的 Pane/Custom 文本与控件按可用 Pattern 推断语义角色。
+- macOS：工作流编译两个组件并打进应用包：
+  - `bin/mac-<arch>/rekordbox-ax.node`：N-API 原生模块（`tools/rekordbox-ax-mac.mm`），在 Electron 主进程内通过 worker 线程调用 Accessibility API，辅助功能权限直接归属「音术 Super DJ Mix」主应用。
+  - `bin/mac-<arch>/rekordbox-probe`：Swift 命令行探针（`tools/rekordbox-probe-mac.swift`），作为原生模块不可用时的回退。
 
 富采集规则（`rbprobe-tree/v1` → `src/rekordbox-mac.js` 语义提取）：
 

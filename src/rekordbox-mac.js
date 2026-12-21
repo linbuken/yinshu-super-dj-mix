@@ -131,6 +131,24 @@ function isEmptyTrack(value) {
   return ['not loaded.', 'not loaded!', 'not loaded', 'no track loaded', '未装载', '未加载', '未载入'].includes(text);
 }
 
+/**
+ * rekordbox 自身弹窗/底栏提示（试用到期、订阅/license 提醒等）不是曲名。
+ * 历史上试用提示 "Trial expires in 25 days." 位于 AXWindow 底部，一旦被几何/字段规则误选为
+ * 唱盘曲名，就会触发“只有标题但没有对应音频 → no-deck-file”。所有层统一过滤。
+ */
+function isSystemNotice(value) {
+  const text = String(value || '').trim();
+  if (!text) return false;
+  return /^(?:your\s+)?(?:free\s+)?trial\b[^]{0,60}\b(?:expire[sd]?|ends?|over|remaining)\b/i.test(text) ||
+    /\btrial\s+(?:period|version)\b[^]{0,50}\b(?:expire[sd]?|ends?|over)\b/i.test(text) ||
+    /\b(?:trial|subscription|license|licence|membership|plan)\b[^]{0,40}\b(?:has\s+|will\s+|is\s+about\s+to\s+|going\s+to\s+)?(?:expired?|expires|end(?:s|ed)?|cancel(?:l)?ed)\b/i.test(text) ||
+    /\b(?:renew|upgrade|subscribe|activate|purchase)\b[^]{0,40}\b(?:trial|subscription|license|licence|membership|plan)\b/i.test(text) ||
+    /^(?:please\s+)?(?:renew|upgrade|subscribe|activate)\b[^]{0,50}(?:now|today|to\s+continue)?\.?$/i.test(text) ||
+    /试用(?:期|版)?[^]{0,20}(?:还剩|剩余|将在|即将|已到期|已过期)/.test(text) ||
+    /(?:订阅|许可证|会员|授权)[^]{0,20}(?:即将)?(?:到期|过期|失效)/.test(text) ||
+    /请[^]{0,12}(?:续订|续费|升级|订阅|激活)/.test(text);
+}
+
 function deckID(n, relaxed) {
   if (!n) return null;
   const maxW = relaxed ? 64 : 24;
@@ -271,7 +289,7 @@ function decksFromNamedGroups(ordered) {
     const out = blankDeck(index + 1);
     let state;
     if (nodesIn(deck).some(n => n.readErrors && n.readErrors.length) ||
-        titles.length !== 1 || titles[0].includes('…') || titles[0].endsWith('...')) {
+        titles.length !== 1 || titles[0].includes('…') || titles[0].endsWith('...') || isSystemNotice(titles[0])) {
       state = 'stale';
     } else if (!titles[0] || isEmptyTrack(titles[0])) {
       state = 'empty';
@@ -336,10 +354,21 @@ function decksFromGeometry(all, wf, count) {
     const text = String(it.node.value || '').trim();
     const f = it.frame;
     const numeric = text !== '' && Number.isFinite(Number(text));
-    return frameContains(wf, f) &&
-      f.width >= minTitleWidth && f.height >= 12 && f.height <= 32 &&
+    if (!(frameContains(wf, f) &&
+      f.width >= minTitleWidth && f.height >= 16 && f.height <= 32 &&
       f.y >= wf.y + 60 && f.y <= wf.y + wf.height * 0.65 &&
-      text.length >= 2 && timeMS(text) === null && !numeric && deckID(it.node) === null;
+      text.length >= 2 && timeMS(text) === null && !numeric && deckID(it.node) === null && !isSystemNotice(text))) return false;
+    // Windows UIA 的曲库列表头可能作为独立文本泄漏出来（如 Preview / Track Title 一排）：
+    // 同一行出现 >=5 个窄而矮的文本时判为表头，避免把列标题当唱盘曲名。
+    let headerPeers = 0;
+    for (const other of texts) {
+      const of = other.frame;
+      if (Math.abs(of.y - f.y) > 2 || of.height < 10 || of.height > 16 || of.width < 80) continue;
+      const ot = String(other.node.value || '').trim();
+      if (ot.length < 2 || ot.length > 24 || timeMS(ot) !== null || deckID(other.node) !== null) continue;
+      headerPeers++;
+    }
+    return headerPeers < 5;
   });
   // 标题下方紧邻的歌手行不是第二个标题
   const titles = candidates.filter(item => !candidates.some(other =>
@@ -475,13 +504,17 @@ function findUpfaders(all, wf, count) {
       if (rawVal < 0 || rawVal > 100) continue;
       norm = rawVal > 1 ? Math.min(1, Math.max(0, rawVal / 100)) : rawVal;
     }
-    cands.push({ frame: f, norm: Math.round(norm * 10000) / 10000 });
+    const desc = String(n.description || '');
+    cands.push({ frame: f, norm: Math.round(norm * 10000) / 10000, isChannelFader: /^Channel Fader:/i.test(desc) });
   }
   const empty = new Array(count).fill(null);
   if (cands.length < 2) return empty;
+  // 真实 rekordbox 7 的通道推子 description 以 Channel Fader: 开头；优先用它们，避免误选其它竖向 Slider
+  const described = cands.filter(c => c.isChannelFader);
+  const pool = described.length >= 2 ? described : cands;
   // 同 y、同高度的竖向推子归为一组（通道推子排）
   const groups = [];
-  for (const c of cands) {
+  for (const c of pool) {
     const g = groups.find(gp => Math.abs(gp[0].frame.y - c.frame.y) <= 12 && Math.abs(gp[0].frame.height - c.frame.height) <= 8);
     if (g) g.push(c); else groups.push([c]);
   }
@@ -508,7 +541,9 @@ function detectLayout(all) {
   for (const n of all) {
     const role = controlRoles.has(n.role) || ['mode', 'layout'].includes(canonical(n.identifier));
     if (!role) continue;
-    tokens.push(canonical(n.title), canonical(n.value), canonical(n.description));
+    // 只读可见文本/选中值；Windows UIA 的 HelpText 常带整段说明（同时提到 2-Deck、4-Deck），
+    // 会把实际选中的 2Deck 误判成 4Deck。
+    tokens.push(canonical(n.title), canonical(n.value));
   }
   const hasPerf = tokens.some(t => t.includes('performance') || t.includes('演奏') || t.includes('表演'));
   const popupRoles = new Set(['AXPopUpButton', 'AXMenuButton', 'AXComboBox']);
@@ -665,6 +700,12 @@ function extractCapture(capture) {
     }
     if (validNamed) {
       filled = decksFromNamedGroups(ordered);
+      // Windows UIA 的 Deck 容器可能只有标题、没有 Title/Artist 字段标识：
+      // 命名分组读不到可播曲目时回退几何解析，避免整窗误判 stale。
+      if (!filled.states.includes('observed')) {
+        const geo = decksFromGeometry(all, wf, count);
+        if (geo && geo.states.includes('observed')) filled = geo;
+      }
     } else {
       filled = decksFromGeometry(all, wf, count);
       if (!filled) return failure('unsupported_layout', '唱盘区域缺失、重复或超出窗口', 'deck_regions_invalid');
@@ -675,6 +716,13 @@ function extractCapture(capture) {
   if (!filled) return failure('fields_unreadable', '已读取布局，暂时读不到唱盘标题', 'deck_fields_unreadable');
   const decks = filled.decks;
   const states = filled.states;
+  // 最后一道防线：任何路径（命名分组/几何/历史兼容）带出的系统提示都不允许成为曲名
+  for (let i = 0; i < decks.length; i++) {
+    if (decks[i] && (isSystemNotice(decks[i].title) || isSystemNotice(decks[i].display_title) || isSystemNotice(decks[i].raw_title))) {
+      decks[i] = blankDeck(i + 1);
+      states[i] = 'empty';
+    }
+  }
   const upfaders = findUpfaders(all, wf, decks.length);
   for (let i = 0; i < decks.length && i < upfaders.length; i++) {
     if (upfaders[i] !== null) decks[i].upfader = upfaders[i];
@@ -711,6 +759,7 @@ module.exports = {
   isAuxiliaryWindow,
   canonical,
   isEmptyTrack,
+  isSystemNotice,
   deckID,
   isDeck,
   fieldValues,

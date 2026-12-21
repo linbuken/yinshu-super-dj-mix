@@ -29,19 +29,43 @@
     return (api && typeof api.pickFile === 'function') ? api : null;
   }
 
+  // 本地服务每次重启会换新会话 Token；旧页面可能拿到 401。
+  // 重新拉取当前页面（HTML 响应会下发新 Cookie）后自动重试，无需用户手动刷新。
+  async function refreshLocalSession() {
+    try {
+      await fetch(location.href, { cache: 'no-store', credentials: 'same-origin' });
+      return true;
+    } catch (e) { return false; }
+  }
+
   async function serverPick(mode, options) {
-    var res = await fetch('/api/native/pick', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: mode,
-        title: options.title || '',
-        accept: options.accept || '',
-        multiple: !!options.multiple
-      })
+    var payload = JSON.stringify({
+      mode: mode,
+      title: options.title || '',
+      accept: options.accept || '',
+      multiple: !!options.multiple
     });
-    var data = null;
-    try { data = await res.json(); } catch (e) {}
+    async function sendPick() {
+      var res = await fetch('/api/native/pick', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload
+      });
+      var data = null;
+      try { data = await res.json(); } catch (e) {}
+      return { res: res, data: data };
+    }
+    var got = await sendPick();
+    if (got.res.status === 401 || (got.data && got.data.code === 'token')) {
+      await refreshLocalSession();
+      got = await sendPick();
+    }
+    var res = got.res;
+    var data = got.data;
+    if (res.status === 401 || (data && data.code === 'token')) {
+      throw new Error('本地会话已更新，已自动刷新授权，请再点一次「选择文件 / 选择文件夹」');
+    }
     if (!res.ok || !data || data.ok === false) {
       throw new Error((data && data.error) || ('本地服务不支持系统文件选择器（HTTP ' + res.status + '）'));
     }

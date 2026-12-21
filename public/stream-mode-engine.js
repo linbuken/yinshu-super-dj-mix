@@ -1,4 +1,4 @@
-/* 泛娱词动 3.2.1 直播模式 304 绘制引擎（提取自源 live-stream-mode304.js） */
+/* 音术 3.2.1 直播模式 304 绘制引擎（提取自源 live-stream-mode304.js） */
 (function(global){
 'use strict';
   var DEFAULTS = {

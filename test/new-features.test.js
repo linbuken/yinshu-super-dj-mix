@@ -205,18 +205,33 @@ console.log('\n补齐功能 · 集成测试\n');
       assert.strictEqual(again.cached, true);
     });
 
-    /* ---------- 鼓点分离 ---------- */
+    /* ---------- 本地 AI 分离任务管理（用假 worker 避免单测跑真实模型） ---------- */
     const { makeSeparator } = require('../src/separate');
-    await test('鼓点独立分离可生成并缓存', async () => {
-      const sep = makeSeparator(path.join(tmp, 'sep'));
-      const job = sep.start({ ffmpeg: ff.ffmpeg, id: '11111111-1111-4111-8111-111111111111', name: '测试鼓点', file: a, mode: 'drums', channels: 2 });
+    await test('AI 分离任务可生成三轨并复用缓存', async () => {
+      const fakeWorker = path.join(tmp, 'fake-sep-worker.js');
+      fs.writeFileSync(fakeWorker, `
+        const fs = require('fs'); const path = require('path');
+        const a = process.argv.slice(2); const get = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : ''; };
+        const outdir = get('--outdir'); const fmt = get('--format') || 'mp3';
+        fs.mkdirSync(outdir, { recursive: true });
+        console.log('@@EVENT ' + JSON.stringify({ type: 'stage', text: 'AI 分离中', progress: 30 }));
+        for (const m of ['vocal', 'instrumental', 'drums']) fs.writeFileSync(path.join(outdir, m + '.' + fmt), Buffer.alloc(4096, 1));
+        console.log('@@EVENT ' + JSON.stringify({ type: 'done', files: { vocal: 4096, instrumental: 4096, drums: 4096 }, format: fmt, seconds: 0.1 }));
+      `);
+      const sep = makeSeparator(path.join(tmp, 'sep'), {
+        commandOverride: { command: process.execPath, args: [fakeWorker] }
+      });
+      const job = sep.start({ ffmpeg: process.execPath, id: '11111111-1111-4111-8111-111111111111', name: '测试分离', file: a, mode: 'drums', format: 'mp3' });
       assert.strictEqual(job.mode, 'drums');
       const done = await waitJob(id => sep.get(id), job.id);
       assert.ok(done && done.status === 'done', (done && done.error) || '超时');
-      assert.ok(fs.existsSync(done.file) && fs.statSync(done.file).size > 1024);
-      const again = sep.start({ ffmpeg: ff.ffmpeg, id: '11111111-1111-4111-8111-111111111111', name: '测试鼓点', file: a, mode: 'drums', channels: 2 });
+      assert.strictEqual(done.progress, 100);
+      for (const m of ['vocal', 'instrumental', 'drums']) assert.ok(fs.existsSync(done.files[m].path));
+      assert.ok(done.file.endsWith('drums.mp3'));
+      const again = sep.start({ ffmpeg: process.execPath, id: '11111111-1111-4111-8111-111111111111', name: '测试分离', file: a, mode: 'drums', format: 'mp3' });
       assert.strictEqual(again.cached, true);
-      assert.ok(sep.get(again.id).file.endsWith('.mp3'));
+      assert.ok(again.file.endsWith('drums.mp3'));
+      assert.ok(sep.fileFor(again.id, 'vocal').endsWith('vocal.mp3'));
     });
   }
 

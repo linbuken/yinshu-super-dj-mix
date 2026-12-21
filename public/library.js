@@ -348,10 +348,26 @@ function fmtDuration(ms) {
 }
 
 async function api(path, opts) {
-  const res = await fetch(path, opts);
-  const ct = res.headers.get('content-type') || '';
-  if (!ct.includes('application/json')) throw new Error('HTTP ' + res.status);
-  return res.json();
+  async function send() {
+    const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts || {}));
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return { res, data: null, ct };
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    return { res, data, ct };
+  }
+  let got = await send();
+  // 本地服务重启后 Token 会换新；旧页面重新拉取当前 HTML 拿新 Cookie 后自动重试一次
+  if (got.res.status === 401 || (got.data && got.data.code === 'token')) {
+    try { await fetch(location.href, { cache: 'no-store', credentials: 'same-origin' }); } catch (e) {}
+    got = await send();
+    if (got.res.status === 401) {
+      try { toast('本地会话已更新，请再操作一次'); } catch (e) {}
+    }
+  }
+  if (got.data) return got.data;
+  if (!got.ct.includes('application/json')) throw new Error('HTTP ' + got.res.status);
+  throw new Error('本地服务返回异常');
 }
 
 function escapeHtml(s) {
@@ -457,7 +473,7 @@ function rowHtml(s, withCheck = false, withDelete = false) {
   if (s.durationMs) bits.push(fmtDuration(s.durationMs));
   return `<div class="songRow" data-id="${s.id}" data-status="${status}">
     ${withCheck ? `<input type="checkbox" class="batchChk" value="${s.id}"${selectedBatch.has(s.id) ? ' checked' : ''} />` : ''}
-    <span class="nm" title="${s.path}">${s.name}</span>
+    <span class="nm" title="${escapeHtml(s.path)}">${escapeHtml(s.title ? (s.artist && !/51mix|superdj/i.test(s.artist) ? `${s.title} · ${s.artist}` : s.title) : s.name)}</span>
     <span class="meta">${bits.join(' · ')}${s.projectId ? ' · 可打开工程' : ''}${s.lastError ? ' · ' + s.lastError : ''}</span>
     <button type="button" data-play="${s.id}">试听</button>
     <button type="button" data-convert="${s.id}">转格式</button>
@@ -471,7 +487,7 @@ function filteredSongs() {
   const language = $('filterLanguage').value;
   const style = $('filterStyle').value;
   return songs.filter(s => {
-    if (q && !s.name.toLowerCase().includes(q) && !s.path.toLowerCase().includes(q)) return false;
+    if (q && !s.name.toLowerCase().includes(q) && !String(s.path || '').toLowerCase().includes(q) && !String(s.title || '').toLowerCase().includes(q) && !String(s.artist || '').toLowerCase().includes(q)) return false;
     if (status !== 'all' && songStatus(s) !== status) return false;
     if (language !== 'all' && (s.language || '') !== language) return false;
     if (style !== 'all' && (s.style || '未分类') !== style) return false;
@@ -538,10 +554,179 @@ function renderSongs() {
   renderBatchResults();
 }
 
+const SCAN_ROOTS_KEY = 'yinshu.library.roots.v1';
+let extDrives = [];
+let extPrefs = { autoDetectExternal: true };
+let extDrivesBusy = false;
+let extLastScanAt = 0;
+let extDrivesSig = '';
+const extPageOpenedAt = Date.now();
+
+function readLocalRoots() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(SCAN_ROOTS_KEY) || '[]');
+    return Array.isArray(arr) ? arr.map(String).filter(Boolean) : [];
+  } catch { return []; }
+}
+function applySavedRoots(roots, opts = {}) {
+  const list = (Array.isArray(roots) ? roots : []).map(x => String(x || '').trim()).filter(Boolean);
+  if (!list.length && !opts.allowEmpty) return;
+  try { localStorage.setItem(SCAN_ROOTS_KEY, JSON.stringify(list)); } catch {}
+  const input = $('scanRoot');
+  if (input && !input.value.trim() && list.length) input.value = list[list.length - 1];
+  const dl = $('scanRootList');
+  if (dl) dl.innerHTML = list.map(r => `<option value="${escapeHtml(r)}"></option>`).join('');
+  const meta = $('libMeta');
+  if (meta && list.length && !songs.length) meta.textContent = '已记住曲库目录：' + list.join('；');
+}
+async function rememberScanRoot(raw) {
+  const root = String(raw || '').trim();
+  if (!root) return;
+  try {
+    const r = await api('/api/library/roots', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ root })
+    });
+    if (r && r.ok && Array.isArray(r.roots)) applySavedRoots(r.roots);
+  } catch {}
+}
+
+function fmtDriveBytes(n) {
+  const v = Number(n) || 0;
+  if (v <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0; let x = v;
+  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
+  return (i >= 3 ? x.toFixed(1) : Math.round(x)) + ' ' + units[i];
+}
+function renderExternalDrives() {
+  const box = $('driveList');
+  const allBtn = $('btnScanAllDrives');
+  if (allBtn) { allBtn.hidden = !extDrives.length; allBtn.disabled = extDrivesBusy; }
+  if (!box) return;
+  if (!extDrives.length) {
+    box.innerHTML = '<div class="extDriveEmpty">未检测到外接 U 盘 / 移动硬盘。插上设备后会自动识别并扫描（默认开启）；也可以点「重新检测外接设备」。</div>';
+    return;
+  }
+  box.innerHTML = extDrives.map(d => {
+    const p = String(d.path || '');
+    const title = d.label || d.name || p;
+    const kind = d.kind === 'removable' ? 'U盘 / 可移动磁盘' : '外接硬盘';
+    const sizeText = d.sizeText || fmtDriveBytes(d.size);
+    const meta = [
+      p, kind,
+      d.model && d.model !== title ? d.model : '',
+      d.bus ? d.bus + ' 接口' : '',
+      sizeText ? '容量 ' + sizeText : '',
+      d.freeText ? '可用 ' + d.freeText : '',
+      d.count != null ? '已收录 ' + d.count + ' 首' : ''
+    ].filter(Boolean).join(' · ');
+    return '<div class="extDriveRow">' +
+      '<div class="grow"><b title="' + escapeHtml(title) + '">' + escapeHtml(title) + '</b><small title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</small></div>' +
+      (d.count ? '<span class="extDriveTag">曲库已有 ' + escapeHtml(String(d.count)) + ' 首</span>' : '') +
+      '<button class="' + (d.count ? 'ghost' : 'purple') + '" type="button" data-drive-scan="' + escapeHtml(p) + '"' + (extDrivesBusy ? ' disabled' : '') + '>' + (d.count ? '重新扫描' : '扫描此盘') + '</button>' +
+      '</div>';
+  }).join('');
+}
+function updateExternalDriveMsg(extra) {
+  const msg = $('driveMsg');
+  if (!msg) return;
+  if (extra) { msg.textContent = extra; return; }
+  if (!extDrives.length) { msg.textContent = ''; return; }
+  msg.textContent = '检测到 ' + extDrives.length + ' 个外接设备：' + extDrives.map(d => d.label || d.path).join('、') + (extPrefs.autoDetectExternal !== false ? '（已开启自动扫描）' : '（自动扫描已关闭，可手动扫描）');
+}
+async function loadExternalDrives(opts = {}) {
+  try {
+    const r = await api('/api/library/drives' + (opts.refresh ? '?refresh=1' : ''));
+    if (!r || r.ok === false) {
+      if ($('driveList')) $('driveList').innerHTML = '<div class="extDriveEmpty">外接设备检测失败：' + escapeHtml((r && r.error) || '未知错误') + '</div>';
+      return;
+    }
+    extPrefs = r.prefs || { autoDetectExternal: true };
+    const cb = $('autoExternalDetect');
+    if (cb) cb.checked = extPrefs.autoDetectExternal !== false;
+    extDrives = Array.isArray(r.drives) ? r.drives : [];
+    const sig = JSON.stringify(extDrives.map(d => [d.path, d.label, d.count, d.lastScannedAt, d.inRoots]));
+    if (sig !== extDrivesSig) { extDrivesSig = sig; renderExternalDrives(); updateExternalDriveMsg(); }
+    else if (opts.forceMsg) updateExternalDriveMsg();
+    const ls = r.lastScan;
+    if (ls && Number(ls.at || 0) > extLastScanAt) {
+      const firstSeen = !extLastScanAt;
+      const scanAt = Number(ls.at) || 0;
+      extLastScanAt = scanAt;
+      if (!firstSeen || scanAt >= extPageOpenedAt - 500) {
+        if (ls.ok) {
+          if (!opts.silentScan) {
+            const text = (ls.auto ? '自动检测到外接设备「' : '已扫描外接设备「') + (ls.label || ls.path) + '」：发现 ' + (ls.scanned || 0) + ' 个音频文件，新增 ' + (ls.added || 0) + ' 首。';
+            $('libMeta').textContent = text;
+            toast((ls.auto ? '已自动扫描外接设备：' : '已扫描：') + (ls.label || ls.path) + '，新增 ' + (ls.added || 0) + ' 首');
+          }
+          await loadSongs();
+        } else if (ls.error) {
+          $('libMeta').textContent = '外接设备「' + (ls.label || ls.path) + '」扫描失败：' + ls.error;
+        }
+      }
+    }
+    if (r.error) updateExternalDriveMsg('外接设备检测提示：' + r.error);
+  } catch (e) {
+    if ($('driveList') && !extDrives.length) $('driveList').innerHTML = '<div class="extDriveEmpty">外接设备检测失败：' + escapeHtml(e.message || '网络错误') + '</div>';
+  }
+}
+async function scanExternalDrives(payload, btn) {
+  if (extDrivesBusy) return;
+  extDrivesBusy = true;
+  if (btn) btn.disabled = true;
+  renderExternalDrives();
+  $('libMeta').textContent = '正在扫描外接设备…';
+  try {
+    const r = await api('/api/library/drives/scan', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {})
+    });
+    if (r && r.ok === false) throw new Error(r.error || '扫描失败');
+    if (r && r.lastScan) extLastScanAt = Number(r.lastScan.at) || extLastScanAt;
+    const results = (r && Array.isArray(r.results)) ? r.results : [];
+    if (!results.length) {
+      const msg = (r && r.message) || '未检测到外接 U 盘 / 移动硬盘';
+      $('libMeta').textContent = msg;
+      toast(msg);
+    } else {
+      const okList = results.filter(x => x.ok);
+      const errList = results.filter(x => !x.ok);
+      const msg = '外接设备扫描完成：发现 ' + (r.scanned || 0) + ' 个音频文件，新增 ' + (r.added || 0) + ' 首' +
+        (errList.length ? '；' + errList.length + ' 个设备扫描失败（' + errList.map(x => (x.label || x.path) + '：' + (x.error || '失败')).join('；') + '）' : '');
+      $('libMeta').textContent = msg;
+      toast(results.length === 1 && okList.length ? ('已扫描「' + (okList[0].label || okList[0].path) + '」，新增 ' + (okList[0].added || 0) + ' 首') : '外接设备扫描完成，新增 ' + (r.added || 0) + ' 首');
+    }
+    await loadSongs();
+    await loadExternalDrives({ silentScan: true, forceMsg: true });
+  } catch (e) {
+    $('libMeta').textContent = '外接设备扫描失败：' + e.message;
+    toast(e.message);
+  } finally {
+    extDrivesBusy = false;
+    renderExternalDrives();
+  }
+}
+async function toggleAutoExternalDetect(checked) {
+  try {
+    const r = await api('/api/library/scan-prefs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoDetectExternal: !!checked })
+    });
+    if (r && r.ok) {
+      extPrefs = r.prefs || extPrefs;
+      toast(extPrefs.autoDetectExternal !== false ? '已开启：插入 U 盘 / 移动硬盘后自动检测并扫描进曲库' : '已关闭外接设备自动检测（仍可手动扫描）');
+      updateExternalDriveMsg();
+      if (extPrefs.autoDetectExternal !== false) setTimeout(() => { loadExternalDrives({}); }, 600);
+    }
+  } catch (e) { toast('保存设置失败：' + e.message); }
+  const cb = $('autoExternalDetect');
+  if (cb) cb.checked = extPrefs.autoDetectExternal !== false;
+}
+
 async function loadSongs() {
   try {
     const r = await api('/api/library');
     songs = r.songs || [];
+    applySavedRoots(Array.isArray(r.roots) ? r.roots : readLocalRoots());
     renderSongs();
     if ($('panel-custom') && !$('panel-custom').hidden) { renderCustomAll(); renderCustomSelected(); }
   } catch (e) { toast(e.message); }
@@ -654,8 +839,9 @@ async function scan() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ root })
     });
-    if (!r.ok) throw new Error(r.error || '扫描失败');
-    toast(`扫描 ${r.scanned} 个文件，新增 ${r.added} 首`);
+    if (r.ok === false) throw new Error(r.error || '扫描失败');
+    if (Array.isArray(r.roots)) applySavedRoots(r.roots);
+    toast(`扫描 ${r.scanned} 个文件，新增 ${r.added} 首；已记住目录，下次无需重复填写`);
     await loadSongs();
   } catch (e) { toast(e.message); }
   finally { $('btnScan').disabled = false; }
@@ -860,38 +1046,99 @@ function pollMedleyVideo(jobId, exportId) {
   tick();
 }
 
+let sepEngine = null;
+function renderSepEngine(engine) {
+  sepEngine = engine || null;
+  const el = $('sepEngineMeta');
+  if (!el) return;
+  if (engine && engine.available) {
+    const mins = Math.round((Number(engine.maxSeconds) || 600) / 60);
+    el.innerHTML = '<span class="sepEngineOk">● 本地 AI 分轨已就绪</span> · 纯本机离线处理 · 免费使用，不限次数' +
+      ' · 输出 MP3 / WAV / FLAC · 单曲最长 ' + mins + ' 分钟';
+  } else {
+    el.innerHTML = '<span class="sepEngineBad">● 本地 AI 分轨不可用</span> · ' +
+      escapeHtml((engine && engine.error) || '请检查本地 AI 分轨运行环境');
+  }
+}
+
 async function startSeparate(mode) {
   const id = $('sepSong').value;
   if (!id) return toast('先扫描歌曲库');
-  const btn = mode === 'vocal' ? $('btnSepVocal') : mode === 'drums' ? $('btnSepDrums') : $('btnSepInst');
-  btn.disabled = true;
+  const btn = $('btnSepAll');
+  if (btn) btn.disabled = true;
   try {
     const r = await api('/api/separate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, mode })
+      body: JSON.stringify({ id, mode: mode || 'instrumental', format: ($('sepFormat') && $('sepFormat').value) || 'mp3' })
     });
+    if (r.engine) renderSepEngine(r.engine);
     if (!r.ok) throw new Error(r.error || '分离失败');
-    toast(mode === 'vocal' ? '人声提取已开始' : mode === 'drums' ? '鼓点提取已开始' : '伴奏生成已开始');
+    toast(r.job && r.job.cached ? '已复用本机分离缓存' : '本地 AI 分轨已开始，请稍候…');
     await loadSeparateJobs();
     if (!startSeparate._timer) startSeparate._timer = setInterval(loadSeparateJobs, 1200);
   } catch (e) { toast(e.message); }
-  finally { btn.disabled = false; }
+  finally { if (btn) btn.disabled = false; }
+}
+
+async function cancelSeparate(id, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/api/separate/' + encodeURIComponent(id) + '/cancel', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    });
+    if (!r.ok) throw new Error(r.error || '取消失败');
+    toast('已取消本地分离任务');
+    await loadSeparateJobs();
+  } catch (e) {
+    toast('取消失败：' + e.message);
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function loadSeparateJobs() {
   try {
     const r = await api('/api/separate');
+    if (r.engine) renderSepEngine(r.engine);
     const jobs = r.jobs || [];
+    const fmtName = f => ({ mp3: 'MP3 320k', wav: 'WAV 16bit', flac: 'FLAC' }[(f || 'mp3').toLowerCase()] || String(f || 'mp3').toUpperCase());
+    const modeLabel = m => ({ vocal: '人声', instrumental: '伴奏', drums: '鼓点' }[m] || m);
     $('sepJobs').innerHTML = jobs.length ? jobs.map(j => {
-      const label = j.mode === 'vocal' ? '人声' : j.mode === 'drums' ? '鼓点' : '伴奏';
+      const fmt = (j.format || 'mp3').toLowerCase();
+      const fmtText = fmtName(fmt);
       const done = j.status === 'done';
-      return `<div class="songRow">
-        <span class="nm">${escapeHtml(j.name || '')}</span>
-        <span class="meta">${label} · ${done ? fmtSize(j.size) : j.status}${j.cached ? ' · 缓存' : ''}${j.error ? ' · ' + escapeHtml(j.error) : ''}</span>
-        ${done ? `<a href="/api/separate/${j.id}/file">下载</a>` : ''}
+      const running = j.status === 'running' || j.status === 'queued';
+      const cancelled = j.status === 'cancelled';
+      const pct = Math.max(0, Math.min(100, Number(j.progress) || 0));
+      const statusLabel = running ? `AI 分离中 ${Math.round(pct)}%` : done ? '已完成' : cancelled ? '已取消' : '失败';
+      const detail = running ? (j.stage || '准备中…') : done ? (j.stage || '完成') : (j.error || j.stage || 'AI 分离失败');
+      const curMode = ['vocal', 'instrumental', 'drums'].includes(j.mode) ? j.mode : 'instrumental';
+      const safeName = String(j.name || 'audio').replace(/[\\/:*?"<>|]/g, '_');
+      const fileSize = m => fmtSize(j.files && j.files[m] ? j.files[m].size : 0);
+      const downloads = ['vocal', 'instrumental', 'drums'].map(m =>
+        `<a href="/api/separate/${encodeURIComponent(j.id)}/file?mode=${m}&download=1" download="${escapeHtml(safeName + '_' + modeLabel(m) + '.' + fmt)}" data-no-embed-nav="1" data-sep-download="${m}">下载${modeLabel(m)} (${fileSize(m)})</a>`
+      ).join('');
+      return `<div class="sepJobRow" data-sep-job="${escapeHtml(j.id)}">
+        <div class="sepJobTop">
+          <span class="nm">${escapeHtml(j.name || '')}</span>
+          <span class="meta">${escapeHtml(fmtText)} · ${statusLabel}${j.cached ? ' · 缓存' : ''}</span>
+          ${running ? `<div class="sepProgress"><i style="width:${pct}%"></i></div>` : ''}
+          <span class="sepSpacer"></span>
+          ${running ? `<button type="button" data-sep-cancel="${escapeHtml(j.id)}">取消</button>` : ''}
+        </div>
+        ${running ? `<div class="meta" style="color:var(--muted,#a3b1c9);font-size:12px;">${escapeHtml(detail)}</div>` : ''}
+        ${(!running && !done) ? `<div class="sepError">${escapeHtml(detail)}</div>` : ''}
+        ${done ? `<div class="sepOutputs">
+          <label>试听 <select data-sep-mode="${escapeHtml(j.id)}">
+            <option value="vocal"${curMode === 'vocal' ? ' selected' : ''}>人声</option>
+            <option value="instrumental"${curMode === 'instrumental' ? ' selected' : ''}>伴奏</option>
+            <option value="drums"${curMode === 'drums' ? ' selected' : ''}>鼓点</option>
+          </select></label>
+          <audio controls preload="metadata" data-sep-audio="${escapeHtml(j.id)}" src="/api/separate/${encodeURIComponent(j.id)}/file?mode=${curMode}"></audio>
+          ${downloads}
+        </div>` : ''}
       </div>`;
-    }).join('') : '<div class="placeholderBox">还没有分离任务。选择歌曲后点“生成伴奏”“提取人声”或“提取鼓点”。</div>';
-    if (!jobs.some(j => j.status === 'running')) {
+    }).join('') : '<div class="placeholderBox">还没有分离任务。选择歌曲后点“一键 AI 分离”，会一次生成人声、伴奏、鼓点三轨。</div>';
+    if (!jobs.some(j => j.status === 'running' || j.status === 'queued')) {
       clearInterval(startSeparate._timer); startSeparate._timer = null;
     }
   } catch (e) { $('sepJobs').textContent = '读取失败：' + e.message; }
@@ -912,12 +1159,24 @@ async function loadDiagnostics() {
   }
 }
 
+function openMedleyStudio() {
+  if (window.FanyuMedleyStudio304 && typeof window.FanyuMedleyStudio304.open === 'function') {
+    try { window.FanyuMedleyStudio304.open(); } catch (e) { toast('打开串烧工坊失败：' + e.message); }
+  } else {
+    toast('串烧工坊脚本未加载，请按 Ctrl+F5 刷新页面重试');
+  }
+}
 function switchTab(tab) {
-  if (tab !== 'medley') stopMedleyPreview();
+  if (tab !== 'medley') {
+    stopMedleyPreview();
+    if (window.FanyuMedleyStudio304 && typeof window.FanyuMedleyStudio304.close === 'function') {
+      try { window.FanyuMedleyStudio304.close(); } catch {}
+    }
+  }
   document.querySelectorAll('.libTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.libPanel').forEach(p => p.hidden = p.id !== 'panel-' + tab);
   if (tab === 'convert') loadConvertJobs();
-  if (tab === 'medley') { loadMedleyJobs(); scheduleMedleyPreview(); }
+  if (tab === 'medley') { loadMedleyJobs(); scheduleMedleyPreview(); setTimeout(openMedleyStudio, 80); }
   if (tab === 'history') loadHistory();
   if (tab === 'separate') loadSeparateJobs();
   if (tab === 'diagnostics') loadDiagnostics();
@@ -925,6 +1184,7 @@ function switchTab(tab) {
 }
 
 document.querySelectorAll('.libTabs button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+if ($('btnOpenMedleyStudio')) $('btnOpenMedleyStudio').addEventListener('click', openMedleyStudio);
 document.addEventListener('click', e => {
   const del = e.target.closest('[data-del]');
   if (del) return deleteLibrarySong(del.dataset.del, del);
@@ -936,8 +1196,21 @@ document.addEventListener('click', e => {
   if (mv) return startMedleyVideo(mv.dataset.medleyVideo);
   const reuse = e.target.closest('[data-reuse-history]');
   if (reuse) return reuseHistory(reuse.dataset.reuseHistory);
+  const sepCancel = e.target.closest('[data-sep-cancel]');
+  if (sepCancel) return cancelSeparate(sepCancel.dataset.sepCancel, sepCancel);
 });
 document.addEventListener('change', e => {
+  const sepMode = e.target.closest('[data-sep-mode]');
+  if (sepMode) {
+    const id = sepMode.dataset.sepMode;
+    const audio = document.querySelector('[data-sep-audio="' + id + '"]');
+    if (audio) {
+      audio.pause();
+      audio.src = '/api/separate/' + encodeURIComponent(id) + '/file?mode=' + encodeURIComponent(sepMode.value);
+      audio.load();
+    }
+    return;
+  }
   const mchk = e.target.closest('.medleyChk');
   if (mchk) { stopMedleyPreview(); scheduleMedleyPreview(); return; }
   const chk = e.target.closest('.batchChk');
@@ -970,8 +1243,27 @@ if ($('btnMedleyClear')) $('btnMedleyClear').addEventListener('click', () => {
 });
 initMedleyArrangerDrag();
 window.addEventListener('resize', () => { if (!$('medleyWaveWrap').hidden) drawMedleyWave(); });
-if ($('btnSepDrums')) $('btnSepDrums').addEventListener('click', () => startSeparate('drums'));
+if ($('btnSepAll')) $('btnSepAll').addEventListener('click', () => startSeparate('instrumental'));
 $('btnScan').addEventListener('click', scan);
+if ($('btnRefreshDrives')) $('btnRefreshDrives').addEventListener('click', async () => {
+  const b = $('btnRefreshDrives');
+  if (b) b.disabled = true;
+  if ($('driveMsg')) $('driveMsg').textContent = '正在检测外接 U 盘 / 移动硬盘…';
+  if ($('driveList')) $('driveList').innerHTML = '<div class="extDriveEmpty">正在检测外接 U 盘 / 移动硬盘…</div>';
+  await loadExternalDrives({ refresh: true, forceMsg: true });
+  if (b) b.disabled = false;
+});
+if ($('btnScanAllDrives')) $('btnScanAllDrives').addEventListener('click', () => scanExternalDrives({ all: true }, $('btnScanAllDrives')));
+if ($('autoExternalDetect')) $('autoExternalDetect').addEventListener('change', e => toggleAutoExternalDetect(e.target.checked));
+if ($('driveList')) $('driveList').addEventListener('click', e => {
+  const btn = e.target.closest('[data-drive-scan]');
+  if (!btn) return;
+  scanExternalDrives({ path: btn.getAttribute('data-drive-scan') }, btn);
+});
+loadExternalDrives({});
+setInterval(() => { if (!document.hidden) loadExternalDrives({}); }, 5000);
+if ($('scanRoot')) $('scanRoot').addEventListener('change', e => { rememberScanRoot(e.target.value); });
+applySavedRoots(readLocalRoots(), { allowEmpty: true });
 $('btnRekordbox').addEventListener('click', () => {
   const ids = [...selectedBatch];
   const url = '/api/library/rekordbox.xml' + (ids.length ? '?ids=' + encodeURIComponent(ids.join(',')) : '');
@@ -1001,9 +1293,7 @@ $('btnBatchClear').addEventListener('click', () => {
 $('btnBatch').addEventListener('click', batchRecognize);
 $('btnMedley').addEventListener('click', startMedley);
 $('btnAnalyze').addEventListener('click', analyzeMedley);
-$('btnSepInst').addEventListener('click', () => startSeparate('instrumental'));
-$('btnSepVocal').addEventListener('click', () => startSeparate('vocal'));
-$('btnSepRefresh').addEventListener('click', loadSeparateJobs);
+if ($('btnSepRefresh')) $('btnSepRefresh').addEventListener('click', loadSeparateJobs);
 $('btnConvert').addEventListener('click', () => startConvert());
 
 async function uploadNcmConvert(file) {

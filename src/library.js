@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { readAudioTags } = require('./audio-tags');
 
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.aiff', '.aif', '.wma']);
 
@@ -61,38 +62,136 @@ function makeStore(dataDir) {
     return crypto.createHash('sha1').update(path.resolve(file)).digest('hex').slice(0, 16);
   }
 
+  const SKIP_DIRS = new Set(['$recycle.bin', 'system volume information', 'recycler', 'node_modules', '.git', '.trashes', '.spotlight-v100', '.fseventsd', 'msocache', 'windows', 'program files', 'program files (x86)', 'appdata']);
+
   function walk(dir, out, depth = 0) {
-    if (depth > 8 || out.length > 20000) return;
+    if (depth > 10 || out.length > 50000) return;
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p, out, depth + 1);
-      else if (e.isFile() && AUDIO_EXT.has(path.extname(e.name).toLowerCase())) out.push(p);
+      if (e.isDirectory()) {
+        // 外接盘根目录常混有回收站/系统目录，跳过避免白扫和权限报错
+        if (SKIP_DIRS.has(e.name.toLowerCase())) continue;
+        walk(p, out, depth + 1);
+      } else if (e.isFile() && AUDIO_EXT.has(path.extname(e.name).toLowerCase())) out.push(p);
     }
   }
 
-  function scan(root) {
-    if (typeof root !== 'string' || !path.isAbsolute(root)) throw new Error('请填写绝对路径');
-    if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error('目录不存在');
-    const files = [];
-    walk(root, files);
+  function rootKey(root) {
+    let s = String(root || '').trim();
+    if (!s) return '';
+    try { s = path.resolve(s); } catch {}
+    if (process.platform === 'win32') s = s.toLowerCase();
+    return s.replace(/[\\/]+$/, '') || s;
+  }
+
+  function cleanRoot(root) {
+    let s = String(root || '').trim();
+    if (s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'"))) {
+      s = s.slice(1, -1).trim();
+    }
+    if (!s || !path.isAbsolute(s)) throw new Error('请填写绝对路径');
+    let abs;
+    try { abs = path.resolve(s); } catch { throw new Error('目录路径无效'); }
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new Error('目录不存在');
+    return abs;
+  }
+
+  function dedupeRoots(input) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of (Array.isArray(input) ? input : [])) {
+      const s = String(raw || '').trim();
+      const k = rootKey(s);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      out.push(s);
+    }
+    return out;
+  }
+
+  /** 扫描偏好：外接 U 盘 / 移动硬盘默认自动检测并扫描进曲库 */
+  function getPrefs() {
     const s = read();
-    if (!s.roots.includes(root)) s.roots.push(root);
+    const p = (s.prefs && typeof s.prefs === 'object') ? s.prefs : {};
+    return { autoDetectExternal: p.autoDetectExternal !== false };
+  }
+  function setPrefs(patch = {}) {
+    const s = read();
+    const next = { ...getPrefs() };
+    if (typeof patch.autoDetectExternal === 'boolean') next.autoDetectExternal = patch.autoDetectExternal;
+    s.prefs = next;
+    if (!Array.isArray(s.roots)) s.roots = [];
+    if (!Array.isArray(s.items)) s.items = [];
+    write(s);
+    return next;
+  }
+
+  function getRoots() {
+    return dedupeRoots(read().roots);
+  }
+
+  /** 只记住曲库文件夹位置（不扫描），已保存过则不会重复写入。 */
+  function rememberRoot(root) {
+    const abs = cleanRoot(root);
+    const s = read();
+    const roots = dedupeRoots(s.roots);
+    const k = rootKey(abs);
+    const hit = roots.findIndex(r => rootKey(r) === k);
+    if (hit >= 0) roots[hit] = abs;
+    else roots.push(abs);
+    s.roots = roots;
+    write(s);
+    return roots;
+  }
+
+  function scan(root) {
+    const rootAbs = cleanRoot(root);
+    const files = [];
+    walk(rootAbs, files);
+    const s = read();
+    if (!Array.isArray(s.roots)) s.roots = [];
+    if (!Array.isArray(s.items)) s.items = [];
+    const rootK = rootKey(rootAbs);
+    const roots = dedupeRoots(s.roots);
+    const rootIdx = roots.findIndex(r => rootKey(r) === rootK);
+    if (rootIdx >= 0) roots[rootIdx] = rootAbs;
+    else roots.push(rootAbs);
+    s.roots = roots;
     let added = 0;
     const now = Date.now();
-    const rootAbs = path.resolve(root);
+    const byId = new Map(s.items.map(x => [x && x.id, x]));
     for (const file of files) {
-      const stat = fs.statSync(file);
+      let stat = null;
+      try { stat = fs.statSync(file); } catch { continue; } // 扫描期间被拔盘/删除的文件直接跳过，不中断整次扫描
+      if (!stat || !stat.isFile()) continue;
       const id = idFor(file);
-      if (s.items.some(x => x.id === id)) continue;
+      const old = byId.get(id);
+      if (old) {
+        const changed = stat.size !== old.size || Math.abs((stat.mtimeMs || 0) - (old.mtime || 0)) > 1000;
+        if (stat.size !== old.size) old.size = stat.size;
+        if (Math.abs((stat.mtimeMs || 0) - (old.mtime || 0)) > 1000) old.mtime = stat.mtimeMs;
+        // 老索引没有音频标签（或文件变了）时补读一次，随机文件名歌曲才能按曲名/歌手匹配
+        if (changed || (!old.title && !old.artist)) {
+          const tags = readAudioTags(file);
+          if (tags.title) old.title = tags.title.slice(0, 240);
+          if (tags.artist) old.artist = tags.artist.slice(0, 160);
+          if (tags.album) old.album = tags.album.slice(0, 160);
+        }
+        continue;
+      }
       const folder = path.dirname(path.resolve(file));
       const hint = `${path.basename(file)} ${path.basename(folder)}`;
-      s.items.push({
+      const tags = readAudioTags(file);
+      const item = {
         id,
         path: file,
         name: path.basename(file),
+        title: tags.title ? tags.title.slice(0, 240) : '',
+        artist: tags.artist ? tags.artist.slice(0, 160) : '',
+        album: tags.album ? tags.album.slice(0, 160) : '',
         ext: path.extname(file).toLowerCase(),
         size: stat.size,
         mtime: stat.mtimeMs,
@@ -103,7 +202,9 @@ function makeStore(dataDir) {
         durationMs: 0,
         bpm: 0,
         musicalKey: ''
-      });
+      };
+      s.items.push(item);
+      byId.set(id, item);
       added++;
     }
     write(s);
@@ -132,6 +233,8 @@ function makeStore(dataDir) {
       })
       .filter(x => {
         if (query && !x.name.toLowerCase().includes(query) && !x.path.toLowerCase().includes(query) &&
+            !String(x.title || '').toLowerCase().includes(query) &&
+            !String(x.artist || '').toLowerCase().includes(query) &&
             !String(x.style || '').toLowerCase().includes(query)) return false;
         if (status && status !== 'all' && x.status !== status) return false;
         if (language && language !== 'all') {
@@ -263,7 +366,7 @@ function makeStore(dataDir) {
     const item = s.items.find(x => x.id === id);
     if (!item) return null;
     if (!patch || typeof patch !== 'object') return item;
-    const textFields = ['projectId', 'status', 'language', 'style', 'sha256', 'lastError'];
+    const textFields = ['projectId', 'status', 'language', 'style', 'sha256', 'lastError', 'audioId'];
     for (const key of textFields) {
       if (typeof patch[key] === 'string') item[key] = patch[key].slice(0, key === 'lastError' ? 300 : 80);
     }
@@ -276,7 +379,7 @@ function makeStore(dataDir) {
     return item;
   }
 
-  return { FILE, scan, list, facets, updateMany, get, update, remove, ensureUploadedSong, AUDIO_EXT, inferLanguage, inferStyle };
+  return { FILE, scan, rememberRoot, getRoots, getPrefs, setPrefs, rootKey, list, facets, updateMany, get, update, remove, ensureUploadedSong, AUDIO_EXT, inferLanguage, inferStyle };
 }
 
 module.exports = { makeStore, AUDIO_EXT, inferLanguage, inferStyle };

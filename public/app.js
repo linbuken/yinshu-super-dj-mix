@@ -548,17 +548,32 @@ el.btnRun.addEventListener('click', async () => {
   try {
     const t0 = performance.now();
     let r;
-    if (isUrl) {
-      r = await api('/api/recognize-url', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-      });
-    } else {
-      const fd = new FormData();
-      fd.append('file', pickedFile, pickedFile.name);
-      fd.append('reuse', el.reuse.checked ? '1' : '0');
-      r = await api('/api/recognize', { method: 'POST', body: fd });
+    let uploadId = '';
+    if (!isUrl) {
+      const up = new FormData(); up.append('file', pickedFile, pickedFile.name);
+      const uploaded = await api('/api/recognition/uploads', { method: 'POST', body: up });
+      if (!uploaded.ok) throw new Error(uploaded.error || '上传音频失败');
+      uploadId = uploaded.audioId;
+    }
+    const queued = await api('/api/recognition/tasks', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(isUrl ? { url } : { audioPath: uploadId, name: pickedFile.name, language: 'zh' }) });
+    if (!queued.ok) throw new Error(queued.error || '无法开始识别');
+    const taskId = queued.task.id;
+    let task = queued.task;
+    try {
+      while (['queued', 'running'].includes(task.status)) {
+        await new Promise(resolve => setTimeout(resolve, 800));
+        const got = await api('/api/recognition/tasks/' + encodeURIComponent(taskId));
+        if (!got.ok) throw new Error(got.error || '无法查询识别状态');
+        task = got.task;
+        setProgress(Math.min(88, Math.max(pct + 1, 25)), task.status === 'queued' ? '服务端排队中…' : '识别中，可保持页面打开…');
+      }
+      if (['ready', 'needs_review'].includes(task.status) && task.result) r = { ...task.result, ok: true, cached: !!task.result.cached };
+      else r = { ok: false, error: task.error || task.message || '识别未完成', code: task.errorCode || task.error || '' };
+    } catch (e) {
+      // 任务可能已完成，不能因此拿同一音频重新提交一次；提示用户刷新任务，不计作普通失败。
+      throw new Error('暂时查不到识别进度。不要重新上传，稍后重试查询即可；原有歌词未改变。');
     }
     clearInterval(timer);
 
@@ -575,7 +590,7 @@ el.btnRun.addEventListener('click', async () => {
     }
 
     if (r.credits) setAccountView({ ...(accountState || {}), credits: r.credits.balance });
-    if (r.cached) toast('缓存命中，本次不扣积分', 'ok');
+    if (r.cached) toast('缓存命中，本次不重复扣费', 'ok');
     else if (r.credits) toast(`识别完成，扣除 ${r.credits.cost} 积分`, 'ok');
 
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
@@ -867,7 +882,7 @@ async function partialRecognize() {
   const oldText = btn ? btn.textContent : '';
   if (btn) btn.textContent = '识别中…';
   try {
-    const r = await api('/api/recognize/partial', {
+    const r = await api('/api/recognition/partial', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ audioId: currentProjectId, startMs: seg.startMs, endMs: seg.endMs })
@@ -2543,6 +2558,12 @@ async function recognizeLiveTrack(key, opts = {}) {
         fixBtn.textContent = '重试识别';
         loadBtn.hidden = true;
         return;
+      } else if (r.code === 'track-not-ready') {
+        toast(r.error || '还没有读取到有效曲目，请先加载并播放歌曲后重试', 'warn');
+        if (meta) meta.textContent = '未读取到有效曲目 · 请先在 rekordbox 加载并播放歌曲';
+        fixBtn.textContent = '重试识别';
+        loadBtn.hidden = true;
+        return;
       } else if (r.code === 'file-missing') {
         const input = document.getElementById('file');
         if (input) input.click();
@@ -2585,7 +2606,7 @@ function openLiveNoFileHelp() {
     m.innerHTML = '<div role="dialog" aria-modal="true" style="max-width:640px;width:100%;max-height:88vh;overflow:auto;background:#131c2c;color:#e8eefc;border:1px solid #2c3d57;border-radius:12px;padding:18px 20px;font-size:13px;line-height:1.7;">'
       + '<div style="display:flex;justify-content:space-between;gap:8px;"><b style="font-size:16px;">没找到这首歌的音频文件</b><button type="button" data-nofile="close" style="border:0;background:none;color:#8b9ab8;font-size:20px;cursor:pointer;">×</button></div>'
       + '<p>读盘软件（Serato / rekordbox）只提供了<b>曲名和歌手</b>，没有提供<b>文件路径</b>；音术在 <b>歌曲库 / 桌面 / 下载 / 音乐</b> 目录里也没找到能对上的音频，所以暂时无法识别歌词。<b>不是识别功能坏了，是缺这首歌的音频文件。</b></p>'
-      + '<p><b>解决方法 1：把音频加入歌曲库（推荐）</b></p><ol style="padding-left:18px;margin:4px 0;"><li>打开「歌曲库」→「歌曲库」页；</li><li>在「扫描目录」选音乐文件夹（如 D:\\Music），点「扫描目录」；</li><li>回到这里点「补歌词 / 重试识别」。</li></ol>'
+      + '<p><b>解决方法 1：把音频加入歌曲库（推荐）</b></p><ol style="padding-left:18px;margin:4px 0;"><li>打开「歌曲库」→「歌曲库」页；</li><li>在「扫描目录」选音乐文件夹（如 D:\\Music），点「扫描目录」——文件夹位置会自动保存在本地，下次无需重复填写；</li><li>回到这里点「补歌词 / 重试识别」。</li></ol>'
       + '<p><b>解决方法 2：把音频放到常用目录</b></p><ol style="padding-left:18px;margin:4px 0;"><li>把音频文件（mp3 / wav / flac / m4a…）复制到 桌面 / 下载 / 音乐 文件夹；</li><li>回到这里点「补歌词 / 重试识别」；音术会按曲名/歌手 + 时长自动匹配。</li></ol>'
       + '<p style="color:#8b9ab8;">也可以在「歌曲库」里对这首歌手动点「识别」，或在当前歌曲下拉框里选择歌曲库中的同名歌曲。</p>'
       + '<div style="display:flex;justify-content:flex-end;gap:8px;"><button type="button" data-nofile="close" style="border:1px solid #2c3d57;background:#1b2940;color:#e8eefc;border-radius:8px;padding:6px 14px;cursor:pointer;">我知道了</button></div>'

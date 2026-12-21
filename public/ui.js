@@ -7,7 +7,7 @@
     if (!document.getElementById('ysFilePickerScript')) {
       var pickerScript = document.createElement('script');
       pickerScript.id = 'ysFilePickerScript';
-      pickerScript.src = '/file-picker.js?v=20261219c';
+      pickerScript.src = '/file-picker.js?v=20261224token1';
       pickerScript.async = false;
       document.head.appendChild(pickerScript);
     }
@@ -129,6 +129,8 @@
   function updateActive() {
     groups.forEach(function (group) {
       var activeIndex = findActiveIndex(group);
+      var parent = document.querySelector('.navLink[data-nav-parent="' + group.id + '"]');
+      if (parent) parent.classList.toggle('has-active', activeIndex >= 0);
       group.items.forEach(function (item, index) {
         var link = document.querySelector('.navLink[data-group="' + group.id + '"][data-index="' + index + '"]');
         if (!link) return;
@@ -154,6 +156,46 @@
     try { localStorage.setItem(NAV_COLLAPSE_KEY, JSON.stringify(list)); } catch (e) {}
   }
 
+  var RAIL_COLLAPSE_KEY = 'yinshu.nav.railCollapsed.v1';
+  function isRailCollapsed() {
+    return root.classList.contains('rail-collapsed');
+  }
+  function setRailCollapsed(collapsed, persist) {
+    collapsed = !!collapsed;
+    root.classList.toggle('rail-collapsed', collapsed);
+    var btn = document.querySelector('.railCollapseBtn');
+    if (btn) {
+      var label = collapsed ? '展开菜单' : '收起菜单';
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+    if (persist) {
+      try { localStorage.setItem(RAIL_COLLAPSE_KEY, collapsed ? '1' : '0'); } catch (e) {}
+    }
+  }
+  function setupRailCollapse() {
+    var rail = document.querySelector('.homeRail');
+    if (!rail) return;
+    var brand = rail.querySelector('.brand');
+    var btn = rail.querySelector('.railCollapseBtn');
+    if (!btn) {
+      btn = el('button', 'railCollapseBtn');
+      btn.type = 'button';
+      btn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>';
+      if (brand) brand.appendChild(btn);
+      else rail.insertBefore(btn, rail.firstChild);
+      btn.addEventListener('click', function () { setRailCollapsed(!isRailCollapsed(), true); });
+    }
+    Array.prototype.forEach.call(rail.querySelectorAll('.railBtn'), function (b) {
+      var text = String(b.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text && !b.title) b.title = text;
+    });
+    var saved = false;
+    try { saved = localStorage.getItem(RAIL_COLLAPSE_KEY) === '1'; } catch (e) {}
+    setRailCollapsed(saved, false);
+  }
+
   function buildNav() {
     var oldNav = document.querySelector('.nav, .railNav');
     if (!oldNav || oldNav.dataset.flatSource === '1') return;
@@ -173,6 +215,7 @@
         parentBtn = el('button', 'navLink navTopLink navParentLink');
         parentBtn.type = 'button';
         parentBtn.dataset.navParent = group.id;
+        parentBtn.title = group.label;
         parentBtn.setAttribute('aria-expanded', String(!isCollapsed));
         if (group.icon && NAV_ICONS[group.icon]) {
           var pIcon = el('span', 'navIcon');
@@ -187,6 +230,14 @@
         subGroup.hidden = isCollapsed;
         container = subGroup;
         parentBtn.addEventListener('click', function () {
+          if (isRailCollapsed()) {
+            var list = loadCollapsedGroups().filter(function (id) { return id !== group.id; });
+            saveCollapsedGroups(list);
+            subGroup.hidden = false;
+            parentBtn.setAttribute('aria-expanded', 'true');
+            setRailCollapsed(false, true);
+            return;
+          }
           var nextCollapsed = !subGroup.hidden;
           subGroup.hidden = nextCollapsed;
           parentBtn.setAttribute('aria-expanded', String(!nextCollapsed));
@@ -214,6 +265,7 @@
           link.appendChild(itemIcon);
         }
         var text = el('span', '', item.label);
+        link.title = item.label;
         link.appendChild(text);
         if (item.note) link.appendChild(el('em', '', item.note));
 
@@ -353,11 +405,13 @@
       if (!a) return;
       var href = a.getAttribute('href');
       if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
-      if (a.target === '_blank') return;
+      if (a.target === '_blank' || a.hasAttribute('download') || a.dataset.noEmbedNav === '1') return;
       var u;
       try { u = new URL(href, location.origin); } catch (e) { return; }
       if (u.origin !== location.origin) return;
       var p = u.pathname.replace(/\/+$/, '') || '/';
+      // 接口下载/音频文件链接交给浏览器原生下载，不能被嵌入壳当成页面导航
+      if (p.indexOf('/api/') === 0) return;
       if (isNewWindowPath(p)) return;
       ev.preventDefault();
       ev.stopPropagation();
@@ -653,11 +707,13 @@
     }
     if (document.querySelector('.fsShell')) {
       buildNav();
+      setupRailCollapse();
       bindStudioNav();
       addThemeSwitch();
       return;
     }
     buildNav();
+    setupRailCollapse();
     addThemeSwitch();
     bindHomeBlinds();
     bindStylePanel();

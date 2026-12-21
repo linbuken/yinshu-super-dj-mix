@@ -84,11 +84,15 @@ function setupPaths() {
     appDataRoot = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
   }
   const baseDir = path.join(appDataRoot, 'YinshuDJ');
-  const dataDir = path.join(baseDir, 'data');
-  const logsDir = path.join(baseDir, 'logs');
+  // 本地调试可用 LYRICLAB_DATA 指定隔离的数据目录；正常启动仍使用 AppData\Roaming\YinshuDJ\data
+  const overrideData = String(process.env.LYRICLAB_DATA || '').trim();
+  const dataDir = overrideData ? path.resolve(overrideData) : path.join(baseDir, 'data');
+  const logsDir = overrideData ? path.join(dataDir, 'logs') : path.join(baseDir, 'logs');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(logsDir, { recursive: true });
-  try { app.setPath('userData', baseDir); } catch (e) {}
+  const electronUserData = overrideData ? path.join(dataDir, 'electron-profile') : baseDir;
+  if (overrideData) fs.mkdirSync(electronUserData, { recursive: true });
+  try { app.setPath('userData', electronUserData); } catch (e) {}
   process.env.LYRICLAB_DATA = dataDir;
   logFile = path.join(logsDir, 'main.log');
   return { baseDir, dataDir, logsDir };

@@ -389,4 +389,22 @@ function deckGroup(id, children) {
   }
 }
 
+/* ---------- 6) rekordbox 系统提示（试用/订阅到期）不得当成曲名 ---------- */
+{
+  assert.equal(mac.isSystemNotice('Trial expires in 25 days.'), true);
+  assert.equal(mac.isSystemNotice('Your trial has expired'), true);
+  assert.equal(mac.isSystemNotice('Subscription will expire in 3 days.'), true);
+  assert.equal(mac.isSystemNotice('试用期还剩 25 天'), true);
+  assert.equal(mac.isSystemNotice('半壶纱(DjZR ProgHouse Remix)'), false);
+  assert.equal(mac.isSystemNotice('让我哭的人是你(Dj练仔 ProgHouse Remix)国会鼓'), false);
+
+  const wf = mac.normalizeNode(capture([]).roots[0].children[0]).frame;
+  // 即便试用提示出现在标题候选区（宽且位于窗口上半部），也不能作为唱盘曲名
+  const all = [mac.normalizeNode(txt('Trial expires in 25 days.', frame(100, 200, 600, 22)))];
+  assert.equal(mac.decksFromGeometry(all, wf, 2), null, '试用提示不能进入几何标题候选');
+  // 底部状态栏的试用提示同样被忽略
+  const allBottom = [mac.normalizeNode(txt('Trial expires in 25 days.', frame(100, 960, 1080, 16)))];
+  assert.equal(mac.decksFromGeometry(allBottom, wf, 2), null, '底部系统提示不能成为曲名');
+}
+
 console.log('rekordbox macOS 富采集与桥接测试：全部通过');

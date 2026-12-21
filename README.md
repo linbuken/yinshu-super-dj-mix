@@ -17,6 +17,17 @@ node src/server.js     :: 或用 npm start
 > ffmpeg 查找顺序：配置 → 环境变量 → `bin/` → `tools/ffmpeg/bin` → PATH。
 > 交付机器上建议用 `npm run fetch-ffmpeg` 自带一份，避免依赖用户环境。
 
+### 本地 AI 人声分离（Demucs htdemucs）
+
+与目标软件一致，使用本地 **Demucs htdemucs** 模型（`955717e8-8726e21a.th`），一次推理输出 **人声 / 伴奏 / 鼓点** 三轨，支持 MP3 320k / WAV 16bit / FLAC、进度、取消与缓存复用：
+
+- 模型目录：`assets/models/demucs/hub/checkpoints/955717e8-8726e21a.th`
+- Windows 运行时：`runtime/demucs/python.exe`（内置 Python + PyTorch + Demucs，约 1.2GB）
+- macOS 需放置对应平台的 Python/PyTorch/Demucs 运行时到 `runtime/demucs/bin/python3`，或通过环境变量外挂：
+  `LYRICLAB_SEPARATION_PYTHON`（或 `FANYU_SEPARATION_PYTHON`）+ `LYRICLAB_SEPARATION_MODEL`（或 `FANYU_SEPARATION_MODEL`，指向模型文件或 hub/checkpoints 目录）
+- 支持音频时长：1 秒～10 分钟（可用 `LYRICLAB_SEPARATION_MAX_SECONDS` 调整上限）；CPU 推理耗时较长。
+- 结果缓存：数据目录 `separated/cache/`；同一首歌同一格式再次分离直接复用缓存。
+
 启动后浏览器打开终端里显示的地址，例如：
 
 ```

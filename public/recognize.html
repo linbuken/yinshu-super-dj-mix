@@ -1,15 +1,15 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';if(window.self!==window.top)document.documentElement.classList.add('embed-mode');if(localStorage.getItem('yinshu.nav.railCollapsed.v1')==='1')document.documentElement.classList.add('rail-collapsed');}catch(e){try{document.documentElement.dataset.theme='dark';}catch(_){}}</script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" /><title>音术 Super DJ Mix · 歌曲识别</title>
 <link rel="stylesheet" href="/home.css" />
 <link rel="stylesheet" href="/theme.css?v=20261219a" />
 <link rel="stylesheet" href="/subpage.css" />
 <link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
-<script src="/ui.js?v=20261218a" defer></script>
-  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+<script src="/ui.js?v=20261226a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261226a" />
 <style>
   .modalMask{position:fixed;inset:0;z-index:2000;background:rgba(4,8,20,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;}
   .modalMask[hidden]{display:none;}
@@ -32,6 +32,20 @@
   .lyricsFoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#2c3951);flex:none;}
   .lyricsFoot .pageHint{flex:1;min-width:120px;}
   @media(max-width:640px){.lyricsRow{grid-template-columns:26px 72px 72px minmax(0,1fr) 30px;gap:5px;}}
+  .extDriveBox{margin-top:10px;padding:10px 12px;border:1px solid var(--line,#2c3951);border-radius:12px;background:rgba(12,20,36,.45);}
+  .extDriveHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+  .extDriveCheck{display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;}
+  .extDriveActions{display:flex;gap:6px;flex-wrap:wrap;}
+  .extDriveList{display:flex;flex-direction:column;gap:6px;margin-top:8px;}
+  .extDriveRow{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);}
+  .extDriveRow .grow{flex:1;min-width:0;}
+  .extDriveRow b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .extDriveRow small{display:block;font-size:11px;color:var(--muted,#a3b1c9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .extDriveEmpty{font-size:12px;color:var(--muted,#a3b1c9);padding:4px 0;line-height:1.6;}
+  .extDriveTag{font-size:10px;padding:2px 6px;border-radius:999px;background:rgba(34,197,94,.16);color:#86efac;white-space:nowrap;}
+  [data-theme="light"] .extDriveBox{background:rgba(241,245,249,.9);}
+  [data-theme="light"] .extDriveRow{background:#fff;border-color:#e2e8f0;}
+  [data-theme="light"] .extDriveTag{background:rgba(22,163,74,.12);color:#15803d;}
 </style>
 </head><body>
 <div class="homeShell">
@@ -95,11 +109,23 @@
 
       <section class="pageCard" id="panelScan">
         <h2>扫描本地曲库</h2>
-        <p class="pageHint" style="margin-bottom:10px">选择或填写音乐文件夹路径，将音频索引进曲库；已存在的文件不会重复添加，识别完成后可直接用于大屏提词。</p>
+        <p class="pageHint" style="margin-bottom:10px">选择或填写音乐文件夹路径，将音频索引进曲库；文件夹位置会保存在本地，下次自动带出。默认自动检测 U 盘 / 移动硬盘（含 USB 移动硬盘）：插上后自动扫描进曲库，也可在下方手动扫描，已存在的文件不会重复添加。</p>
         <div class="inlineForm">
-          <input class="input" id="scanRoot" type="text" placeholder="选择或输入音乐文件夹，例如 D:\Music" spellcheck="false" />
+          <input class="input" id="scanRoot" list="scanRootList" type="text" placeholder="选择或输入音乐文件夹，例如 D:\Music" spellcheck="false" />
+          <datalist id="scanRootList"></datalist>
           <button class="btn ghost" id="btnPickScanRoot" type="button" data-yinshu-pick="folder" data-pick-target="scanRoot" data-pick-title="选择音乐文件夹">选择文件夹</button>
           <button class="btn primary" id="btnScan" type="button">扫描目录</button>
+        </div>
+        <div class="extDriveBox" id="extDriveBox">
+          <div class="extDriveHead">
+            <label class="extDriveCheck"><input id="autoExternalDetect" type="checkbox" checked /> 自动检测并扫描 U 盘 / 移动硬盘（默认开启）</label>
+            <span class="extDriveActions">
+              <button class="btn ghost sm" id="btnScanAllDrives" type="button" hidden>扫描全部外接设备</button>
+              <button class="btn ghost sm" id="btnRefreshDrives" type="button">重新检测外接设备</button>
+            </span>
+          </div>
+          <div class="extDriveList" id="driveList"><div class="extDriveEmpty">正在检测外接 U 盘 / 移动硬盘…</div></div>
+          <p class="pageHint" id="driveMsg" style="margin-top:6px"></p>
         </div>
         <p class="pageHint" id="scanMsg" style="margin-top:10px">还没有扫描记录。</p>
         <div class="quickLinks">
@@ -151,7 +177,7 @@
   </div>
 </div>
 <script src="/subpage.js?v=20261224a"></script>
-<script src="/recognize.js?v=20261223a"></script>
+<script src="/recognize.js?v=20261224drv1"></script>
 <script src="/guide-tour.js?v=20261224b"></script>
 <script src="/brand.js?v=20261222a"></script>
 </body>

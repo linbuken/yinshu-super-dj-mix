@@ -5944,7 +5944,7 @@ ${width} ${height}
           boxes.push({ x: gx - gSize / 2, y: gy - gSize / 2, width: gSize, height: gSize, text: glyphs[gi] });
         }
 
-        // Crimson seal square accent (词动)
+        // Crimson seal square accent (音术)
         var sealSize = Math.max(34, Math.min(46, gSize * 0.62));
         var lastColCount = cols === 2 ? Math.max(1, glyphs.length - split) : glyphs.length;
         var sealX = anchorX - (cols - 1) * colGap - sealSize / 2;
@@ -5958,7 +5958,7 @@ ${width} ${height}
         ctx.font = fontSpec(Math.round(sealSize * 0.42));
         ctx.textAlign = "center";
         ctx.fillStyle = "#fff5e6";
-        ctx.fillText("词动", sealX + sealSize / 2, sealY + sealSize / 2 + 1);
+        ctx.fillText("音术", sealX + sealSize / 2, sealY + sealSize / 2 + 1);
         ctx.restore();
         ctx.restore();
         return boxes;

@@ -18,6 +18,36 @@ function listDirs(dir) {
   } catch (e) { return []; }
 }
 
+function prunePythonRuntime(runtimeDir) {
+  if (!fs.existsSync(runtimeDir)) return;
+  // Windows 的 .lib 仅用于编译链接，运行时只需要 .dll；头文件与 Python 开发库同理
+  const torchLib = path.join(runtimeDir, 'Lib', 'site-packages', 'torch', 'lib');
+  for (const name of (() => { try { return fs.readdirSync(torchLib); } catch (e) { return []; } })()) {
+    if (name.toLowerCase().endsWith('.lib')) rm(path.join(torchLib, name));
+  }
+  for (const rel of [
+    ['Lib', 'site-packages', 'torch', 'include'],
+    ['Lib', 'site-packages', 'torch', 'share'],
+    ['include'],
+    ['libs'],
+    ['Scripts']
+  ]) rm(path.join(runtimeDir, ...rel));
+  // 清理 __pycache__ / .pyc，减少冗余体积
+  const stack = [runtimeDir];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === '__pycache__') rm(full);
+        else stack.push(full);
+      } else if (ent.name.endsWith('.pyc')) rm(full);
+    }
+  }
+}
+
 async function afterPack(context) {
   const platform = context.electronPlatformName;
   const archNum = Number(context.arch);
@@ -38,6 +68,7 @@ async function afterPack(context) {
         rm(path.join(napiDir, d));
       }
     }
+    prunePythonRuntime(path.join(appDir, 'runtime', 'demucs'));
     return;
   }
 

@@ -1,12 +1,11 @@
 'use strict';
 /**
  * rekordbox 现场联动（Windows / macOS）：
- *  - 进程检测：先由常驻探针（单个 powershell 进程）内部用 Get-Process 完成，失败时回退 tasklist
- *  - Windows 下通过常驻探针 tools/rekordbox-probe.ps1 做只读 UI Automation 读取（曲名/歌手/计时 + 节点坐标）
- *  - macOS 下通过 bin/mac-<arch>/rekordbox-probe（Swift Accessibility API）做同样的只读 UI Automation 读取
- *  - 按坐标区分左右盘位：优先采用「计时在变化的那一只盘」的曲名/歌手与进度，避免双盘载歌时选错
+ *  - 进程检测：Windows 用 tasklist，macOS 用 pgrep；多实例返回 multiple_instances 富状态
+ *  - Windows 下通过常驻探针 tools/rekordbox-probe.ps1（PowerShell UIAutomation）输出 rbprobe-tree/v1 富采集树
+ *  - macOS 下通过 bin/mac-<arch>/rekordbox-ax.node（Accessibility 富采集树，不可用时回退 Swift 探针）
+ *  - 两端统一走 src/rekordbox-mac.js 语义多盘解析与桥接：2/4 盘、60 秒保持、进度平滑/seek、状态提示
  *  - 曲目切换做相邻两次一致防抖；探针失败/截断有明确降级
- *  - macOS 探针不可用/未授权时回退窗口标题读取（无播放进度）
  */
 const path = require('node:path');
 const fs = require('node:fs');
@@ -70,11 +69,11 @@ const PS_EXE = fs.existsSync(PS_CANDIDATE) ? PS_CANDIDATE : 'powershell.exe';
 const TASKLIST_CANDIDATE = path.join(SYS_ROOT, 'System32', 'tasklist.exe');
 const TASKLIST_EXE = fs.existsSync(TASKLIST_CANDIDATE) ? TASKLIST_CANDIDATE : 'tasklist';
 const PROBE_BASE_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', PROBE];
-const PROBE_MAX_NODES = 900;
-const PROBE_MAX_MS = 5000;
-// macOS 富采集：4 盘/多窗口语义树需要更多节点预算，仍在原生模块内做 6 秒硬超时
-const MAC_MAX_NODES = 4000;
-const MAC_MAX_MS = 6000;
+// 富采集统一预算：Windows UIA 与 macOS AX 输出同一份 rbprobe-tree/v1（4 盘/多窗口需要更多节点）
+const PROBE_MAX_NODES = 4000;
+const PROBE_MAX_MS = 6000;
+const MAC_MAX_NODES = PROBE_MAX_NODES;
+const MAC_MAX_MS = PROBE_MAX_MS;
 
 /* ------------------------------------------------------------------ *
  * 基础解析
@@ -105,9 +104,12 @@ function parseTasklist(raw) {
     }
   }
   if (!rows.length) return { running: false, windowTitle: '', pid: null };
+  const titled = rows.filter(r => r.windowTitle);
+  if (titled.length > 1) {
+    return { running: true, windowTitle: '', pid: titled[0].pid, multiple: true };
+  }
   // 多个进程时优先有窗口标题的（启动器 / 后台进程通常没有标题）
-  const titled = rows.find(r => r.windowTitle);
-  return titled || rows[0];
+  return titled[0] || rows[0];
 }
 
 function macWindowTitle(pid) {
@@ -225,7 +227,7 @@ function nodeBox(nodes) {
 }
 
 function isNoiseText(s) {
-  return !s || UI_NOISE.test(s) || /Button$|Button\b/.test(s);
+  return !s || UI_NOISE.test(s) || /Button$|Button\b/.test(s) || macExtract.isSystemNotice(s);
 }
 
 /** DJ 曲库常见脏数据：ID3 artist 字段填的是站点 URL（如 www.51mix.com），不能当歌手用 */
@@ -236,6 +238,7 @@ function isUrlLikeArtist(s) {
 
 function cleanTrackLine(input) {
   let s = String(input || '').trim();
+  if (macExtract.isSystemNotice(s)) return '';
   // 去掉 rekordbox 列表/曲目名里的序号和标签，例如 "06.【Pr】 周杰伦 - 夜曲" → "周杰伦 - 夜曲"
   for (let i = 0; i < 3; i++) {
     const before = s;
@@ -530,7 +533,10 @@ function ensureWorker() {
       const s = String(line || '').trim();
       if (!s.startsWith('{')) return;
       let obj;
-      try { obj = normalizeProbeResult(JSON.parse(s)); } catch { return; }
+      try {
+        const raw = JSON.parse(s);
+        obj = raw && raw.schema === 'rbprobe-tree/v1' ? macProbeResult(raw, 0) : normalizeProbeResult(raw);
+      } catch { return; }
       const p = workerPending;
       if (!p) return;
       finishWorkerPending(obj);
@@ -622,9 +628,9 @@ process.once('exit', () => {
 
 /* ---- 单次探针（同步 / 异步，用于兜底与测试） ---- */
 let probeCache = { key: '', at: 0, result: null };
-const PROBE_TTL = 1000;
-// macOS 富采集采样间隔 650ms：缓存 TTL 必须明显小于采样间隔，避免拿上一帧重复计算速率
-const MAC_PROBE_TTL = 250;
+const PROBE_TTL = 250;
+// 富采集采样间隔 650ms：缓存 TTL 必须明显小于采样间隔，避免拿上一帧重复计算速率
+const MAC_PROBE_TTL = PROBE_TTL;
 
 function macProbeArgs(pid) {
   return [String(Number(pid) || 0), String(MAC_MAX_NODES), String(MAC_MAX_MS)];
@@ -651,6 +657,8 @@ function flattenCaptureForLegacy(capture) {
       const item = {
         t: t.slice(0, 240), x: Math.round(n.frame.x), y: Math.round(n.frame.y),
         w: Math.round(n.frame.width), h: Math.round(n.frame.height), off: false,
+        // 推子/旋钮识别依赖控件的辅助说明文本（Channel Fader: / CROSSFADER: / Master Volume: 等）
+        help: String(n.description || n.help || ''),
         role: n.role, value: n.value, title: n.title, id: n.identifier, desc: n.description
       };
       nodes.push(item);
@@ -810,8 +818,8 @@ function runProbe(pid) {
       ...PROBE_BASE_ARGS,
       '-TargetPid', String(Number(pid) || 0),
       '-MaxNodes', String(PROBE_MAX_NODES), '-MaxMs', String(PROBE_MAX_MS)
-    ], { encoding: 'utf8', timeout: 14000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
-    result = probeResultFromStdout(out);
+    ], { encoding: 'utf8', timeout: 14000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+    result = macProbeResult(out, pid);
   } catch (e) {
     result = emptyProbe('read_error', { running: true, error: e.message });
   }
@@ -907,10 +915,10 @@ function runProbeAsync(pid, cb) {
     ...PROBE_BASE_ARGS,
     '-TargetPid', String(Number(pid) || 0),
     '-MaxNodes', String(PROBE_MAX_NODES), '-MaxMs', String(PROBE_MAX_MS)
-  ], { encoding: 'utf8', timeout: 14000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+  ], { encoding: 'utf8', timeout: 14000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
     let result;
     if (err) result = emptyProbe('read_error', { running: true, error: err.message });
-    else result = probeResultFromStdout(stdout);
+    else result = macProbeResult(stdout, pid);
     probeCache = { key, at: Date.now(), result };
     cb(result);
   });
@@ -972,10 +980,11 @@ function createBridge(options = {}) {
   let richLayoutMode = '';
   let richAppVersion = '';
 
-  const SCAN_ACTIVE_MS = 650;
+  const SCAN_ACTIVE_MS = 150;
   const SCAN_DETECT_MS = 1400;
   const DEMAND_TTL_MS = 15000;
-  const FAIL_CLEAR_MS = IS_MAC ? 60000 : 10000;
+  // Windows / macOS 统一 60 秒保持期，与 RICH_HOLD_MS 对齐
+  const FAIL_CLEAR_MS = 60000;
   const RICH_HOLD_MS = 60000;
 
   function resetLiveState() {
@@ -1075,6 +1084,7 @@ function createBridge(options = {}) {
     const truncated = !!(res && res.truncated);
     if (cand && cand.title) {
       const key = normKey((cand.artist || '') + '|' + cand.title);
+      const clockDur = lastClk && Number(lastClk.duration) > 0 ? Number(lastClk.duration) : 0;
       const info = {
         raw: cand.raw || ((cand.artist ? cand.artist + ' - ' : '') + cand.title),
         artist: cand.artist || '',
@@ -1083,25 +1093,45 @@ function createBridge(options = {}) {
         side: (opts && opts.pickedSide != null) ? opts.pickedSide : null
       };
       if (stableTrack && stableTrack.key === key) {
-        stableTrack = Object.assign({}, info, { at, firstAt: stableTrack.firstAt, side: info.side != null ? info.side : (stableTrack.side != null ? stableTrack.side : null) });
+        // 同一曲名保持期间：若活跃时钟时长突然变成另一首（切歌瞬间旧曲名还没刷新），先保留原时长，
+        // 让 refresh 输出“切换中”，等新曲名到达后再一起切换；持续超过 1.8 秒才认为是同一首的真实时长更新。
+        const prevDur = Number(stableTrack.duration) || 0;
+        const mismatch = !!(prevDur > 0 && clockDur > 0 && Math.abs(prevDur - clockDur) > 1.0);
+        let nextDur = clockDur || prevDur || null;
+        let mismatchSince = 0;
+        if (mismatch) {
+          const since = Number(stableTrack.durMismatchSince) || 0;
+          if (since && at - since > 1800) {
+            nextDur = clockDur;
+            mismatchSince = 0;
+          } else {
+            nextDur = prevDur;
+            mismatchSince = since || at;
+          }
+        }
+        stableTrack = Object.assign({}, info, {
+          at, firstAt: stableTrack.firstAt,
+          side: info.side != null ? info.side : (stableTrack.side != null ? stableTrack.side : null),
+          duration: nextDur, durMismatchSince: mismatchSince
+        });
         pendingTrack = null;
         return;
       }
       // 首次识别直接采用，避免连接后等待过久
       if (!stableTrack && !truncated) {
-        stableTrack = Object.assign({}, info, { at, firstAt: at });
+        stableTrack = Object.assign({}, info, { at, firstAt: at, duration: clockDur || null, durMismatchSince: 0 });
         pendingTrack = null;
         return;
       }
       if (truncated) return; // 截断时降级：不切换曲目
       // 时钟在走且候选与时钟同侧：这是「正在播这首歌」的强证据，跳过两次一致防抖
       if (opts && opts.forceAdopt && !truncated) {
-        stableTrack = Object.assign({}, info, { at, firstAt: at });
+        stableTrack = Object.assign({}, info, { at, firstAt: at, duration: clockDur || null, durMismatchSince: 0 });
         pendingTrack = null;
         return;
       }
       if (pendingTrack && pendingTrack.key === key) {
-        stableTrack = Object.assign({}, info, { at, firstAt: at });
+        stableTrack = Object.assign({}, info, { at, firstAt: at, duration: clockDur || null, durMismatchSince: 0 });
         pendingTrack = null;
       } else {
         pendingTrack = { key, info, at };
@@ -1219,7 +1249,7 @@ function createBridge(options = {}) {
 
   function updateRichDeck(index, d, res, sampleAt, at, truncated) {
     const title = String(d.title || '').trim();
-    if (!title) return null;
+    if (!title || macExtract.isSystemNotice(title)) return null;
     const artist = String(d.artist || d.artist_line || '').trim();
     const key = normKey(artist + '|' + title);
     const prev = richDecks[index];
@@ -1324,6 +1354,14 @@ function createBridge(options = {}) {
     lastClkSide = null; clkHistory = []; prevClocks = []; noClockStreak = 0;
   }
 
+  /** 推子跟随：Mixer 面板打开时从 help/description 标识的 Slider 读取当前值；面板关闭则保持旧值并累计老化 */
+  function applyFadersFromNodes(nodes, at) {
+    const faders = parseFaders(nodes, at);
+    if (faders) { lastFaders = faders; faderStreak = 0; }
+    else if (lastFaders) { lastFaders = Object.assign({}, lastFaders, { at: lastFaders.at, stale: true }); faderStreak++; }
+    else { faderStreak = 0; }
+  }
+
   function processRichProbeResult(res, at) {
     const captureStatus = String(res.captureStatus || '');
     const okCapture = captureStatus === 'ready' || captureStatus === 'fields_unreadable';
@@ -1346,6 +1384,8 @@ function createBridge(options = {}) {
     const sampledAt = Number.isFinite(sampledRaw) && Math.abs(sampledRaw - at) < 60000 ? sampledRaw : at;
     if (res.layoutMode) richLayoutMode = res.layoutMode;
     if (res.appVersion) richAppVersion = res.appVersion;
+    // 富采集同样要更新混音面板推子，否则 Windows/macOS 快照里的 fader 恒为 null
+    applyFadersFromNodes(res.nodes, at);
 
     if (!okCapture) {
       const st = captureStatus || 'read_error';
@@ -1449,10 +1489,7 @@ function createBridge(options = {}) {
     const midX = Number.isFinite(minX) && minX !== maxX ? (minX + maxX) / 2 : screenW / 2;
     const clocks = parseDeckClocks(pool);
     // 推子跟随：Mixer 面板打开时从 helpText 标识的 Slider 读取当前值；面板关闭则保持旧值并累计老化
-    const faders = parseFaders(pool, at);
-    if (faders) { lastFaders = faders; faderStreak = 0; }
-    else if (lastFaders) { lastFaders = Object.assign({}, lastFaders, { at: lastFaders.at, stale: true }); faderStreak++; }
-    else { faderStreak = 0; }
+    applyFadersFromNodes(pool, at);
     let active = chooseActiveClock(clocks, at, midX);
     const picked = pickTrackFromNodes(pool, active);
     if (!active && clocks.length) {
@@ -1584,7 +1621,7 @@ function createBridge(options = {}) {
       if (base.multiple && kind !== 'detect') {
         cb(normalizeProbeResult({
           status: 'read_error', running: true, pid: base.pid || null, windowTitle: '',
-          source: 'ax', captureSchema: 'rbprobe-tree/v1', captureStatus: 'multiple_instances',
+          source: IS_MAC ? 'ax' : 'uia', captureSchema: 'rbprobe-tree/v1', captureStatus: 'multiple_instances',
           deckStatus: 'multiple_instances', reason: '发现多个 rekordbox 实例，已暂停读取', code: 'multiple_instances',
           decks: [], deckStates: [], nodes: [], texts: [], permission: true
         }));
@@ -1768,12 +1805,19 @@ function createBridge(options = {}) {
     }
     const probeOk = !!(uia && uia.status === 'ok');
     const pos0 = lastClk;
-    // 混叠保护（实测双盘换歌）：时钟已切到另一盘（哪怕首个点 rate 还没算出）、曲名还停在旧盘时，
-    // 不输出「旧曲名+新盘进度」的错误组合，宁可显示切换中等待曲名追上。
-    const clkDeckMismatch = !!(pos0 && lastClkSide != null
+    // 混叠保护（实测双盘/单盘换歌）：时钟已切到另一盘或总时长明显变成另一首、曲名还停在旧曲时，
+    // 不输出「旧曲名+新歌进度/时长」的错误组合，宁可显示切换中等待曲名追上。
+    const clkSideMismatch = !!(pos0 && lastClkSide != null
       && stableTrack && stableTrack.side != null && lastClkSide !== stableTrack.side);
-    const useUia = !!(stableTrack && stableTrack.title) && !clkDeckMismatch;
-    const finalInfo = clkDeckMismatch ? { artist: '', title: '' } : (useUia ? { artist: stableTrack.artist || '', title: stableTrack.title || '' } : info);
+    const clkDurMismatch = !!(pos0 && stableTrack
+      && Number(stableTrack.duration) > 0 && Number(pos0.duration) > 0
+      && Math.abs(Number(stableTrack.duration) - Number(pos0.duration)) > 1.0);
+    const clkDeckMismatch = !!(clkSideMismatch || clkDurMismatch);
+    const useUia = !!(stableTrack && stableTrack.title && !macExtract.isSystemNotice(stableTrack.title)) && !clkDeckMismatch;
+    let finalInfo = clkDeckMismatch ? { artist: '', title: '' } : (useUia ? { artist: stableTrack.artist || '', title: stableTrack.title || '' } : info);
+    if (macExtract.isSystemNotice(finalInfo.title) || macExtract.isSystemNotice(finalInfo.artist)) {
+      finalInfo = { artist: '', title: '' };
+    }
     const pos = lastClk;
     const meta = lastProbeMeta || {};
     const pending = !uia && !lastProbeMeta;

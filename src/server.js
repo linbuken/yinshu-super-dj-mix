@@ -31,11 +31,15 @@ const { makeStore: makeAccountStore } = require('./account');
 const { makeStore: makeMaterialStore } = require('./materials');
 const { createBridge: createSeratoBridge } = require('./serato');
 const { createBridge: createRekordboxBridge, probeInfo: rekordboxProbeInfo } = require('./rekordbox');
+const { isSystemNotice } = require('./rekordbox-mac');
 const { makeStore: makeLibraryStore } = require('./library');
+const externalDrives = require('./external-drives');
+const { readAudioTags } = require('./audio-tags');
 const { makeConverter } = require('./convert');
 const { makeMedley } = require('./medley');
 const { makeSeparator } = require('./separate');
 const { mergeTimelines, toLrc } = require('./medley-lyrics');
+const { syncLiveLyrics } = require('./live-lyrics-bridge');
 const { makeScreen } = require('./screen');
 const { makeTrackBindings, keyForPath: trackKeyForPath, keyForTrack: trackKeyForTrack } = require('./track-bindings');
 const { makeFeedbackStore } = require('./feedback');
@@ -50,6 +54,7 @@ const { makeSongbook } = require('./songbook');
 const { makeCloud } = require('./cloud');
 const { pickNative } = require('./native-picker');
 const asrAdapter = require('./asr-adapter');
+const { createRecognitionService, normalizeServerTimeline } = require('./recognition-service');
 const { zipStore } = require('./zip');
 const { makeCache } = require('./cache');
 const { makeHistory } = require('./recognition-history');
@@ -404,11 +409,12 @@ function resolveActiveLivePayload(payload) {
   if (!hit) return null;
   if (hit.source === 'serato') {
     const ser = hit.data || {};
+    const cleaned = cleanLiveArtist(ser.title, ser.artist);
     return {
       source: 'serato',
       file: String((ser.deck && ser.deck.file) || ser.file || '').trim(),
-      title: String(ser.title || '').trim(),
-      artist: String(ser.artist || '').trim()
+      title: cleaned.title,
+      artist: cleaned.artist
     };
   }
   const rb = hit.data || {};
@@ -465,6 +471,28 @@ function noteLivePresence(payload) {
   };
 }
 
+/**
+ * 清理现场曲库脏数据：Serato/rekordbox 的 ID3 artist 字段常是站点 URL（如 www.51mix.com），
+ * 而曲名里其实带「歌手 - 歌名」。artist 像网址时改用曲名拆分，避免按脏歌手匹配不到歌词。
+ * 与 rekordbox 的 isUrlLikeArtist 同一判据，保持两个读盘软件一致。
+ */
+function cleanLiveArtist(title, artist) {
+  const t = String(title || '').trim();
+  const a = String(artist || '').trim();
+  const urlLike = /^(?:https?:\/\/|www\.)/i.test(a) || /\.(?:com|cn|net|org|top|vip|xyz|me|cc)\b/i.test(a);
+  // 用 new RegExp 构建，避免源码里直接写 en/em 破折号字符带来的解析歧义
+  const dashRe = new RegExp('\\s+[' + '-\\u2013\\u2014' + ']\\s+');
+  if (urlLike && dashRe.test(t)) {
+    const parts = t.split(dashRe).map(x => x.trim()).filter(Boolean);
+    if (parts.length >= 2 && parts[0].length <= 40) {
+      // 去掉 DJ 曲库常见的前缀标签（【51Mix独家】、[xxx]、序号），与 rekordbox 清洗一致
+      let artist = parts[0].replace(/^[\[【][^\]】]{1,12}[\]】]\s*/, '').replace(/^\d{1,3}\s*[.、:：)）]\s*/, '').trim();
+      return { artist: artist || parts[0], title: parts.slice(1).join(' - ') };
+    }
+  }
+  return { artist: a, title: t };
+}
+
 /** 组装「现场状态」（serato + rekordbox），供 SSE 与 /api/live 共用 */
 function buildLivePayload() {
   const s = serato.refresh();
@@ -476,7 +504,10 @@ function buildLivePayload() {
   const merged = { ...s, remote: rem };
   if (rem.connected) {
     const active = rem.deck && (rem.deck.ready || rem.deck.title || rem.deck.artist || rem.deck.file) ? rem.deck : null;
-    if (active) Object.assign(merged, { title: active.title, artist: active.artist, file: active.file || '', deck: active, deckIndex: rem.deckIndex, selection: rem.selection, decks: rem.decks });
+    if (active) {
+      const cleaned = cleanLiveArtist(active.title, active.artist);
+      Object.assign(merged, { title: cleaned.title, artist: cleaned.artist, file: active.file || '', deck: active, deckIndex: rem.deckIndex, selection: rem.selection, decks: rem.decks });
+    }
     merged.connected = true;
     merged.running = true;
   }
@@ -485,6 +516,10 @@ function buildLivePayload() {
     Object.assign(merged, { title: '', artist: '', file: '', windowTitle: '', deck: null, decks: [], deckIndex: 0, trackSource: 'none' });
   }
   const rbState = rekordbox.refresh();
+  // rekordbox 试用/订阅提醒等系统提示不能当曲目透出（否则前端会拿它去匹配本地音频报 no-deck-file）
+  if (rbState && (isSystemNotice(rbState.title) || isSystemNotice(rbState.artist))) {
+    try { Object.assign(rbState, { title: '', artist: '', deck: null, decks: [], deckIndex: 0, trackSource: 'none' }); } catch {}
+  }
   merged.playing = !!(merged.deck && Number(merged.deck.rate) > 0.15);
   rbState.playing = !!(rbState.deck && Number(rbState.deck.rate) > 0.15);
   const payload = { serato: merged, rekordbox: rbState };
@@ -496,12 +531,13 @@ function buildLivePayload() {
 
 function startSseLoops() {
   if (sseHeartbeat) return;
-  // 心跳：防浏览器/代理把长连接判超时（20 秒一次）
+  // 心跳：防浏览器/代理把长连接判超时，同时给大屏做 SSE 半开连接看门狗（带事件名，页面可感知）
   sseHeartbeat = setInterval(() => {
-    for (const res of sseClients) { try { res.write(': ping\n\n'); } catch {} }
-  }, 20000);
+    const line = 'event: ping\ndata: ' + Date.now() + '\n\n';
+    for (const res of sseClients) { try { res.write(line); } catch {} }
+  }, 3000);
   if (sseHeartbeat.unref) sseHeartbeat.unref();
-  // 现场状态：每 2 秒推一次（原来大屏每 2 秒发 1 个请求，现在服务端主动推）
+  // 现场状态：高频推一次（更低的切歌发现延迟）
   sseLiveTimer = setInterval(() => {
     if (!sseClients.size) return;
     try {
@@ -526,7 +562,7 @@ function startSseLoops() {
         sseBroadcast('live', payload);
       }
     } catch {}
-  }, 2000);
+  }, 300);
   if (sseLiveTimer.unref) sseLiveTimer.unref();
   // 互动广播：每 4 秒集中拉一次云端，发现新礼物 / 新点歌即推送给现场页与大屏
   sseInteractTimer = setInterval(() => { pollInteractBroadcast().catch(() => {}); }, 4000);
@@ -545,6 +581,11 @@ const MAX_UPLOAD = 300 * 1024 * 1024; // 300MB
 const MAX_RECOGNIZE = 2;              // 同时最多两个识别任务，避免打爆内存/带宽
 let recognizeActive = 0;
 
+/** 服务端任务是 task id 的唯一真源；本地只持久化幂等键映射。 */
+let recognitionService = null;
+const managedRecognition = () => recognitionService ||
+  (recognitionService = createRecognitionService({ client: cloud,
+    jobMapFile: path.join(config.DATA_DIR, 'recognition-job-keys.json') }));
 /** 识别并发闸门：与 recognizeSource 共用，批量识别必须走同一道闸 */
 function acquireRecognitionSlot() {
   if (recognizeActive >= MAX_RECOGNIZE) return false;
@@ -637,6 +678,73 @@ const library = makeLibraryStore(config.DATA_DIR);
 const converter = makeConverter(config.DATA_DIR);
 const medley = makeMedley(config.DATA_DIR);
 const separator = makeSeparator(config.DATA_DIR);
+/* 目标同款「一键自动串烧工坊」（音术 3.0.4 引擎）：分析 / 编排 / 试听 / 流式 DSP 导出 */
+const MEDLEY_STUDIO_DIR = process.env.LYRICLAB_MEDLEY_DIR
+  ? path.resolve(process.env.LYRICLAB_MEDLEY_DIR)
+  : path.join(config.DATA_DIR, 'medley-studio');
+const medleyStudioFF = audio.locate(config.readConfig().app);
+const MEDLEY_LIVE_LYRICS_DIR = path.join(MEDLEY_STUDIO_DIR, '.live-lyrics');
+let medleyLyricsIndex = new Map();
+function refreshMedleyLyricsBridge() {
+  try {
+    const r = syncLiveLyrics(config.DATA_DIR, MEDLEY_LIVE_LYRICS_DIR);
+    if (r && r.index) medleyLyricsIndex = r.index;
+  } catch (e) { /* 桥接失败不影响串烧主流程 */ }
+  return medleyLyricsIndex;
+}
+refreshMedleyLyricsBridge();
+const medleyAi = require('./medley-ai.cjs').makeMedleyAi({
+  outputDir: MEDLEY_STUDIO_DIR,
+  dataDir: config.DATA_DIR,
+  ffmpegBin: medleyStudioFF.ffmpeg,
+  trackChild: child => { try { globalThis.__fanyuTrackChild?.(child); } catch {} }
+});
+const medleyStudio304 = require('./medley-studio304.cjs').createMedleyStudio304({
+  outputDir: MEDLEY_STUDIO_DIR,
+  ffmpegBin: medleyStudioFF.ffmpeg,
+  ffprobeBin: medleyStudioFF.ffprobe,
+  liveLyricsDirs: [MEDLEY_LIVE_LYRICS_DIR, path.join(config.DATA_DIR, '.live-lyrics')],
+  apiToken: null,
+  reply: json,
+  medleyAi,
+  resolveAsset: id => { try { const s = library.get(String(id || '')); return s && s.path ? { path: s.path } : null; } catch { return null; } },
+  getSearchRoots: () => { try { return library.getRoots(); } catch { return []; } },
+  getLibrarySongs: () => {
+    try {
+      const idx = refreshMedleyLyricsBridge();
+      return library.list().filter(s => s && s.path).slice(0, 150).map(s => {
+        const hit = idx.get(String(s.path).toLowerCase()) || {};
+        return {
+          path: s.path,
+          fileName: path.basename(s.path),
+          title: hit.title || s.name || path.basename(s.path, path.extname(s.path)),
+          artist: hit.artist || s.artist || '',
+          lyricsCount: Number(hit.lyricsCount || s.lyricsCount || s.lineCount || 0),
+          updatedAt: Number(hit.updatedAt || s.updatedAt || s.mtimeMs || 0)
+        };
+      });
+    } catch { return []; }
+  },
+  getVideoMaterials: () => {
+    try {
+      return materials.list().map(m => {
+        const f = materials.fileOf(m.id);
+        if (!f || !/\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f)) return null;
+        return {
+          id: m.id,
+          title: m.title || m.id,
+          seconds: Number(m.seconds) || 0,
+          style: m.style || '',
+          badge: m.badge || '',
+          owned: !!m.owned,
+          price: Number(m.price) || 0,
+          thumbUrl: m.thumbUrl || '',
+          path: f
+        };
+      }).filter(Boolean);
+    } catch { return []; }
+  }
+});
 const screen = makeScreen(config.DATA_DIR);
 const trackBindings = makeTrackBindings(config.DATA_DIR);
 const songbook = makeSongbook(config.DATA_DIR, projects, { library });
@@ -660,6 +768,160 @@ const castStore = makeCastStore(config.DATA_DIR);
 const hls = makeHls(config.DATA_DIR, { ffmpeg: audio.locate(config.readConfig().app).ffmpeg });
 const setlist = makeSetlist(config.DATA_DIR);
 const referenceStore = lyricReference.makeReferenceStore(config.DATA_DIR);
+
+/* ---------- 外接 U 盘 / 移动硬盘：默认自动检测 + 自动扫描进曲库 ---------- */
+const externalScanState = {
+  watcherStarted: false,
+  checking: false,
+  pending: false,
+  drives: [],
+  at: 0,
+  autoScanned: new Map(),
+  lastScan: null,
+  quickRoots: new Set()
+};
+function externalDriveKey(d) {
+  return [String((d && d.path) || '').toLowerCase(), String((d && d.serial) || '').toLowerCase(), String((d && d.size) || '0')].join('|');
+}
+function externalDriveLabel(d) {
+  return String((d && (d.label || d.name || d.model)) || (d && d.path) || '外接设备');
+}
+function externalScanDrive(d, opts = {}) {
+  let r;
+  try { r = library.scan(d.path); } catch (e) { r = { error: (e && e.message) || '扫描失败' }; }
+  const ok = !!(r && !r.error);
+  const entry = {
+    at: Date.now(), path: d.path || '', label: externalDriveLabel(d), auto: !!opts.auto, ok,
+    scanned: Number(r && r.scanned) || 0, added: Number(r && r.added) || 0,
+    total: Number(r && r.total) || 0, error: (r && r.error) || ''
+  };
+  externalScanState.lastScan = entry;
+  if (ok) externalScanState.autoScanned.set(externalDriveKey(d), entry.at);
+  try { sseBroadcast('library', { type: 'external-scanned', ...entry }); } catch {}
+  return entry;
+}
+function enrichExternalDrives(drives) {
+  const roots = library.getRoots();
+  const rootKeys = new Set(roots.map(r => library.rootKey(r)));
+  let items = [];
+  try { items = library.list(); } catch {}
+  return (Array.isArray(drives) ? drives : []).map(d => {
+    const base = String(d.path || '');
+    const normBase = process.platform === 'win32' ? base.toLowerCase() : base;
+    const prefix = normBase.endsWith('\\') || normBase.endsWith('/') ? normBase : normBase + (process.platform === 'win32' ? '\\' : '/');
+    let count = 0;
+    for (const x of items) {
+      if (!x || !x.path) continue;
+      let p = String(x.path);
+      if (process.platform === 'win32') p = p.toLowerCase();
+      if (p === normBase.replace(/\\$/, '') || p.startsWith(prefix)) count++;
+    }
+    return {
+      ...d,
+      label: externalDriveLabel(d),
+      sizeText: externalDrives.formatBytes(d.size),
+      freeText: externalDrives.formatBytes(d.free),
+      count,
+      inRoots: rootKeys.has(library.rootKey(d.path)),
+      lastScannedAt: externalScanState.autoScanned.get(externalDriveKey(d)) || 0
+    };
+  });
+}
+async function getExternalDrivesPayload(opts = {}) {
+  let res;
+  try {
+    res = opts.force
+      ? await externalDrives.listExternalDrives({ force: true })
+      : await externalDrives.listExternalDrives({ maxAgeMs: Number(opts.maxAgeMs) || 15000 });
+  } catch (e) {
+    res = { ok: false, platform: process.platform, drives: [], error: (e && e.message) || String(e), at: Date.now() };
+  }
+  externalScanState.drives = Array.isArray(res.drives) ? res.drives : [];
+  externalScanState.at = Number(res.at) || Date.now();
+  return {
+    ok: true,
+    platform: res.platform || process.platform,
+    drives: enrichExternalDrives(externalScanState.drives),
+    prefs: library.getPrefs(),
+    lastScan: externalScanState.lastScan,
+    error: res.error || ''
+  };
+}
+async function refreshExternalDrivesAndAutoScan(reason = 'manual') {
+  if (externalScanState.checking) { externalScanState.pending = true; return null; }
+  externalScanState.checking = true;
+  try {
+    const res = await externalDrives.listExternalDrives({ force: true });
+    const drives = Array.isArray(res.drives) ? res.drives : [];
+    externalScanState.drives = drives;
+    externalScanState.at = Number(res.at) || Date.now();
+    const presentKeys = new Set(drives.map(externalDriveKey));
+    const presentPaths = new Set(drives.map(d => String(d.path || '').toLowerCase().replace(/[\\/]+$/, '')));
+    for (const k of [...externalScanState.autoScanned.keys()]) {
+      const p = String(k.split('|')[0] || '').replace(/[\\/]+$/, '');
+      if (!presentKeys.has(k) && !presentPaths.has(p)) externalScanState.autoScanned.delete(k);
+    }
+    const prefs = library.getPrefs();
+    if (prefs.autoDetectExternal !== false) {
+      for (const d of drives) {
+        const k = externalDriveKey(d);
+        if (externalScanState.autoScanned.has(k)) continue;
+        externalScanState.autoScanned.set(k, Date.now());
+        await new Promise(r => setImmediate(r));
+        try {
+          const entry = externalScanDrive(d, { auto: true });
+          if (entry.error) externalScanState.autoScanned.delete(k);
+          if (reason === 'startup' || entry.error || entry.added || entry.scanned) {
+            console.log(`[library] ${reason === 'startup' ? '检测到外接设备' : '外接设备有变化'} ${d.path}（${externalDriveLabel(d)}）：发现 ${entry.scanned} 个音频，新增 ${entry.added} 首${entry.error ? '，' + entry.error : ''}`);
+          }
+        } catch (e) {
+          externalScanState.autoScanned.delete(k);
+          console.warn('[library] 外接设备扫描失败', d.path, (e && e.message) || e);
+        }
+      }
+    }
+    return { res, drives: enrichExternalDrives(drives) };
+  } catch (e) {
+    return null;
+  } finally {
+    externalScanState.checking = false;
+    if (externalScanState.pending) {
+      externalScanState.pending = false;
+      setTimeout(() => { refreshExternalDrivesAndAutoScan('deferred').catch(() => {}); }, 400).unref?.();
+    }
+  }
+}
+function startExternalDriveWatcher() {
+  if (externalScanState.watcherStarted) return;
+  externalScanState.watcherStarted = true;
+  externalScanState.quickRoots = new Set(externalDrives.quickMountRoots());
+  // 启动后先完整检测一次（已插着的 U 盘 / 移动硬盘直接识别并索引）
+  setTimeout(() => { refreshExternalDrivesAndAutoScan('startup').catch(() => {}); }, 1800).unref?.();
+  let triggerTimer = null;
+  const triggerRefresh = (reason) => {
+    if (triggerTimer) return;
+    triggerTimer = setTimeout(() => {
+      triggerTimer = null;
+      refreshExternalDrivesAndAutoScan(reason).catch(() => {});
+    }, 900);
+    if (triggerTimer.unref) triggerTimer.unref();
+  };
+  // 只读盘符 / /Volumes 的轻量探测：插入或拔出后 1.5 秒内发现，再触发完整识别
+  const quick = setInterval(() => {
+    const next = new Set(externalDrives.quickMountRoots());
+    let added = false; let removed = false;
+    for (const p of next) { if (!externalScanState.quickRoots.has(p)) { added = true; break; } }
+    for (const p of externalScanState.quickRoots) { if (!next.has(p)) { removed = true; break; } }
+    externalScanState.quickRoots = next;
+    if (added || removed) triggerRefresh(added ? 'mount-change' : 'unmount');
+  }, 1500);
+  if (quick.unref) quick.unref();
+  // 低频兜底刷新（已挂载但非新盘符的移动硬盘、驱动状态变化等）
+  const full = setInterval(() => {
+    try { if (library.getPrefs().autoDetectExternal !== false) refreshExternalDrivesAndAutoScan('periodic').catch(() => {}); } catch {}
+  }, 60000);
+  if (full.unref) full.unref();
+}
 
 /* 祝福视频模板（.fyv 加密保险库），模板名沿用源项目 10 套预设 */
 const BLESSING_TEMPLATES = [
@@ -781,21 +1043,125 @@ function findLibraryByPath(file) {
   return library.list().find(x => trackBindingsKeyPath(x.path) === target) || null;
 }
 /**
- * 读盘软件（rekordbox 的 UIA 探针）给不出文件路径时，按曲名去曲库目录里找同名音频文件。
- * 只做「包含」匹配（normalize 后），有多个命中时取最短的那个；找不到返回 null。
+ * 读盘软件（rekordbox 的 UIA 探针）给不出文件路径时，按曲名/歌手去曲库目录里找对应音频文件。
+ * 文件名常与界面标题不完全一致（如缺少 remix 后缀、带不同括号说明），因此按「完整标题 / 去括号核心标题 / 主标题」
+ * 分层匹配，并用时长排除同名不同版本；找不到返回 null。
  */
-function findLibrarySongByTitle(title, durationMs) {
-  const t = normTrackText(title);
-  if (!t || t.length < 2) return null;
-  const dur = Number(durationMs) || 0;
-  const hits = library.list().filter(x => x && x.path);
-  let best = null;
-  for (const x of hits) {
-    const n = normTrackText(x.name || path.basename(x.path || ''));
-    if (!n || !n.includes(t)) continue;
-    if (dur > 0 && x.durationMs && Math.abs(Number(x.durationMs) - dur) > 3000) continue;
-    if (!best || n.length < normTrackText(best.name || best.path).length) best = x;
+function stripTrackTitleDecor(s) {
+  return String(s || '')
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[\(（\[【\{<][^\)）\]】\}>]*[\)）\]】\}>]/g, ' ')
+    .replace(/\b(?:feat\.?|ft\.?|featuring)\b.*$/i, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function trackTitleProfile(title) {
+  const raw = String(title || '').trim().replace(/\.[a-z0-9]{2,5}$/i, '').trim();
+  const leadRaw = raw.split(/[\(（\[【\{<]/)[0].trim();
+  const full = normTrackText(raw);
+  const core = normTrackText(stripTrackTitleDecor(raw)) || full;
+  const lead = normTrackText(leadRaw) || core || full;
+  return { raw, full, core, lead };
+}
+function scoreTrackFileName(fileName, title, artist, wantDurMs, itemDurMs) {
+  const prof = trackTitleProfile(title);
+  const candRaw = String(fileName || '').trim().replace(/\.[a-z0-9]{2,5}$/i, '').trim();
+  const candFull = normTrackText(candRaw);
+  const candCore = normTrackText(stripTrackTitleDecor(candRaw)) || candFull;
+  const artistN = normTrackText(artist || '');
+  if (!candFull) return { score: -1, titleMatch: false, artistMatch: false };
+  const wd = Number(wantDurMs) || 0;
+  const id = Number(itemDurMs) || 0;
+  if (wd > 0 && id > 0 && Math.abs(wd - id) > 5000) return { score: -1, titleMatch: false, artistMatch: false };
+  const tiers = [
+    { v: prof.full, exact: 240, inc: 170 },
+    { v: prof.core, exact: 220, inc: 150 },
+    { v: prof.lead, exact: 190, inc: 120 }
+  ];
+  let score = 0;
+  let titleMatch = false;
+  const seenVals = new Set();
+  for (const tier of tiers) {
+    const t = tier.v;
+    if (!t || t.length < 2 || seenVals.has(t)) continue;
+    seenVals.add(t);
+    if (candFull === t || candCore === t) {
+      score = Math.max(score, tier.exact);
+      titleMatch = true;
+    } else if (candFull.includes(t)) {
+      score = Math.max(score, tier.inc + Math.min(30, Math.round((t.length / Math.max(1, candFull.length)) * 30)));
+      titleMatch = true;
+    } else if (candCore.includes(t)) {
+      score = Math.max(score, tier.inc - 10 + Math.min(25, Math.round((t.length / Math.max(1, candCore.length)) * 25)));
+      titleMatch = true;
+    } else if (t.includes(candFull) && candFull.length >= 2) {
+      score = Math.max(score, 95 + Math.min(25, candFull.length * 3));
+      titleMatch = true;
+    }
   }
+  const artistMatch = artistN.length >= 2 && (candFull.includes(artistN) || candCore.includes(artistN));
+  if (artistMatch) score += titleMatch ? 25 : 45;
+  if (titleMatch && wd > 0 && id > 0) score += Math.max(0, 20 - Math.round(Math.abs(wd - id) / 500));
+  return { score, titleMatch, artistMatch, exact: titleMatch && (candFull === prof.full || candCore === prof.core) };
+}
+function scoreAudioCandidate(info, title, artist, wantDurMs) {
+  // info: { path, name, title, artist, durationMs }
+  const srcPath = String((info && (info.path || info.name)) || '');
+  const base = path.basename(srcPath, path.extname(srcPath));
+  let tagTitle = String((info && info.title) || '').trim();
+  let tagArtist = String((info && info.artist) || '').trim();
+  if (!tagTitle && !tagArtist && info && info.path) {
+    // 老索引可能没有标签字段：匹配时补读一次（带缓存），随机文件名歌曲才能命中
+    try { const tags = readAudioTags(info.path); tagTitle = tags.title || ''; tagArtist = tags.artist || ''; } catch {}
+  }
+  const usableArtist = tagArtist && !/^(?:https?:\/\/|www\.)|\.(?:com|cn|net|org|top|vip|xyz|me|cc)\b/i.test(tagArtist) ? tagArtist : '';
+  const labels = [];
+  if (tagTitle) labels.push(tagTitle);
+  if (usableArtist && !(tagTitle && tagTitle.includes(usableArtist))) labels.push(usableArtist + ' - ' + (tagTitle || base));
+  if (base) labels.push(base);
+  const seen = new Set();
+  let best = { score: -1, titleMatch: false, artistMatch: false, exact: false };
+  for (const label of labels) {
+    const k = label.toLowerCase();
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    const sc = scoreTrackFileName(label, title, artist, wantDurMs, (info && info.durationMs) || 0);
+    if (sc.score > best.score) best = sc;
+  }
+  return best;
+}
+const _librarySongMatchCache = new Map();
+function findLibrarySongByTitle(title, durationMs, artist) {
+  const prof = trackTitleProfile(title);
+  if (!prof.full || prof.full.length < 2) return null;
+  const genericTitle = !prof.lead || prof.lead.length < 2 || /音术dj音乐学院|dj音乐学院|未知艺术家|unknownartist|unknown/.test(prof.lead);
+  const dur = Number(durationMs) || 0;
+  const stamp = (() => {
+    try { const s = fs.statSync(library.FILE); return s.mtimeMs + ':' + s.size; } catch { return '0'; }
+  })();
+  const cacheKey = [prof.full, dur, normTrackText(artist || '')].join('|');
+  const cached = _librarySongMatchCache.get(cacheKey);
+  if (cached && cached.stamp === stamp) {
+    if (!cached.item) return null;
+    try { if (fs.statSync(cached.item.path).isFile()) return cached.item; } catch {}
+    _librarySongMatchCache.delete(cacheKey);
+  }
+  const hits = library.list().filter(x => x && x.path);
+  let best = null, bestScore = 0, bestDiff = Infinity;
+  for (const x of hits) {
+    try { if (!fs.statSync(x.path).isFile()) continue; } catch { continue; }
+    const sc = scoreAudioCandidate(x, title, artist, dur);
+    if (sc.score <= 0) continue;
+    // 具体曲名必须标题命中；只有泛化标签才允许退到歌手匹配，避免仅凭歌手把别的歌文件回填到当前曲目
+    if (!sc.titleMatch && (!genericTitle || !sc.artistMatch)) continue;
+    const diff = dur > 0 && Number(x.durationMs) > 0 ? Math.abs(dur - Number(x.durationMs)) : Infinity;
+    if (diff !== Infinity && diff > 5000) continue;
+    if (sc.score > bestScore || (sc.score === bestScore && diff < bestDiff)) {
+      best = x; bestScore = sc.score; bestDiff = diff;
+    }
+  }
+  if (_librarySongMatchCache.size > 200) _librarySongMatchCache.clear();
+  _librarySongMatchCache.set(cacheKey, { stamp, item: best });
   return best || null;
 }
 const _probeDurationCache = new Map();
@@ -872,6 +1238,7 @@ function collectLocalAudioFiles(extraRoots = []) {
  * 3) 标签是泛化值（如 superdj 共用标签）时，按时长在本地候选音频中唯一匹配。
  */
 async function findLocalAudioByTrack({ title, artist, durationMs, extraFile } = {}) {
+  if (isSystemNotice(title) || isSystemNotice(artist)) return null;
   if (extraFile) {
     try { if (fs.statSync(extraFile).isFile()) return { file: path.resolve(extraFile), durationMs: Number(durationMs) || 0, reason: 'given' }; } catch {}
   }
@@ -880,55 +1247,112 @@ async function findLocalAudioByTrack({ title, artist, durationMs, extraFile } = 
   const artistN = normTrackText(artist || '');
   const genericTitle = !titleN || titleN.length < 2 || /音术dj音乐学院|dj音乐学院|未知艺术家|unknownartist|unknown/.test(titleN);
   const knownDur = new Map();
-  try { for (const x of library.list()) { if (x && x.path && Number(x.durationMs) > 0) knownDur.set(path.resolve(x.path), Number(x.durationMs)); } } catch {}
   const files = collectLocalAudioFiles();
+  // 曲库已扫描条目补齐音频标签（很多文件名是随机串，曲名/歌手只在 ID3 / M4A 标签里）
+  const libByPath = new Map();
+  try {
+    for (const x of library.list()) {
+      if (!x || !x.path) continue;
+      const abs = path.resolve(x.path);
+      const k = trackBindingsKeyPath(abs);
+      if (!k) continue;
+      let title = String(x.title || '').trim();
+      let artist = String(x.artist || '').trim();
+      if (!title && !artist) {
+        try { const tags = readAudioTags(abs); title = tags.title || ''; artist = tags.artist || ''; } catch {}
+      }
+      libByPath.set(k, { id: x.id, title, artist, durationMs: Number(x.durationMs) || 0 });
+      if (Number(x.durationMs) > 0) knownDur.set(abs, Number(x.durationMs));
+    }
+  } catch {}
+  for (const f of files) {
+    const lib = libByPath.get(trackBindingsKeyPath(f.path));
+    if (lib) {
+      f.title = lib.title; f.artist = lib.artist; f.libraryId = lib.id;
+      f.itemDuration = lib.durationMs || Number(f.itemDuration) || 0;
+      if (lib.durationMs) knownDur.set(path.resolve(f.path), lib.durationMs);
+    }
+  }
+  // 曲库里已经扫过、但不在常见目录扫描结果里的条目（支持更深目录，且不受深度/数量上限影响）
+  const seenPaths = new Set(files.map(f => trackBindingsKeyPath(f.path)));
+  try {
+    for (const x of library.list()) {
+      if (!x || !x.path) continue;
+      const abs = path.resolve(x.path);
+      const k = trackBindingsKeyPath(abs);
+      if (!k || seenPaths.has(k)) continue;
+      let st;
+      try { st = fs.statSync(abs); } catch { continue; }
+      if (!st.isFile() || st.size <= 0 || st.size > MAX_UPLOAD) continue;
+      seenPaths.add(k);
+      const base = path.basename(abs, path.extname(abs));
+      const lib = libByPath.get(k) || {};
+      files.push({
+        path: abs, name: path.basename(abs), base, size: st.size, mtimeMs: st.mtimeMs,
+        title: lib.title || '', artist: lib.artist || '', libraryId: lib.id || '',
+        itemDuration: Number(lib.durationMs) || 0
+      });
+    }
+  } catch {}
   if (!files.length) return null;
 
   const evalFile = f => {
     const n = normTrackText(f.base);
-    const titleMatch = !genericTitle && titleN.length >= 2 && n.includes(titleN);
-    const titlePart = String(title || '').replace(/\.(mp3|wav|m4a|flac|aac|ogg|wma)$/i, '').trim();
-    const titlePartN = normTrackText(titlePart);
-    const titleExactish = !genericTitle && titlePartN.length >= 2 && n.includes(titlePartN);
-    const artistMatch = artistN.length >= 2 && n.includes(artistN);
-    const nameScore = (titleMatch ? 100 + Math.round((titleN.length / Math.max(1, n.length)) * 40) : 0)
-      + (titleExactish ? 10 : 0) + (artistMatch ? 35 : 0);
-    return { ...f, n, titleMatch: titleMatch || titleExactish, artistMatch, nameScore };
+    const itemDur = Number(f.itemDuration) || knownDur.get(path.resolve(f.path)) || 0;
+    let sc;
+    if (genericTitle) {
+      const label = normTrackText(`${f.title || ''} ${f.artist || ''} ${f.base || ''}`);
+      sc = { score: 0, titleMatch: false, artistMatch: artistN.length >= 2 && label.includes(artistN) };
+    } else {
+      sc = scoreAudioCandidate({ path: f.path, name: f.name, title: f.title, artist: f.artist, durationMs: itemDur }, title, artist, dur);
+    }
+    const nameScore = Math.max(0, sc.score || 0);
+    return { ...f, n, titleMatch: !!sc.titleMatch, artistMatch: !!sc.artistMatch, nameScore };
   };
   const evaluated = files.map(evalFile);
 
-  // 曲名（或艺人）能对上的候选
-  let pool = evaluated.filter(c => c.titleMatch || (!genericTitle && c.artistMatch) || (genericTitle && c.artistMatch));
-  if (!pool.length && !genericTitle) pool = [];
-  // 泛化标签且没有艺人命中：按时长在全量候选里找
+  // 具体曲名必须命中曲名；歌手相同不能单独作为候选（不同歌曲常共用歌手且时长接近，会把歌错配成别人）
+  let pool = evaluated.filter(c => c.titleMatch);
   let durationOnly = false;
+  if (!pool.length && genericTitle) pool = evaluated.filter(c => c.artistMatch);
+  // 泛化标签且没有歌手命中：按时长在全量候选里找，且必须唯一、时长误差很小
   if (!pool.length) {
+    // 具体曲名完全对不上：宁可找不到，也不靠歌手或时长猜一首别的歌
+    if (!genericTitle) return null;
     if (!dur) return null;
-    pool = evaluated.slice(0, 120);
+    // 已知时长的曲库条目优先探测，避免在大目录里被前 120 个无关文件挡住
+    const knownFirst = evaluated.filter(c => knownDur.get(path.resolve(c.path)) > 0);
+    const rest = evaluated.filter(c => !knownDur.get(path.resolve(c.path)));
+    pool = [...knownFirst, ...rest].slice(0, 120);
     durationOnly = true;
   }
 
   const withDur = [];
+  const maxDiff = durationOnly ? 1000 : 5000;
   for (const c of pool) {
     let d = knownDur.get(path.resolve(c.path)) || 0;
     if (!d) d = await probeAudioDurationMs(c.path);
     if (!d) { if (!dur && c.nameScore >= 100) withDur.push({ ...c, d: 0 }); continue; }
     const diff = dur ? Math.abs(d - dur) : 0;
-    if (dur && diff > 5000) continue; // 时长不符，排除同名不同曲
+    if (dur && diff > maxDiff) continue; // 时长不符，排除同名不同曲
     withDur.push({ ...c, d, diff });
   }
   if (!withDur.length) return null;
   if (durationOnly) {
     // 纯时长匹配必须唯一，避免又错配到别的歌
     if (withDur.length !== 1) return null;
-    return { file: path.resolve(withDur[0].path), durationMs: withDur[0].d, reason: 'duration-unique' };
+    const hit = withDur[0];
+    if (hit.libraryId && hit.d > 0) { try { library.update(hit.libraryId, { durationMs: hit.d }); } catch {} }
+    return { file: path.resolve(hit.path), durationMs: hit.d, reason: 'duration-unique' };
   }
   withDur.sort((a, b) => {
+    if (b.titleMatch !== a.titleMatch) return (b.titleMatch ? 1 : 0) - (a.titleMatch ? 1 : 0);
     if (dur && a.diff !== b.diff) return a.diff - b.diff;
     if (b.nameScore !== a.nameScore) return b.nameScore - a.nameScore;
     return a.n.length - b.n.length;
   });
   const best = withDur[0];
+  if (best.libraryId && best.d > 0 && !best.itemDuration) { try { library.update(best.libraryId, { durationMs: best.d }); } catch {} }
   return { file: path.resolve(best.path), durationMs: best.d || dur, reason: best.titleMatch ? 'title' : best.artistMatch ? 'artist' : 'duration' };
 }
 
@@ -936,6 +1360,24 @@ function findProjectForAudio(audioId) {
   if (!audioId) return null;
   const hit = projects.list().find(p => p.audioId === audioId);
   return hit ? projects.load(hit.id) : null;
+}
+/** 判断工程是否明确属于另一首曲目（曲库拥有者路径不同，或工程记录的音频文件名不同），防止把别人歌词接到当前文件上。 */
+function projectOwnedByOtherFile(project, file) {
+  if (!project) return false;
+  const targetKey = trackBindingsKeyPath(file);
+  if (!targetKey) return false;
+  try {
+    const owner = library.list().find(x => x && x.projectId === project.id && x.path);
+    if (owner) return trackBindingsKeyPath(owner.path) !== targetKey;
+  } catch {}
+  const pName = project.audio && project.audio.name ? path.basename(String(project.audio.name)) : '';
+  const fName = path.basename(String(file || ''));
+  if (pName && fName && pName.toLowerCase() !== fName.toLowerCase()) {
+    const pExt = path.extname(pName).toLowerCase();
+    const fExt = path.extname(fName).toLowerCase();
+    if (pExt && pExt === fExt) return true;
+  }
+  return false;
 }
 function trackFileName(file) {
   return path.basename(file || '').replace(/\.[^.]+$/, '');
@@ -955,6 +1397,10 @@ function getLiveTrackInfo(preferredSource) {
     const state = Object.assign({}, rb, { playing: !!(rb.playing || (rb.deck && Number(rb.deck.rate) > 0.15)) });
     noteLiveActivity('rekordbox', state);
     if (!active || !(rb.title || rb.artist)) return { active, info: null, state };
+    if (isSystemNotice(rb.title) || isSystemNotice(rb.artist)) {
+      const clean = Object.assign({}, rb, { title: '', artist: '', deck: null, decks: [] });
+      return { active, info: null, state: clean };
+    }
     return {
       active: true,
       state,
@@ -1099,6 +1545,23 @@ function buildTrackState(preferredSource) {
   } else if (live) {
     active = { ...live };
   }
+  // 读盘软件没有文件路径、或绑定里的旧路径已失效时，直接复用已保存曲库目录的索引找回音频，
+  // 避免面板/现场跟随误报「没找到这首歌的音频文件」。
+  if (active && active.title) {
+    let fileOk = false;
+    if (active.file) { try { fileOk = fs.statSync(active.file).isFile(); } catch {} }
+    if (!fileOk) {
+      const hit = findLibrarySongByTitle(active.title, active.durationMs, active.artist);
+      if (hit && hit.path) {
+        let hitOk = false;
+        try { hitOk = fs.statSync(hit.path).isFile(); } catch {}
+        if (hitOk) {
+          active.file = path.resolve(hit.path);
+          active.songId = active.songId || hit.id;
+        }
+      }
+    }
+  }
   let binding = null;
   if (active) {
     if (!active.trackKey) active.trackKey = trackKeyForTrack({ file: active.file, title: active.title, artist: active.artist });
@@ -1215,7 +1678,8 @@ function persistTrackRecognition(input = {}) {
     });
   }
   let song = input.songId ? library.get(input.songId) : findLibraryByPath(file);
-  if (song && project) {
+  const songFile = (song && song.path) || file;
+  if (song && project && !projectOwnedByOtherFile(project, songFile)) {
     try {
       library.update(song.id, {
         projectId: project.id,
@@ -1226,6 +1690,8 @@ function persistTrackRecognition(input = {}) {
         lastError: ''
       });
     } catch {}
+  } else if (song && project) {
+    console.warn('[recognition] 拒绝把其他曲目的工程绑定到当前歌曲：', song.title || song.name || song.id, '←', project.name || project.id);
   }
   const prev = trackBindings.get(trackKey) || {};
   const saved = trackBindings.upsert(trackKey, {
@@ -1275,6 +1741,206 @@ function saveUploadRecognitionToLibrary(input = {}) {
     });
   }
   return { project, song };
+}
+/**
+ * 统一识别任务完成后的本地落盘：
+ *  - 曲库歌曲（task.libraryId）：把歌词写回原曲库条目，不额外复制出一首重复歌曲
+ *  - 上传音频：沿用原逻辑自动保存到曲库
+ *  - 返回的时间轴始终优先本地已有人工校对版本
+ */
+async function finalizeRecognitionTask(task) {
+  if (!task || !['ready', 'needs_review'].includes(task.status) || !task.result) return task;
+  let timeline;
+  try { timeline = normalizeServerTimeline(task.result); } catch (e) {
+    return { ...task, status: 'failed', errorCode: e.code || 'recognition-not-normalized',
+      error: '识别结果已返回但时间轴校验未通过，原歌词未修改，重新识别前请先联系支持', result: undefined };
+  }
+  const audioId = task.audioId || timeline.audioId || task.result.audioId || '';
+  if (audioId && !audioStore.has(audioId)) {
+    registerAudio(audioId, { name: task.name || '', durationMs: Number(timeline.durationMs) || 0 });
+    if (!audioStore.has(audioId)) {
+      try {
+        const reg = path.join(config.DATA_DIR, 'audio');
+        const knownExts = ['.mp3','.wav','.flac','.m4a','.aac','.mp4','.ogg','.aif','.aiff'];
+        for (const ext of knownExts) {
+          const candidate = path.join(reg, audioId + ext);
+          if (/^[a-f0-9-]{36}$/.test(audioId) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            audioStore.set(audioId, { path: candidate, mime: AUDIO_MIME[ext] || 'application/octet-stream', name: task.name || '', durationMs: Number(timeline.durationMs) || 0 }); break;
+          }
+        }
+      } catch {}
+    }
+  }
+  const item = audioId ? audioStore.get(audioId) : null;
+  if (!item) return { ...task, status: 'failed', errorCode: 'audio-link-missing',
+    error: '未能把识别结果关联到原音频，原歌词未修改', result: undefined };
+
+  const durationMs = Number(timeline.durationMs) || Number(item.durationMs) || 0;
+  const libId = String(task.libraryId || '');
+  const libSong = libId ? library.get(libId) : null;
+  let project = audioId ? findProjectForAudio(audioId) : null;
+  let mergedTimeline = project && project.timeline && project.timeline.segments && project.timeline.segments.length ? project.timeline : null;
+  let song = null;
+
+  if (libSong) {
+    if (!project) {
+      project = projects.save({
+        name: String(libSong.title || libSong.name || '未命名歌曲').replace(/\.[^.]+$/, '') || '未命名歌曲',
+        audioId, timeline,
+        audio: { name: libSong.name || path.basename(item.path || ''), durationMs },
+        source: 'library'
+      });
+      mergedTimeline = timeline;
+    } else if (!mergedTimeline) {
+      mergedTimeline = timeline;
+      project = projects.save({ ...project, timeline });
+    }
+    songs.set(audioId, mergedTimeline);
+    saveSubtitle(audioId, mergedTimeline);
+    let sha256 = '';
+    try { if (item.path) sha256 = await asr.sha256File(item.path); } catch {}
+    if (sha256) {
+      try {
+        recognitionHistory.add({
+          sha256, cacheKey: '', name: libSong.name || task.name || '歌曲', source: 'library',
+          durationMs, lineCount: mergedTimeline.segments.length, audioId, projectId: project.id,
+          cached: !!task.cached, language: task.language || 'zh', model: ''
+        });
+      } catch {}
+    }
+    library.update(libSong.id, {
+      projectId: project.id,
+      status: 'recognized',
+      durationMs,
+      sha256,
+      audioId,
+      recognizedAt: Date.now(),
+      lastError: ''
+    });
+    song = library.get(libSong.id) || libSong;
+    try { registerVerifiedProject(project); registerVerifiedTimeline(song, mergedTimeline); } catch {}
+  } else {
+    // 只在没有当前编辑版本时首次写入：重查不能覆盖人工校对过的工程时间轴。
+    const existingProject = libSong ? null : (audioId ? findProjectForAudio(audioId) : null);
+    if (!existingProject || !existingProject.timeline || !existingProject.timeline.segments?.length) {
+      songs.set(audioId, timeline); saveSubtitle(audioId, timeline);
+      try {
+        const savedUp = saveUploadRecognitionToLibrary({
+          audioId, origName: item.name || task.name || '识别音频',
+          keepPath: item.path || '', durationMs, timeline, language: task.language || 'zh'
+        });
+        project = savedUp.project;
+        song = savedUp.song;
+        mergedTimeline = (savedUp.project && savedUp.project.timeline) || timeline;
+        try { registerVerifiedProject(savedUp.project); registerVerifiedTimeline(savedUp.song, mergedTimeline); } catch {}
+      } catch { mergedTimeline = timeline; }
+    } else {
+      project = existingProject;
+      mergedTimeline = existingProject.timeline;
+    }
+  }
+  return {
+    ...task,
+    libraryId: libId || undefined,
+    result: {
+      ...task.result, audioId,
+      timeline: mergedTimeline || timeline,
+      audioUrl: `/api/audio/${audioId}`, subtitlesUrl: `/api/subtitles/${audioId}`,
+      ...(project ? { projectId: project.id, projectUrl: `/?project=${encodeURIComponent(project.id)}` } : {}),
+      ...(song ? { savedToLibrary: true, songId: song.id, librarySong: song } : {})
+    }
+  };
+}
+/** 兼容旧同步入口：内部仍走统一识别任务，拿到终态后返回最终任务。 */
+async function waitForRawRecognitionTask(taskId, timeoutMs = 15 * 60 * 1000) {
+  const started = Date.now();
+  let task = await managedRecognition().get(taskId);
+  while (task && ['queued', 'running'].includes(task.status)) {
+    if (Date.now() - started > timeoutMs) {
+      throw Object.assign(new Error('识别任务仍在进行，请稍后重试'), { code: 'recognition-timeout', status: 504 });
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+    task = await managedRecognition().get(taskId);
+  }
+  return task;
+}
+async function waitForRecognitionTask(taskId, timeoutMs = 15 * 60 * 1000) {
+  return finalizeRecognitionTask(await waitForRawRecognitionTask(taskId, timeoutMs));
+}
+/** 把本地音频文件登记为统一任务可引用的 audioId（复制到 data/audio，供播放器/工程长期读取）。 */
+function explainRecognitionFailure(done) {
+  const raw = String((done && (done.error_code || done.errorCode)) || '').toUpperCase();
+  const map = {
+    TEMPORARY: ['recognition-busy', '识别服务繁忙或超时，请稍后重试'],
+    RATE_LIMITED: ['recognition-busy', '识别请求过于频繁，请稍后重试'],
+    UPSTREAM_TIMEOUT: ['recognition-timeout', '识别服务响应超时，请稍后重试'],
+    INSUFFICIENT: ['insufficient-credits', '积分不足，无法完成识别'],
+    AUTH_REQUIRED: ['cloud-login-required', '云端识别授权失效，请重新登录后再试'],
+    INVALID_AUDIO: ['invalid-audio', '音频文件无法识别（格式异常或没有人声），请换一首歌重试']
+  };
+  if (map[raw]) return { code: map[raw][0], message: map[raw][1] };
+  return {
+    code: raw ? raw.toLowerCase() : 'recognition-failed',
+    message: (done && (done.error || done.message)) || '识别未完成，可重试'
+  };
+}
+function stageLocalAudioForTask(srcPath, name) {
+  const ext = (path.extname(srcPath) || '.mp3').toLowerCase();
+  const audioId = crypto.randomUUID();
+  const keepDir = path.join(config.DATA_DIR, 'audio');
+  fs.mkdirSync(keepDir, { recursive: true });
+  const keepPath = path.join(keepDir, audioId + ext);
+  fs.copyFileSync(srcPath, keepPath);
+  audioStore.set(audioId, {
+    path: keepPath,
+    mime: AUDIO_MIME[ext] || 'application/octet-stream',
+    name: name || path.basename(srcPath),
+    durationMs: 0
+  });
+  return { audioId, keepPath, ext };
+}
+/**
+ * 现场识别前把音频压成 16k 单声道 AAC 24k（m4a）：
+ * 体积约为原始 m4a 的 1/3，上传云端和云端再送 ASR 都更快；
+ * 压缩失败或压完反而更大时回退原文件，不阻塞识别。
+ */
+async function prepareAsrUploadAudio(srcPath) {
+  let out = '';
+  try {
+    const st = fs.statSync(srcPath);
+    if (!st.isFile() || st.size <= 0) return '';
+    const cfg = config.readConfig();
+    const ff = audio.locate(cfg.app);
+    if (!ff.ffmpeg) return '';
+    fs.mkdirSync(TMP, { recursive: true });
+    out = path.join(TMP, 'asr-up-' + crypto.randomUUID() + '.m4a');
+    await new Promise((resolve, reject) => {
+      execFile(ff.ffmpeg, [
+        '-y', '-hide_banner', '-nostdin', '-v', 'error',
+        '-i', srcPath,
+        '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000',
+        '-c:a', 'aac', '-b:a', '24k', '-aac_coder', 'fast',
+        '-f', 'mp4', out
+      ], { windowsHide: true, timeout: 120000 }, (err, _stdout, stderr) => {
+        if (err) reject(new Error(String(stderr || err.message).slice(-400)));
+        else resolve();
+      });
+    });
+    const ost = fs.statSync(out);
+    // 小音频或已高压缩的源文件，压缩后可能没变小；此时直接用原文件
+    if (!ost.isFile() || ost.size <= 0 || ost.size >= st.size * 0.92) {
+      try { fs.unlinkSync(out); } catch {}
+      return '';
+    }
+    return out;
+  } catch {
+    if (out) { try { fs.unlinkSync(out); } catch {} }
+    return '';
+  }
+}
+function cleanupAsrUploadAudio(p) {
+  if (!p) return;
+  try { fs.unlinkSync(p); } catch {}
 }
 function setScreenTrackRecord(input = {}) {
   let binding = input.binding && input.binding.trackKey ? input.binding : null;
@@ -1334,7 +2000,11 @@ function setScreenTrackRecord(input = {}) {
     lineCount: timeline.segments.length,
     mode: input.mode || 'deck'
   } });
-  try { sseBroadcast('screen', saved); } catch {}
+  try {
+    // 随 SSE 一次性附带歌词时间轴（仅内存广播用，不写入 screen.json），大屏收到即可直接渲染，省去再请求一次字幕接口
+    const wire = { ...saved, track: { ...(saved.track || {}), _timeline: timeline } };
+    sseBroadcast('screen', wire);
+  } catch {}
   return {
     screen: saved,
     screenTrack: saved.track,
@@ -1886,30 +2556,31 @@ function serveStatic(res, file, type) {
   });
 }
 
-function serveMedia(req, res, file, type) {
+function serveMedia(req, res, file, type, extraHeaders) {
   if (!file || !fs.existsSync(file)) return json(res, 404, { ok: false, error: '文件不存在' });
   const stat = fs.statSync(file);
+  const extra = extraHeaders && typeof extraHeaders === 'object' ? extraHeaders : {};
   const range = req.headers.range;
   if (range) {
     const m = /bytes=(\d*)-(\d*)/.exec(range);
     let start = m && m[1] ? Number(m[1]) : 0;
     let end = m && m[2] ? Number(m[2]) : stat.size - 1;
     if (!Number.isFinite(end) || end >= stat.size) end = stat.size - 1;
-    res.writeHead(206, {
+    res.writeHead(206, Object.assign({
       'Content-Type': type,
       'Content-Length': end - start + 1,
       'Content-Range': `bytes ${start}-${end}/${stat.size}`,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store'
-    });
+    }, extra));
     return fs.createReadStream(file, { start, end }).pipe(res);
   }
-  res.writeHead(200, {
+  res.writeHead(200, Object.assign({
     'Content-Type': type,
     'Content-Length': stat.size,
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'no-store'
-  });
+  }, extra));
   return fs.createReadStream(file).pipe(res);
 }
 
@@ -2396,6 +3067,15 @@ async function handle(req, res, settings) {
   if (req.method === 'GET' && p === '/library.js') {
     return serveStatic(res, path.join(PUBLIC, 'library.js'), MIME['.js']);
   }
+  if (req.method === 'GET' && p === '/medley-studio304.js') {
+    return serveStatic(res, path.join(PUBLIC, 'medley-studio304.js'), MIME['.js']);
+  }
+  if (req.method === 'GET' && p === '/medley-studio304.css') {
+    return serveStatic(res, path.join(PUBLIC, 'medley-studio304.css'), MIME['.css']);
+  }
+  if (req.method === 'GET' && p === '/medley-studio304-ys.css') {
+    return serveStatic(res, path.join(PUBLIC, 'medley-studio304-ys.css'), MIME['.css']);
+  }
   if (req.method === 'GET' && (p === '/bless.html' || p === '/bless')) {
     if (isLanHost && url.searchParams.get('k') !== GUEST_TOKEN) {
       return json(res, 403, { ok: false, error: '祝福链接已失效，请重新扫码' });
@@ -2563,6 +3243,11 @@ async function handle(req, res, settings) {
     res.on('close', cleanup);
     res.on('error', cleanup);
     return; // 长连接：不结束响应
+  }
+
+  // 目标串烧工坊前端启动时会请求 /api/health 获取可选 token；本服务同源鉴权、不启用串烧 token 校验
+  if (req.method === 'GET' && p === '/api/health') {
+    return json(res, 200, { ok: true, name: '音术 Super DJ Mix', version: '0.1.11', token: '' });
   }
 
   if (req.method === 'GET' && p === '/api/status') {
@@ -3738,100 +4423,421 @@ async function handle(req, res, settings) {
   }
 
   if (req.method === 'GET' && p === '/api/asr') {
-    const c = config.readConfig();
-    // 注意：不向前端返回任何密钥信息（masked 也不返回）——密钥只留在后端。
     return json(res, 200, {
-      ok: true,
-      provider: c.asr.provider,
-      model: c.dashscope.model,
-      models: [...config.ALLOWED_MODELS],
-      key: { configured: config.keyStatus().configured },
-      tencent: {
-        engine: c.tencent.engine,
-        resTextFormat: c.tencent.resTextFormat,
-        region: c.tencent.region,
-        extra: c.tencent.extra,
-        engines: ['16k_zh_en_2.0', '16k_zh_en', '16k_zh', '16k_zh_en_meeting'],
-        key: { configured: config.tencentKeyStatus().configured }
-      },
-      adapter: asrAdapter.info()
+      ok: true, managed: true, selectable: false,
+      service: '识别服务由服务端统一提供',
+      languages: ['zh', 'en', 'yue', 'mixed']
     });
   }
 
   if (req.method === 'POST' && p === '/api/asr') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-    try {
-      if (body.apiKey && String(body.apiKey).trim()) config.setApiKey(String(body.apiKey).trim());
-      // 腾讯云密钥
-      if (body.secretId != null || body.secretKey != null) {
-        const id = String(body.secretId || '').trim();
-        const sk = String(body.secretKey || '').trim();
-        if (id || sk) {
-          if (!id || !sk) throw new Error('SecretId 和 SecretKey 要一起填');
-          config.setTencentKey(id, sk);
-        }
-      }
-      const requested = String(body.provider || 'mock');
-      const provider = ['cloud', 'tencent'].includes(requested) ? requested : 'mock';
-      if (provider === 'cloud' && !config.getApiKey()) {
-        return json(res, 400, { ok: false, error: '切换到云端 ASR 需要先填写 API Key' });
-      }
-      if (provider === 'tencent' && !asrAdapter.tencentReady()) {
-        return json(res, 400, { ok: false, error: '切换到腾讯云 ASR 需要先填写 SecretId / SecretKey' });
-      }
-      const patch = { asr: { provider } };
-      if (body.model) patch.dashscope = { model: body.model };
-      if (body.tencent && typeof body.tencent === 'object') {
-        const t = {};
-        for (const k of ['engine', 'resTextFormat', 'region', 'extra', 'hotwordList', 'filterPunc', 'filterModal', 'sentenceMaxLength']) {
-          if (body.tencent[k] !== undefined) t[k] = body.tencent[k];
-        }
-        if (Object.keys(t).length) patch.tencent = t;
-      }
-      const next = config.writeConfig(patch);
-      return json(res, 200, {
-        ok: true, provider: next.asr.provider, model: next.dashscope.model,
-        key: { configured: config.keyStatus().configured },
-        tencentKey: { configured: config.tencentKeyStatus().configured },
-        tencent: { engine: next.tencent.engine, resTextFormat: next.tencent.resTextFormat }
-      });
-    } catch (e) {
-      return json(res, 400, { ok: false, error: e.message });
-    }
+    return json(res, 403, { ok: false, code: 'managed-asr',
+      error: '识别服务由服务端统一提供，不能在这里更换识别服务或填写密钥' });
   }
 
   if (req.method === 'POST' && p === '/api/asr/test') {
-    const c = config.readConfig();
-    if (String(c.asr.provider) === 'tencent') {
-      const tk = config.getTencentKey();
-      if (!tk) return json(res, 400, { ok: false, error: '尚未配置腾讯云 SecretId / SecretKey' });
-      try {
-        const t0 = Date.now();
-        // 用 DescribeTaskStatus 打一个不存在的 TaskId 做签名/网络校验：
-        // 只要是 InvalidTaskId 级别（而不是 Auth 错误）就说明签名过了。
-        await require('./asr-tencent').call('DescribeTaskStatus', { TaskId: 1 }, { ...c.tencent, ...tk });
-        return json(res, 200, { ok: true, engine: c.tencent.engine, latencyMs: Date.now() - t0 });
-      } catch (e) {
-        const code = e.code || null;
-        if (/NoSuchTask|TaskId/i.test(String(code))) return json(res, 200, { ok: true, engine: c.tencent.engine, note: '签名生效（TaskId 不存在属正常）' });
-        return json(res, 200, { ok: false, error: e.message, code });
-      }
-    }
-    const key = config.getApiKey();
-    if (!key) return json(res, 400, { ok: false, error: '尚未配置 API Key' });
+    return json(res, 403, { ok: false, code: 'managed-asr',
+      error: '识别服务由服务端统一检测，客户端不能直连或配置供应商' });
+  }
+
+  // 用户只能选择任务（文件 / 链接 / 补识别），不能选择服务商、模型或填密钥。
+  if (req.method === 'GET' && p === '/api/recognition/service') {
+    return json(res, 200, { ok: true, managed: true, selectable: false,
+      service: '识别服务由服务端统一提供' });
+  }
+  if (req.method === 'POST' && p === '/api/recognition/tasks') {
     try {
-      const t0 = Date.now();
-      const base = asr.baseUrl(c.dashscope);
-      const policy = await asr.getUploadPolicy(base, key, c.dashscope.model);
-      return json(res, 200, {
-        ok: true, base, model: c.dashscope.model,
-        latencyMs: Date.now() - t0,
-        uploadDir: policy.upload_dir ? '已获取' : '无'
-      });
+      const b = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8') || '{}');
+      const keys = Object.keys(b || {});
+      if (keys.some(k => !['audioPath', 'libraryId', 'name', 'language', 'url', 'clientKey'].includes(k))) {
+        return json(res, 400, { ok:false, code:'invalid-recognition-request', error:'该识别参数不受支持' });
+      }
+      if (b.language !== undefined && !['zh','en','yue','mixed'].includes(b.language)) {
+        return json(res, 400, { ok:false, code:'invalid-recognition-request', error:'识别语言无效' });
+      }
+      const sourceCount = [b.audioPath, b.url, b.libraryId].filter(Boolean).length;
+      if (sourceCount !== 1) return json(res, 400, { ok:false, code:'invalid-recognition-request', error:'请提供上传的音频id、曲库歌曲或一个在线链接' });
+      if (b.url && (typeof b.url !== 'string' || b.url.length > 4096 || !/^https?:\/\//i.test(b.url))) {
+        return json(res, 400, { ok:false, code:'bad-url', error:'在线音频链接必须是 http(s) 地址' });
+      }
+      if (b.clientKey !== undefined && !/^[a-zA-Z0-9._:-]{12,96}$/.test(String(b.clientKey))) return json(res, 400, { ok:false, code:'invalid-client-key', error:'提交编号无效' });
+      // 本机仅接受已上传换来的不透明 audioId，不接受客户端传任意路径；曲库歌曲只接受曲库 id。
+      let audioPath = '';
+      let audioId = '';
+      let libraryId = '';
+      let name = b.name || '';
+      if (b.libraryId) {
+        const song = library.get(String(b.libraryId));
+        if (!song || !song.path) return json(res, 400, { ok:false, code:'unknown-song', error:'歌曲不存在，请刷新曲库后重试' });
+        let okFile = false;
+        try { okFile = fs.statSync(song.path).isFile(); } catch {}
+        if (!okFile) return json(res, 400, { ok:false, code:'song-file-missing', error:'找不到这首歌的音频文件：' + song.path });
+        const ext = path.extname(song.path).toLowerCase();
+        if (!AUDIO_MIME[ext]) return json(res, 400, { ok:false, code:'bad-type', error:'不支持该音频格式' });
+        // 未登录时先拒绝，避免把音频复制进缓存目录
+        if (!cloud.readSession()) return json(res, 401, { ok:false, code:'login-required', error:'请先登录云端账号后再识别' });
+        const staged = stageLocalAudioForTask(song.path, song.name);
+        audioPath = staged.keepPath;
+        audioId = staged.audioId;
+        libraryId = song.id;
+        name = song.name || name || '歌曲';
+      } else if (b.audioPath) {
+        if (!/^[a-f0-9-]{36}$/.test(String(b.audioPath))) return json(res, 400, { ok:false, code:'unknown-audio', error:'请先选择歌曲，再开始识别' });
+        const item = audioStore.get(b.audioPath);
+        if (!item || !item.path || !fs.existsSync(item.path)) return json(res, 400, { ok:false, code:'unknown-audio', error:'请先选择歌曲，再开始识别' });
+        audioPath = item.path;
+        audioId = b.audioPath;
+        name = name || item.name;
+      }
+      const task = await managedRecognition().enqueue({ audioPath, audioId, libraryId, url: b.url, language: b.language,
+        name: name || '在线音频', clientKey: b.clientKey });
+      return json(res, 200, { ok:true, task: task.audioId ? { ...task, result: task.result ? { ...task.result, audioId: task.audioId } : undefined } : task });
     } catch (e) {
-      return json(res, 200, { ok: false, error: e.message, code: e.code || null });
+      return json(res, e.status || 400, { ok:false, code:e.code || null, error:e.message });
     }
   }
+  const recognitionTask = /^\/api\/recognition\/tasks\/(rec_[a-f0-9]{24})$/.exec(p);
+  if (req.method === 'GET' && recognitionTask) {
+    try {
+      let task = await managedRecognition().get(recognitionTask[1]);
+      if (task && task.status === 'failed' && task.libraryId) {
+        const song = library.get(task.libraryId);
+        if (song && song.status !== 'recognized') {
+          try { library.update(song.id, { status: 'error', lastError: String(task.error || task.message || '识别失败').slice(0, 300) }); } catch {}
+        }
+      }
+      // 完成后的本地落盘统一由 finalizeRecognitionTask 负责（上传音频 / 曲库歌曲 / 重启后重查）。
+      task = await finalizeRecognitionTask(task);
+      return json(res, 200, { ok:true, task });
+    } catch (e) { return json(res, e.status || 400, { ok:false, code:e.code || null, error:e.message }); }
+  }
+  if (req.method === 'POST' && p === '/api/recognition/uploads') {
+    const tmpPrompt = path.join(TMP, 'audio-upload-' + crypto.randomUUID());
+    fs.mkdirSync(tmpPrompt, { recursive: true });
+    try {
+      let parsed;
+      try { parsed = await parseMultipartStream(req, { uploadDir: tmpPrompt, maxTotalBytes: 300 * 1024 * 1024 + 1024 * 1024,
+        maxFileBytes: 300 * 1024 * 1024, maxFieldBytes: 16 * 1024 }); }
+      catch (e) { return json(res, e.status || 400, { ok:false, code:'invalid-upload', error:e.message }); }
+      const f = parsed.files.length === 1 ? parsed.files[0] : null;
+      if (!f || f.field !== 'file' || !f.path || !f.size) return json(res, 400, { ok:false, code:'invalid-upload', error:'请选择一个音频文件' });
+      const name = path.basename(String(f.filename || 'audio')).slice(0,160);
+      const ext = path.extname(name).toLowerCase();
+      if (!AUDIO_MIME[ext]) return json(res, 400, { ok:false, code:'bad-type', error:'不支持该音频格式' });
+      const audioId = crypto.randomUUID();
+      const keepPath = path.join(config.DATA_DIR, 'audio', audioId + ext);
+      fs.mkdirSync(path.dirname(keepPath), { recursive: true });
+      fs.copyFileSync(f.path, keepPath);
+      audioStore.set(audioId, { path:keepPath, mime:AUDIO_MIME[ext], name, durationMs:0 });
+      return json(res, 200, { ok:true, audioId, name });
+    } finally { try { fs.rmSync(tmpPrompt, { recursive:true, force:true }); } catch {} }
+  }
+  /* ---------- 兼容旧同步识别入口：内部全部走统一识别任务，不再直连任何供应商 ---------- */
+  if (req.method === 'POST' && p === '/api/recognize-url') {
+    try {
+      if (!cloud.readSession()) return json(res, 401, { ok: false, code: 'login-required', error: '请先登录云端账号后再识别' });
+      let body = {};
+      try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+      const targetUrl = String(body.url || '').trim();
+      if (!targetUrl) return json(res, 400, { ok: false, error: '请填写在线音频链接' });
+      if (targetUrl.length > 4096 || !/^https?:\/\//i.test(targetUrl)) return json(res, 400, { ok: false, code: 'bad-url', error: '在线音频链接必须是 http(s) 地址' });
+      const name = targetUrl.split('/').pop().split('?')[0] || '在线音频';
+      const audioId = crypto.randomUUID();
+      audioStore.set(audioId, { path: null, remoteUrl: targetUrl, mime: 'audio/mpeg', name, durationMs: 0 });
+      const task = await managedRecognition().enqueue({ url: targetUrl, audioId, name, language: 'zh' });
+      const done = await waitForRecognitionTask(task.id);
+      const timeline = done && done.result && done.result.timeline;
+      if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
+        const msg = (done && (done.error || done.message)) || '识别未完成，可重试';
+        return json(res, 400, { ok: false, code: (done && done.errorCode) || 'recognition-failed', error: msg });
+      }
+      const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
+      let acct = null; try { acct = await cloudAccountSummary(0); } catch {}
+      return json(res, 200, {
+        ok: true, ...done.result, timeline, audioId, audioUrl: targetUrl,
+        subtitlesUrl: `/api/subtitles/${audioId}`, remote: true,
+        cached: !!(done.cached || done.result.cached),
+        ...(cost ? { credits: { cost, ...(acct && acct.credits != null ? { balance: Number(acct.credits) || 0 } : {}) } } : {}),
+        ...(acct ? { account: acct } : {}),
+        source: { name: targetUrl, remote: true }
+      });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, code: e.code || null, error: e.message });
+    }
+  }
+  if (req.method === 'POST' && p === '/api/recognize') {
+    const tmpDir = path.join(TMP, 'legacy-recognize-' + crypto.randomUUID());
+    fs.mkdirSync(tmpDir, { recursive: true });
+    try {
+      if (!cloud.readSession()) return json(res, 401, { ok: false, code: 'login-required', error: '请先登录云端账号后再识别' });
+      let parsed;
+      try {
+        parsed = await parseMultipartStream(req, { uploadDir: tmpDir, maxTotalBytes: MAX_UPLOAD + 2 * 1024 * 1024,
+          maxFileBytes: MAX_UPLOAD, maxFieldBytes: 16 * 1024 });
+      } catch (e) { return json(res, e.status || 400, { ok: false, code: 'invalid-upload', error: e.message }); }
+      const f = parsed.files.find(x => x.field === 'file') || parsed.files[0];
+      if (!f || !f.path || !f.size) return json(res, 400, { ok: false, code: 'invalid-upload', error: '请选择一个音频文件' });
+      const name = path.basename(String(f.filename || 'audio')).slice(0, 160);
+      const ext = path.extname(name).toLowerCase();
+      if (!AUDIO_MIME[ext]) return json(res, 400, { ok: false, code: 'bad-type', error: '不支持该音频格式' });
+      const staged = stageLocalAudioForTask(f.path, name);
+      const task = await managedRecognition().enqueue({ audioPath: staged.keepPath, audioId: staged.audioId, name, language: 'zh' });
+      const done = await waitForRecognitionTask(task.id);
+      const timeline = done && done.result && done.result.timeline;
+      if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
+        const msg = (done && (done.error || done.message)) || '识别未完成，可重试';
+        return json(res, 400, { ok: false, code: (done && done.errorCode) || 'recognition-failed', error: msg });
+      }
+      const audioId = done.result.audioId || staged.audioId;
+      const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
+      let acct = null; try { acct = await cloudAccountSummary(0); } catch {}
+      return json(res, 200, {
+        ok: true, ...done.result, timeline, audioId,
+        audioUrl: `/api/audio/${audioId}`, subtitlesUrl: `/api/subtitles/${audioId}`,
+        cached: !!(done.cached || done.result.cached),
+        ...(cost ? { credits: { cost, ...(acct && acct.credits != null ? { balance: Number(acct.credits) || 0 } : {}) } } : {}),
+        ...(acct ? { account: acct } : {}),
+        source: { name, size: f.size }
+      });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, code: e.code || null, error: e.message });
+    } finally {
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+    }
+  }
+  /* ---------- 现场识别：兼容旧同步调用，内部走统一识别任务（上传/排队/计费均由服务端统一处理） ---------- */
+  if (req.method === 'POST' && p === '/api/live/recognize') {
+    try {
+      if (!cloud.readSession()) return json(res, 401, { ok: false, code: 'login-required', error: '请先登录云端账号后再识别' });
+      let body = {};
+      try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+      const rem = seratoRemote.snapshot();
+      const readyDeck = rem.connected ? (rem.decks || []).find(d => d && d.ready && d.file) : null;
+      const deck = rem.connected && rem.deck && rem.deck.file ? rem.deck : readyDeck;
+      let file = String(body.file || (deck && deck.file) || '').trim();
+      let liveTitle = String(body.title || '').trim();
+      let liveArtist = String(body.artist || '').trim();
+      let liveDurationMs = Number(body.durationMs) || 0;
+      if (!liveTitle && !liveArtist) {
+        try { const rb = rekordbox.refresh() || {}; if (rb.title) { liveTitle = rb.title; liveArtist = rb.artist || ''; liveDurationMs = rb.deck && rb.deck.duration ? Math.round(Number(rb.deck.duration) * 1000) : 0; } } catch {}
+      }
+      if (isSystemNotice(liveTitle) || isSystemNotice(liveArtist)) {
+        return json(res, 400, {
+          ok: false, code: 'track-not-ready',
+          error: '当前还没有读取到有效曲目（只读到 rekordbox 的系统提示），请先在 rekordbox 加载并播放歌曲后重试',
+          trackKey: '', title: '', artist: ''
+        });
+      }
+      const fileUsable = f => { try { return !!f && fs.statSync(f).isFile(); } catch { return false; } };
+      if (!fileUsable(file)) file = '';
+      if (!file && (liveTitle || liveArtist || liveDurationMs)) {
+        const resolved = await findLocalAudioByTrack({ title: liveTitle, artist: liveArtist, durationMs: liveDurationMs });
+        if (resolved && resolved.file) {
+          file = path.resolve(resolved.file);
+          if (!liveTitle || /音术dj音乐学院/i.test(normTrackText(liveTitle))) liveTitle = trackFileName(file);
+        }
+      }
+      if (!file) {
+        return json(res, 400, {
+          ok: false, code: 'no-deck-file',
+          error: '当前读盘曲目没有文件路径，且未在本地曲库/桌面/音乐目录找到对应音频；请把音频加入曲库后重试',
+          trackKey: trackKeyForTrack({ file: '', title: liveTitle, artist: liveArtist }),
+          title: liveTitle, artist: liveArtist
+        });
+      }
+      let st;
+      try { st = fs.statSync(file); } catch {
+        return json(res, 404, { ok: false, code: 'file-missing', error: '唱盘文件不存在：' + file });
+      }
+      if (!st.isFile()) return json(res, 400, { ok: false, code: 'not-file', error: '唱盘路径不是文件' });
+      if (st.size > MAX_UPLOAD) return json(res, 413, { ok: false, code: 'too-large', error: '当前曲目文件超过 300MB 上限' });
+      const ext = (path.extname(file) || '.bin').toLowerCase();
+      const allowed = new Set([...Object.keys(AUDIO_MIME), '.mp4', '.mov', '.mkv', '.m4v', '.webm']);
+      if (!allowed.has(ext)) return json(res, 400, { ok: false, code: 'bad-type', error: '不支持的音频/视频格式：' + ext });
+      const staged = stageLocalAudioForTask(file, path.basename(file));
+      let libSong = null;
+      try { libSong = library.list().find(x => x && x.path && path.resolve(x.path).toLowerCase() === file.toLowerCase()) || null; } catch {}
+      const asrUploadPath = await prepareAsrUploadAudio(file);
+      let done;
+      try {
+        const task = await managedRecognition().enqueue({
+          audioPath: asrUploadPath || staged.keepPath, audioId: staged.audioId, libraryId: libSong ? libSong.id : '',
+          name: path.basename(file), language: 'zh'
+        });
+        done = await waitForRecognitionTask(task.id);
+      } finally {
+        cleanupAsrUploadAudio(asrUploadPath);
+      }
+      const timeline = done && done.result && done.result.timeline;
+      if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
+        const failInfo = explainRecognitionFailure(done);
+        return json(res, 400, { ok: false, code: failInfo.code, error: failInfo.message, live: { file, title: liveTitle, artist: liveArtist } });
+      }
+      const liveInfo = {
+        file,
+        title: (deck && deck.title) || liveTitle || '',
+        artist: (deck && deck.artist) || liveArtist || '',
+        deckIndex: rem.deckIndex
+      };
+      const audioId = done.result.audioId || staged.audioId;
+      const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
+      let persisted = { project: null, binding: null };
+      try {
+        persisted = persistTrackRecognition({
+          file,
+          title: liveInfo.title || done.result.title || trackFileName(file),
+          artist: liveInfo.artist || '',
+          audioId,
+          timeline,
+          durationMs: Number(timeline.durationMs) || 0,
+          cost,
+          cached: !!(done.cached || done.result.cached),
+          source: 'live',
+          sha256: done.result.sha256 || ''
+        });
+      } catch (e) { console.error('[live] 歌曲绑定保存失败：', e.message); }
+      let acct = null;
+      try { acct = await cloudAccountSummary(0); } catch {}
+      return json(res, 200, {
+        ok: true,
+        ...done.result,
+        timeline, audioId,
+        audioUrl: `/api/audio/${audioId}`,
+        subtitlesUrl: `/api/subtitles/${audioId}`,
+        cached: !!(done.cached || done.result.cached),
+        projectId: (persisted.project && persisted.project.id) || done.result.projectId || '',
+        binding: persisted.binding || undefined,
+        ...(cost ? { credits: { cost, ...(acct && acct.credits != null ? { balance: Number(acct.credits) || 0 } : {}) } } : {}),
+        ...(acct ? { account: acct } : {}),
+        live: liveInfo
+      });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, code: e.code || null, error: e.message });
+    }
+  }
+  /* ---------- 局部补识别：切出选中片段走统一识别任务，再把结果合并回原时间轴 ---------- */
+  if (req.method === 'POST' && (p === '/api/recognition/partial' || p === '/api/recognize/partial')) {
+    let tmpDir = '';
+    try {
+      if (!cloud.readSession()) return json(res, 401, { ok: false, code: 'login-required', error: '请先登录云端账号后再识别' });
+      let body = {};
+      try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+      const rawId = String(body.audioId || body.projectId || body.id || '');
+      let proj = null;
+      if (/^[a-f0-9-]{36}$/.test(rawId)) proj = projects.load(rawId) || findProjectForAudio(rawId);
+      if (!proj && body.projectId && /^[a-f0-9-]{36}$/.test(String(body.projectId))) proj = projects.load(String(body.projectId));
+      const audioId = (proj && proj.audioId) || rawId;
+      if (!/^[a-f0-9-]{36}$/.test(audioId)) return json(res, 400, { ok: false, error: '请先识别或打开一首歌曲' });
+      registerAudio(audioId);
+      const item = audioStore.get(audioId);
+      const baseTimeline = (proj && proj.timeline) || songs.get(audioId) || loadSubtitle(audioId);
+      if (!item || !item.path || !fs.existsSync(item.path)) {
+        return json(res, 400, { ok: false, code: 'no-audio', error: '找不到歌曲音频，请重新识别整首' });
+      }
+      if (!baseTimeline || !Array.isArray(baseTimeline.segments) || !baseTimeline.segments.length) {
+        return json(res, 400, { ok: false, code: 'no-timeline', error: '还没有歌词时间轴' });
+      }
+      const totalMs = Math.max(1, Number(baseTimeline.durationMs) || Number(item.durationMs) || 0);
+      const startMs = Math.max(0, Math.round(Number(body.startMs)));
+      const endMs = Math.min(totalMs, Math.round(Number(body.endMs)));
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs - startMs < 800) {
+        return json(res, 400, { ok: false, error: '补识别范围太短（至少 0.8 秒）' });
+      }
+      const cfg = config.readConfig();
+      const ff = audio.locate(cfg.app);
+      if (!ff.ffmpeg) return json(res, 400, { ok: false, error: '找不到 ffmpeg，无法截取补识别片段' });
+      tmpDir = path.join(TMP, 'partial-' + crypto.randomUUID());
+      fs.mkdirSync(tmpDir, { recursive: true });
+      const slice = path.join(tmpDir, 'slice.mp3');
+      // 由 ffmpeg 输出到管道、Node 写盘：避免部分 Windows 环境下 ffmpeg 直接写 AppData 临时目录被拒
+      await new Promise((resolve, reject) => {
+        execFile(ff.ffmpeg, [
+          '-y', '-hide_banner', '-nostdin', '-v', 'error',
+          '-i', item.path,
+          '-ss', String(startMs / 1000), '-t', String((endMs - startMs) / 1000),
+          '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '64k',
+          '-f', 'mp3', 'pipe:1'
+        ], { windowsHide: true, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 10 * 60 * 1000 }, (err, stdout, stderr) => {
+          if (err) reject(new Error('截取音频失败：' + String(stderr || err.message).slice(-500)));
+          else if (!stdout || !stdout.length) reject(new Error('截取音频失败：没有输出音频数据'));
+          else { fs.writeFileSync(slice, stdout); resolve(); }
+        });
+      });
+      if (!fs.existsSync(slice) || !fs.statSync(slice).size) return json(res, 400, { ok: false, error: '截取音频失败，原歌词已保留' });
+      const label = `${item.name || audioId}#${Math.round(startMs / 1000)}-${Math.round(endMs / 1000)}`;
+      const task = await managedRecognition().enqueue({ audioPath: slice, name: label, language: 'zh' });
+      const raw = await waitForRawRecognitionTask(task.id);
+      if (!raw || !['ready', 'needs_review'].includes(raw.status) || !raw.result) {
+        const msg = (raw && (raw.error || raw.message)) || '这一段补识别未完成，原歌词已保留';
+        return json(res, 400, { ok: false, code: (raw && (raw.errorCode || raw.code)) || 'recognition-failed', error: msg });
+      }
+      let rel;
+      try { rel = normalizeServerTimeline(raw.result); } catch (e) {
+        return json(res, 400, { ok: false, code: e.code || 'recognition-not-normalized', error: '补识别结果时间轴无效，原歌词已保留' });
+      }
+      if (!rel.segments.length) return json(res, 400, { ok: false, error: '这一段没有识别出歌词，原歌词已保留' });
+      const wordsOf = (seg, tokens, offsetMs = 0) => (Array.isArray(seg.tokenIds) ? seg.tokenIds : [])
+        .map(id => tokens[id]).filter(Boolean)
+        .map(t => ({ text: t.text, start: (Number(t.startMs) + offsetMs) / 1000, end: (Number(t.endMs) + offsetMs) / 1000 }));
+      const wordsAny = (seg, tokens, offsetMs = 0) => {
+        const w = wordsOf(seg, tokens, offsetMs);
+        if (w.length) return w;
+        if (!Array.isArray(seg.words)) return [];
+        return seg.words.map(x => Number.isFinite(Number(x.start))
+          ? { text: x.text, start: Number(x.start), end: Number(x.end) }
+          : { text: x.text, start: (Number(x.startMs) || 0) / 1000, end: (Number(x.endMs) || 0) / 1000 });
+      };
+      const lines = baseTimeline.segments
+        .filter(s => Number(s.endMs) <= startMs || Number(s.startMs) >= endMs)
+        .map(s => ({
+          start: Number(s.startMs) / 1000, end: Number(s.endMs) / 1000, text: s.text,
+          ...(wordsAny(s, baseTimeline.tokens || []).length ? { words: wordsAny(s, baseTimeline.tokens || []) } : {})
+        }));
+      for (const s of rel.segments) {
+        lines.push({
+          start: (Number(s.startMs) + startMs) / 1000,
+          end: (Number(s.endMs) + startMs) / 1000,
+          text: s.text,
+          ...(wordsAny(s, rel.tokens || [], startMs).length ? { words: wordsAny(s, rel.tokens || [], startMs) } : {})
+        });
+      }
+      const merged = buildTimeline({ lines }, { durationMs: totalMs });
+      songs.set(audioId, merged);
+      saveSubtitle(audioId, merged);
+      let savedProject = null;
+      if (proj) {
+        try {
+          savedProject = projects.save({
+            id: proj.id,
+            name: proj.name,
+            audioId: proj.audioId || audioId,
+            audio: proj.audio || {},
+            timeline: merged,
+            backgroundClips: Array.isArray(proj.backgroundClips) ? proj.backgroundClips : [],
+            style: proj.style || null,
+            source: proj.source || 'asr',
+            meta: proj.meta || {}
+          });
+          registerVerifiedProject(savedProject);
+          if (savedProject.audioId) songs.set(savedProject.audioId, merged);
+        } catch (e) { console.warn('[partial] 工程保存失败：', e.message); }
+      }
+      const cost = Number(raw.billed_minutes) || Number(raw.result.credits && raw.result.credits.cost) || 0;
+      let acct = null; try { acct = await cloudAccountSummary(0); } catch {}
+      return json(res, 200, {
+        ok: true, timeline: merged, cost, projectId: (savedProject && savedProject.id) || (proj && proj.id) || '',
+        ...(cost ? { credits: { cost, ...(acct && acct.credits != null ? { balance: Number(acct.credits) || 0 } : {}) } } : {}),
+        ...(acct ? { account: acct } : {}),
+        range: { startMs, endMs }, lineCount: rel.segments.length,
+        cached: !!raw.cached
+      });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, code: e.code || null, error: e.message });
+    } finally {
+      if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {} }
+    }
+  }
+
   if (req.method === 'GET' && p === '/api/orders') {
     if (cloudReady()) {
       try {
@@ -4877,8 +5883,24 @@ async function handle(req, res, settings) {
     let artist = String(body.artist || target.artist || '');
     const durationMs = Number(body.durationMs) || Number(target.durationMs) || 0;
     let trackKey = target.trackKey || trackKeyForTrack({ file, title, artist });
+    // 先尝试定位真实音频：拿到文件后只信任按路径/歌曲归属建立的绑定，
+    // 不能先按标题/时长匹配工程，否则切歌瞬间“旧曲名 + 新时长”会把别的歌工程接到当前文件上。
+    if (!file && (title || artist || durationMs)) {
+      const resolved = await findLocalAudioByTrack({ title, artist, durationMs });
+      if (resolved && resolved.file) {
+        try {
+          const _st = fs.statSync(resolved.file);
+          if (_st.isFile() && _st.size > 0 && _st.size <= MAX_UPLOAD) {
+            file = path.resolve(resolved.file);
+            target = { ...target, file };
+            trackKey = ''; // 找到文件后由后续逻辑重新计算
+          }
+        } catch {}
+      }
+    }
+    if (file && (!title || /音术dj音乐学院/i.test(normTrackText(title)))) title = trackFileName(file);
     if (!file) {
-      // 没有文件路径时：先看是否已有歌词工程/绑定，再按曲名+艺人+时长匹配
+      // 找不到本地音频时才按已绑定工程/曲名匹配展示已有歌词；不再退回到“按歌手/时长猜文件”
       const state = buildTrackState();
       const bound = state.binding && state.binding.timelineReady ? state.binding : null;
       const matched = bound ? null : matchProject(projects.list(), { title, artist, durationMs });
@@ -4919,23 +5941,7 @@ async function handle(req, res, settings) {
           account: isCloudMode() ? await cloudAccountSummary(5000) : account.summary()
         });
       }
-      // 再不行：在曲库已扫描条目与本地常见音乐目录（桌面/下载/音乐）中实时查找真实音频文件，
-      // 先按曲名/艺人匹配，再用时长校验；泛化标签（如 superdj 共用标题）按时长唯一匹配。
-      if (!file) {
-        const resolved = await findLocalAudioByTrack({ title, artist, durationMs });
-        if (resolved && resolved.file) {
-          try {
-            const _st = fs.statSync(resolved.file);
-            if (_st.isFile() && _st.size > 0 && _st.size <= MAX_UPLOAD) {
-              file = path.resolve(resolved.file);
-              target = { ...target, file };
-              trackKey = ''; // 找到文件后由后续逻辑重新计算
-            }
-          } catch {}
-        }
-      }
-      if (file && (!title || /音术dj音乐学院/i.test(normTrackText(title)))) title = trackFileName(file);
-      if (!file) return json(res, 400, {
+      return json(res, 400, {
         ok: false, code: 'no-file',
         error: '当前读盘曲目没有文件路径，且未在本地曲库/桌面/音乐目录找到对应音频；请把音频加入曲库后重试',
         trackKey: trackKey || trackKeyForTrack({ file: '', title, artist }),
@@ -4943,10 +5949,24 @@ async function handle(req, res, settings) {
       });
     }
     try { file = path.resolve(file); } catch {}
-    let st;
-    try { st = fs.statSync(file); } catch {
-      return json(res, 404, { ok: false, code: 'file-missing', error: '歌曲文件不存在：' + file });
+    let st = null;
+    try { st = fs.statSync(file); } catch {}
+    if (!st || !st.isFile()) {
+      // 旧路径失效（目录移动/盘符变化）时，用已保存曲库目录重新定位同一首歌
+      const resolved = await findLocalAudioByTrack({ title, artist, durationMs });
+      if (resolved && resolved.file) {
+        try {
+          const abs = path.resolve(resolved.file);
+          const st2 = fs.statSync(abs);
+          if (st2.isFile()) {
+            file = abs; st = st2;
+            trackKey = trackKeyForTrack({ file, title, artist });
+            target = { ...target, file };
+          }
+        } catch {}
+      }
     }
+    if (!st) return json(res, 404, { ok: false, code: 'file-missing', error: '歌曲文件不存在：' + file });
     if (!st.isFile()) return json(res, 400, { ok: false, code: 'not-file', error: '歌曲路径不是文件' });
     if (st.size > MAX_UPLOAD) return json(res, 413, { ok: false, code: 'too-large', error: '当前曲目文件超过 300MB 上限' });
     const ext = (path.extname(file) || '.bin').toLowerCase();
@@ -4956,12 +5976,24 @@ async function handle(req, res, settings) {
     if (!trackKey) trackKey = trackKeyForTrack({ file, title, artist });
     if (!trackKey) return json(res, 400, { ok: false, code: 'no-track-key', error: '无法生成歌曲标识' });
 
-    // 已有绑定 / 歌词工程：直接复用，不重复识别、不扣费
+    // 已有绑定 / 歌词工程：只复用确实属于当前音频文件的工程，避免脏绑定把别的歌歌词带进来
     const bindPrev = trackBindings.get(trackKey) || trackBindings.findByPath(file);
+    const songByPath = findLibraryByPath(file);
     let existing = bindPrev ? timelineFromProjectOrStore(bindPrev.projectId, bindPrev.audioId) : { project: null, timeline: null };
+    if (existing.project && projectOwnedByOtherFile(existing.project, file)) {
+      existing = { project: null, timeline: null };
+    }
+    // 曲库里当前文件已有更准确工程时优先用曲库归属（可自愈旧的错误路径绑定）
+    if (songByPath && songByPath.projectId && (!existing.project || existing.project.id !== songByPath.projectId)) {
+      const cand = timelineFromProjectOrStore(songByPath.projectId, '');
+      if (cand.timeline && (!cand.project || !projectOwnedByOtherFile(cand.project, file))) existing = cand;
+    }
     if (!existing.timeline && target.songId) {
       const song = library.get(target.songId);
-      if (song && song.projectId) existing = timelineFromProjectOrStore(song.projectId, '');
+      if (song && song.projectId) {
+        const cand = timelineFromProjectOrStore(song.projectId, '');
+        if (cand.timeline && (!cand.project || !projectOwnedByOtherFile(cand.project, file))) existing = cand;
+      }
     }
     if (existing.timeline) {
       const finalTitle = title || (existing.project && existing.project.name) || trackFileName(file);
@@ -4974,7 +6006,8 @@ async function handle(req, res, settings) {
           durationMs: Number(existing.timeline.durationMs) || 0,
           projectId: existing.project && existing.project.id || '',
           songId: target.songId || '', trackKey,
-          cached: true, cost: 0, source: body.source || 'track', sha256: (bindPrev && bindPrev.sha256) || ''
+          cached: true, cost: 0, source: body.source || 'track',
+          sha256: (bindPrev && bindPrev.sha256) || (songByPath && songByPath.sha256) || ''
         });
       } catch (e) {
         return json(res, 400, { ok: false, error: e.message });
@@ -4999,16 +6032,55 @@ async function handle(req, res, settings) {
       });
     }
 
-    const out = await recognizeSource({
-      srcPath: file,
-      origName: path.basename(file),
-      ext,
-      reuse: body.reuse !== false,
-      source: body.source === 'auto' ? 'auto' : (target.source || 'track')
-    });
-    if (out.status !== 200) return json(res, out.status, { ...(out.body || {}), trackKey });
-    if (!out.body || !out.body.ok) return json(res, 200, { ...(out.body || { ok: false, error: '识别失败' }), trackKey });
-    const result = out.body;
+    let result;
+    if (isCloudMode()) {
+      // 云端统一识别任务：与 /api/live/recognize 共用 worker 调度与计费，避免同步接口额外等待
+      const staged = stageLocalAudioForTask(file, path.basename(file));
+      let libSong = null;
+      try { libSong = library.list().find(x => x && x.path && path.resolve(x.path).toLowerCase() === file.toLowerCase()) || null; } catch {}
+      const asrUploadPath = await prepareAsrUploadAudio(file);
+      let done;
+      try {
+        const task = await managedRecognition().enqueue({
+          audioPath: asrUploadPath || staged.keepPath, audioId: staged.audioId, libraryId: libSong ? libSong.id : '',
+          name: path.basename(file), language: 'zh'
+        });
+        done = await waitForRecognitionTask(task.id);
+      } finally {
+        cleanupAsrUploadAudio(asrUploadPath);
+      }
+      const timeline = done && done.result && done.result.timeline;
+      if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
+        const failInfo = explainRecognitionFailure(done);
+        return json(res, 400, { ok: false, code: failInfo.code, error: failInfo.message, trackKey });
+      }
+      const audioId = done.result.audioId || staged.audioId;
+      const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
+      let acct = null;
+      try { acct = await cloudAccountSummary(0); } catch {}
+      result = {
+        ...done.result,
+        ok: true,
+        timeline,
+        audioId,
+        audioUrl: `/api/audio/${audioId}`,
+        subtitlesUrl: `/api/subtitles/${audioId}`,
+        cached: !!(done.cached || done.result.cached),
+        ...(cost ? { credits: { cost, ...(acct && acct.credits != null ? { balance: Number(acct.credits) || 0 } : {}) } } : {}),
+        ...(acct ? { account: acct } : {})
+      };
+    } else {
+      const out = await recognizeSource({
+        srcPath: file,
+        origName: path.basename(file),
+        ext,
+        reuse: body.reuse !== false,
+        source: body.source === 'auto' ? 'auto' : (target.source || 'track')
+      });
+      if (out.status !== 200) return json(res, out.status, { ...(out.body || {}), trackKey });
+      if (!out.body || !out.body.ok) return json(res, 200, { ...(out.body || { ok: false, error: '识别失败' }), trackKey });
+      result = out.body;
+    }
     const finalTitle = title || result.title || trackFileName(file);
     let persisted;
     try {
@@ -5310,6 +6382,7 @@ async function handle(req, res, settings) {
   }
 
   if (req.method === 'GET' && p === '/api/library') {
+    const savedRoots = library.getRoots();
     const filter = {
       q: url.searchParams.get('q') || '',
       status: url.searchParams.get('status') || '',
@@ -5382,11 +6455,11 @@ async function handle(req, res, settings) {
       const page = Math.min(pageCount, Math.max(1, pageRaw));
       const start = (page - 1) * pageSize;
       return json(res, 200, {
-        ok: true, songs: songs.slice(start, start + pageSize), facets, filter,
+        ok: true, roots: savedRoots, scanPrefs: library.getPrefs(), songs: songs.slice(start, start + pageSize), facets, filter,
         total: totalSongs, page, pageSize, pageCount
       });
     }
-    return json(res, 200, { ok: true, songs, facets, filter, total: totalSongs });
+    return json(res, 200, { ok: true, roots: savedRoots, scanPrefs: library.getPrefs(), songs, facets, filter, total: totalSongs });
   }
 
   /* ---------- 我的曲库：DJ 自定义歌单（可建多个，从全部曲库选歌组成） ---------- */
@@ -5537,157 +6610,170 @@ async function handle(req, res, settings) {
     return res.end(xml);
   }
 
+  if (req.method === 'POST' && p === '/api/library/roots') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+    const inputs = Array.isArray(body.roots) ? body.roots : (body.root ? [body.root] : []);
+    let roots = library.getRoots();
+    try {
+      for (const r of inputs) {
+        const s = String(r || '').trim();
+        if (!s) continue;
+        roots = library.rememberRoot(s);
+      }
+    } catch (e) {
+      return json(res, 400, { ok: false, error: e.message, roots: library.getRoots() });
+    }
+    return json(res, 200, { ok: true, roots });
+  }
+
   if (req.method === 'POST' && p === '/api/library/scan') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
     try {
       const r = library.scan(body.root);
       return json(res, 200, { ok: true, ...r });
     } catch (e) {
-      return json(res, 400, { ok: false, error: e.message });
+      return json(res, 400, { ok: false, error: e.message, roots: library.getRoots() });
     }
   }
 
-  if (req.method === 'POST' && p === '/api/library/batch-recognize') {
-    if (isCloudMode() && !cloud.readSession()) {
-      const authErr = cloudLoginRequiredPayload();
-      return json(res, authErr.status, { ...authErr.body, results: [] });
+  /* ---------- 外接 U 盘 / 移动硬盘检测与扫描 ---------- */
+  if (req.method === 'GET' && p === '/api/library/drives') {
+    try {
+      const payload = await getExternalDrivesPayload({ force: url.searchParams.get('refresh') === '1' });
+      return json(res, 200, payload);
+    } catch (e) {
+      return json(res, 200, { ok: false, platform: process.platform, drives: [], prefs: library.getPrefs(), error: e.message, lastScan: externalScanState.lastScan });
     }
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-    const ids = Array.isArray(body.ids) ? body.ids.slice(0, 20) : [];
-    if (!ids.length) return json(res, 400, { ok: false, error: '请选择歌曲' });
-    const cfg = config.readConfig();
-    const ff = audio.locate(cfg.app);
-    if (!ff.ffmpeg || !ff.ffprobe) return json(res, 400, { ok: false, error: '缺少 ffmpeg/ffprobe' });
-
-    const results = [];
-    for (const id of ids) {
-      const song = library.get(id);
-      if (!song) { results.push({ id, ok: false, error: '歌曲不存在' }); continue; }
-      try {
-        const info = await audio.probeDuration(ff.ffprobe, song.path);
-        const durationMs = Math.round(info.duration * 1000);
-        const sha256 = await asr.sha256File(song.path);
-        const cacheKey = recognitionCache.key(sha256, currentAsrModelKey(cfg), cfg.dashscope.language);
-        const hit = recognitionCache.get(cacheKey);
-        let audioId;
-        let timeline;
-        let cost = 0;
-        let cached = false;
-
-        if (hit) {
-          audioId = hit.entry.audioId;
-          registerAudio(audioId, { name: song.name, durationMs: hit.entry.durationMs || durationMs });
-          if (audioStore.get(audioId)) {
-            timeline = hit.timeline;
-            cached = true;
-            if (!isCloudMode()) account.recordCached({ name: song.name });
-          }
+  }
+  if (req.method === 'POST' && p === '/api/library/drives/scan') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+    try {
+      let targets = [];
+      if (body.all === true || (!body.path && !(Array.isArray(body.paths) && body.paths.length))) {
+        const info = await getExternalDrivesPayload({ force: true });
+        targets = (info.drives || []).slice();
+      } else {
+        const rawList = Array.isArray(body.paths) ? body.paths : [body.path];
+        const detected = new Map((externalScanState.drives || []).map(d => [String(d.path || '').toLowerCase().replace(/[\\/]+$/, ''), d]));
+        for (const raw of rawList) {
+          const s = String(raw || '').trim();
+          if (!s) continue;
+          if (!path.isAbsolute(s)) throw new Error('请填写绝对路径');
+          let abs;
+          try { abs = path.resolve(s); } catch { throw new Error('目录路径无效'); }
+          let st = null;
+          try { st = fs.statSync(abs); } catch {}
+          if (!st || !st.isDirectory()) throw new Error('外接设备目录不存在或已拔出：' + abs);
+          const hit = detected.get(abs.toLowerCase().replace(/[\\/]+$/, ''));
+          targets.push(hit || { path: abs, label: path.basename(abs) || abs, name: path.basename(abs) || abs, serial: '', size: 0, platform: process.platform });
         }
-
-        if (!timeline) {
-          // 与单文件识别共用同一道并发闸门，避免批量与单文件同时打满内存/带宽/云端配额
-          if (!acquireRecognitionSlot()) {
-            results.push({ id, ok: false, error: '当前识别任务已满，请稍后再试', code: 'busy' });
-            break;
-          }
-          try {
-          cost = Math.max(1, Math.ceil(durationMs / 60000));
-          let ticket = { mode: 'local' };
-          if (isCloudMode()) {
-            ticket = await beginCloudCreditCharge(cost, `批量识别《${String(song.name).slice(0, 30)}》`);
-            if (!ticket.ok) {
-              const tb = ticket.body || {};
-              const msg = tb.code === 'insufficient-credits' ? '积分不足' : (tb.error || '扣费失败');
-              results.push({ id, ok: false, error: msg, cost, balance: tb.balance });
-              break;
-            }
-          } else if (!account.canAfford(cost)) {
-            results.push({ id, ok: false, error: '积分不足', cost, balance: account.summary().credits });
-            break;
-          }
-          try {
-            const asrInput = await prepareAsrInput(song.path, ff.ffmpeg);
-            let result;
-            try {
-              result = await asrAdapter.recognize({
-                name: song.name, filePath: asrInput.path, durationMs, language: cfg.dashscope.language
-              });
-            } finally {
-              asrInput.cleanup();
-            }
-            audioId = crypto.randomUUID();
-            const ext = path.extname(song.name).toLowerCase() || '.mp3';
-            const keepPath = path.join(projects.AUDIO_DIR, audioId + ext);
-            fs.copyFileSync(song.path, keepPath);
-            audioStore.set(audioId, {
-              path: keepPath, mime: AUDIO_MIME[ext] || 'application/octet-stream',
-              name: song.name, durationMs
-            });
-            timeline = buildTimeline(
-              { lines: result.lines, duration: result.duration || info.duration },
-              { durationMs }
-            );
-            songs.set(audioId, timeline);
-            saveSubtitle(audioId, timeline);
-            recognitionCache.set(cacheKey, {
-              audioId, sha256, model: cfg.dashscope.model,
-              language: cfg.dashscope.language, durationMs
-            }, timeline);
-            if (ticket.mode === 'cloud') {
-              const charged = await settleCloudCreditCharge(ticket, `批量识别成功《${String(song.name).slice(0, 30)}》`);
-              cost = charged.cost;
-            } else {
-              cost = account.charge(cost, { name: song.name, durationMs }).cost;
-            }
-          } catch (e) {
-            if (ticket.mode === 'cloud') await releaseCloudCreditCharge(ticket, `批量识别失败释放《${String(song.name).slice(0, 30)}》`);
-            throw e;
-          }
-          } finally {
-            releaseRecognitionSlot();
-          }
-        }
-
-        songs.set(audioId, timeline);
-        saveSubtitle(audioId, timeline);
-        const project = projects.save({
-          name: song.name.replace(/\.[^.]+$/, ''),
-          audioId,
-          timeline,
-          audio: { name: song.name, durationMs },
-          source: 'library'
-        });
-        library.update(id, {
-          projectId: project.id,
-          status: 'recognized',
-          language: cfg.dashscope.language,
-          durationMs,
-          sha256,
-          recognizedAt: Date.now(),
-          lastError: ''
-        });
-        recognitionHistory.add({
-          sha256, cacheKey, name: song.name, source: 'library',
-          durationMs, lineCount: timeline.segments.length,
-          audioId, projectId: project.id, cached,
-          language: cfg.dashscope.language, model: cfg.dashscope.model
-        });
-        results.push({
-          id, ok: true, audioId, projectId: project.id,
-          cost, cached, durationMs, lines: timeline.segments.length
-        });
-      } catch (e) {
-        library.update(id, { status: 'error', lastError: e.message });
-        results.push({ id, ok: false, error: e.message });
       }
+      if (!targets.length) {
+        return json(res, 200, { ok: true, scanned: 0, added: 0, results: [], roots: library.getRoots(), prefs: library.getPrefs(), lastScan: externalScanState.lastScan, message: '未检测到外接 U 盘 / 移动硬盘' });
+      }
+      const results = [];
+      let scanned = 0; let added = 0; let total = 0;
+      for (const d of targets) {
+        await new Promise(r => setImmediate(r));
+        // 手动扫描前先占位，避免看门狗/poll 同时自动再扫一次
+        externalScanState.autoScanned.set(externalDriveKey(d), Date.now());
+        const entry = externalScanDrive(d, { auto: false });
+        if (entry.error) externalScanState.autoScanned.delete(externalDriveKey(d));
+        results.push(entry);
+        scanned += entry.scanned; added += entry.added; total = Math.max(total, entry.total);
+      }
+      return json(res, 200, {
+        ok: true, scanned, added, total, results,
+        roots: library.getRoots(), prefs: library.getPrefs(), lastScan: externalScanState.lastScan
+      });
+    } catch (e) {
+      return json(res, 400, { ok: false, error: e.message, roots: library.getRoots() });
     }
-    const finalAccount = isCloudMode() ? await cloudAccountSummary(0) : account.summary();
-    return json(res, 200, {
-      ok: results.some(x => x.ok),
-      results,
-      account: finalAccount,
-      ...(isCloudMode() ? { source: 'cloud' } : {})
-    });
+  }
+  if (req.method === 'POST' && p === '/api/library/scan-prefs') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+    try {
+      const prefs = library.setPrefs({ autoDetectExternal: body.autoDetectExternal !== false });
+      if (prefs.autoDetectExternal) {
+        setTimeout(() => { refreshExternalDrivesAndAutoScan('prefs-on').catch(() => {}); }, 50);
+      }
+      return json(res, 200, { ok: true, prefs });
+    } catch (e) {
+      return json(res, 400, { ok: false, error: e.message, prefs: library.getPrefs() });
+    }
+  }
+
+/* ---------- 曲库识别：走统一识别任务（上传 → 服务端排队/计费 → 写回原曲库条目） ---------- */
+  if (req.method === 'POST' && p === '/api/library/batch-recognize') {
+    const results = [];
+    try {
+      if (!cloud.readSession()) {
+        const authErr = cloudLoginRequiredPayload();
+        return json(res, authErr.status, { ...authErr.body, results: [] });
+      }
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const ids = Array.isArray(body.ids) ? body.ids.slice(0, 20) : [];
+      if (!ids.length) return json(res, 400, { ok: false, error: '请选择歌曲', results: [] });
+      let totalCost = 0;
+      for (const id of ids) {
+        const song = library.get(String(id));
+        if (!song) { results.push({ id, ok: false, error: '歌曲不存在' }); continue; }
+        let okFile = false;
+        try { okFile = fs.statSync(song.path).isFile(); } catch {}
+        if (!okFile) {
+          const msg = '找不到这首歌的音频文件：' + (song.path || '');
+          try { library.update(song.id, { status: 'error', lastError: msg }); } catch {}
+          results.push({ id, ok: false, error: msg });
+          continue;
+        }
+        try {
+          const staged = stageLocalAudioForTask(song.path, song.name);
+          const task = await managedRecognition().enqueue({
+            audioPath: staged.keepPath, audioId: staged.audioId, libraryId: song.id,
+            name: song.name, language: 'zh'
+          });
+          const done = await waitForRecognitionTask(task.id);
+          const timeline = done && done.result && done.result.timeline;
+          if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
+            const msg = (done && (done.error || done.message)) || '识别未完成';
+            try { library.update(song.id, { status: 'error', lastError: msg }); } catch {}
+            results.push({ id, ok: false, error: msg, code: (done && done.errorCode) || 'recognition-failed' });
+            continue;
+          }
+          const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
+          totalCost += cost;
+          results.push({
+            id, ok: true,
+            audioId: done.result.audioId || staged.audioId,
+            projectId: done.result.projectId || '',
+            cost,
+            cached: !!(done.cached || done.result.cached),
+            durationMs: Number(timeline.durationMs) || 0,
+            lines: timeline.segments.length
+          });
+        } catch (e) {
+          const msg = (e && e.message) || '识别失败';
+          try { library.update(song.id, { status: 'error', lastError: msg }); } catch {}
+          results.push({ id, ok: false, error: msg, code: (e && e.code) || null });
+          if (e && ['login-required', 'cloud-login-required'].includes(e.code)) break;
+        }
+      }
+      let finalAccount = null;
+      try { finalAccount = await cloudAccountSummary(0); } catch {}
+      return json(res, 200, {
+        ok: results.some(x => x.ok),
+        results,
+        cost: totalCost,
+        ...(finalAccount ? { account: finalAccount } : {}),
+        source: 'cloud'
+      });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: e.message, results });
+    }
   }
 
   /* ---------- 曲库已识别歌词：读取 / 弹窗编辑保存 ---------- */
@@ -5927,6 +7013,13 @@ async function handle(req, res, settings) {
     }
     return json(res, 200, { ok: true, job });
   }
+  if (p === '/api/live/medley' || p.startsWith('/api/live/medley/')) {
+    refreshMedleyLyricsBridge(); // 新识别歌曲可被目标分析器读到 .live-lyrics 歌词真值
+    const handled = await medleyStudio304.handle(req, res, url);
+    if (handled) return;
+    return json(res, 404, { ok: false, error: '串烧接口不存在' });
+  }
+
   if (req.method === 'POST' && p === '/api/medley/analyze') {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
     const ids = Array.isArray(body.ids) ? body.ids.slice(0, 20) : [];
@@ -5948,8 +7041,10 @@ async function handle(req, res, settings) {
     return json(res, 200, { ok: true, tracks });
   }
 
-  if (req.method === 'GET' && p === '/api/separate') {
-    return json(res, 200, { ok: true, jobs: separator.list() });
+  if (req.method === 'GET' && (p === '/api/separate' || p === '/api/separate/engine')) {
+    const engine = separator.engine();
+    if (p === '/api/separate/engine') return json(res, 200, { ok: true, engine });
+    return json(res, 200, { ok: true, jobs: separator.list(), engine });
   }
 
   if (req.method === 'POST' && p === '/api/separate') {
@@ -5959,15 +7054,14 @@ async function handle(req, res, settings) {
     const cfg = config.readConfig();
     const ff = audio.locate(cfg.app);
     try {
-      const info = await audio.probeDuration(ff.ffprobe, song.path);
       const job = separator.start({
         ffmpeg: ff.ffmpeg, id: song.id, name: song.name, file: song.path,
         mode: ['vocal', 'drums', 'instrumental'].includes(body.mode) ? body.mode : 'instrumental',
-        channels: info.channels || 2
+        format: ['mp3', 'wav', 'flac'].includes(body.format) ? body.format : 'mp3'
       });
-      return json(res, 200, { ok: true, job });
+      return json(res, 200, { ok: true, job, engine: separator.engine() });
     } catch (e) {
-      return json(res, 400, { ok: false, error: e.message });
+      return json(res, 400, { ok: false, error: e.message, engine: separator.engine() });
     }
   }
 
@@ -5976,14 +7070,24 @@ async function handle(req, res, settings) {
     const job = separator.get(sepMatch[1]);
     if (!job) return json(res, 404, { ok: false, error: '分离任务不存在' });
     if (sepMatch[2] === '/cancel') {
-      separator.cancel(job.id);
-      return json(res, 200, { ok: true });
+      const cancelled = separator.cancel(job.id);
+      return json(res, 200, { ok: true, job: cancelled || job });
     }
     if (sepMatch[2] === '/file') {
-      const filePath = job.file || '';
+      const mode = String(url.searchParams.get('mode') || '').trim();
+      const filePath = separator.fileFor(job.id, mode) || job.file || '';
       if (job.status !== 'done' || !filePath || !fs.existsSync(filePath)) return json(res, 404, { ok: false, error: '文件还没生成' });
       const ext = path.extname(filePath).toLowerCase();
-      return serveMedia(req, res, filePath, MIME[ext] || 'audio/mpeg');
+      const dlFlag = String(url.searchParams.get('download') || '').toLowerCase();
+      const extra = {};
+      if (dlFlag === '1' || dlFlag === 'true' || dlFlag === 'yes') {
+        const rawName = String(job.name || 'audio');
+        const baseName = (path.basename(rawName, path.extname(rawName)) || 'audio').replace(/[\\/:*?"<>|\r\n]+/g, '_');
+        const label = { vocal: '人声', instrumental: '伴奏', drums: '鼓点' }[mode] || ({ vocal: '人声', instrumental: '伴奏', drums: '鼓点' }[job.mode] || '音频');
+        const dlName = baseName + '_' + label + ext;
+        extra['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(dlName)}`;
+      }
+      return serveMedia(req, res, filePath, MIME[ext] || AUDIO_MIME[ext] || 'application/octet-stream', extra);
     }
     return json(res, 200, { ok: true, job });
   }
@@ -6412,16 +7516,18 @@ async function handle(req, res, settings) {
     const slice = path.join(tmpDir, 'slice.mp3');
     let settled = false;
     try {
+      // 由 ffmpeg 输出到管道、Node 写盘：避免部分 Windows 环境下 ffmpeg 直接写 AppData 临时目录被拒
       await new Promise((resolve, reject) => {
         execFile(ff.ffmpeg, [
           '-y', '-hide_banner', '-nostdin', '-v', 'error',
           '-i', item.path,
           '-ss', String(startMs / 1000), '-t', String((endMs - startMs) / 1000),
           '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '64k',
-          slice
-        ], { windowsHide: true, timeout: 10 * 60 * 1000 }, (err, _o, stderr) => {
+          '-f', 'mp3', 'pipe:1'
+        ], { windowsHide: true, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 10 * 60 * 1000 }, (err, stdout, stderr) => {
           if (err) reject(new Error('截取音频失败：' + String(stderr || err.message).slice(-500)));
-          else resolve();
+          else if (!stdout || !stdout.length) reject(new Error('截取音频失败：没有输出音频数据'));
+          else { fs.writeFileSync(slice, stdout); resolve(); }
         });
       });
       const result = await asrAdapter.recognize({
@@ -6765,6 +7871,14 @@ async function handle(req, res, settings) {
     if (!liveTitle && !liveArtist) {
       try { const rb = rekordbox.refresh() || {}; if (rb.title) { liveTitle = rb.title; liveArtist = rb.artist || ''; liveDurationMs = rb.deck && rb.deck.duration ? Math.round(Number(rb.deck.duration) * 1000) : 0; } } catch {}
     }
+    if (isSystemNotice(liveTitle) || isSystemNotice(liveArtist)) {
+      // 读到的是 rekordbox 试用/订阅提示而不是真实曲目：不进入本地找文件流程，更不要拿提示文本当曲名报 no-deck-file
+      return json(res, 400, {
+        ok: false, code: 'track-not-ready',
+        error: '当前还没有读取到有效曲目（只读到 rekordbox 的系统提示），请先在 rekordbox 加载并播放歌曲后重试',
+        trackKey: '', title: '', artist: ''
+      });
+    }
     const fileUsable = f => { try { return !!f && fs.statSync(f).isFile(); } catch { return false; } };
     if (!fileUsable(file)) file = '';
     if (!file && (liveTitle || liveArtist || liveDurationMs)) {
@@ -6951,7 +8065,8 @@ async function handle(req, res, settings) {
 
 function start({ port } = {}) {
   const cfg = config.readConfig();
-  const listenPort = port ?? cfg.app.port ?? 0;
+  const testPickPort = process.argv.includes('--test-pick-port');
+  const listenPort = port ?? (testPickPort ? 0 : cfg.app.port ?? 0);
 
   // 演出总结场次：以软件（服务进程）启动/关闭为起止时间
   try { performance.open(); } catch (e) { console.warn('[performance] 开场记录失败：', e.message); }
@@ -6991,6 +8106,19 @@ function start({ port } = {}) {
     console.log('');
     console.log('  （主应用仅本机；手机扫码只开放祝福页，按 Ctrl+C 停止）');
     console.log('');
+    // 已保存的曲库文件夹位置会在启动后自动增量刷新索引（不重复保存、不要求用户再次扫描）
+    const savedLibraryRoots = library.getRoots();
+    savedLibraryRoots.forEach((root, idx) => {
+      const timer = setTimeout(() => {
+        try {
+          const r = library.scan(root);
+          if (r && r.added) console.log(`[library] 已自动更新曲库目录 ${root}：新增 ${r.added} 首`);
+        } catch {}
+      }, 2500 + idx * 150);
+      if (timer.unref) timer.unref();
+    });
+    // 外接 U 盘 / 移动硬盘默认自动检测：启动后识别已插着的设备，插入新设备 1.5 秒内发现并自动索引进曲库
+    try { startExternalDriveWatcher(); } catch {}
     // 启动后预拉起并常驻巡检 Serato Remote / Serato 进程检测：
     // 不依赖前端页面或 SSE 是否打开，广播进程掉线、服务启动时 Bonjour 未就绪都能自动恢复。
     setTimeout(() => { try { serato.refresh(); } catch {} ensureSeratoRemote().catch(() => {}); }, 1200);
@@ -7009,4 +8137,3 @@ module.exports = { start };
 if (require.main === module) {
   start();
 }
-

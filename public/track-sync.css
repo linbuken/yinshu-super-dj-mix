@@ -78,6 +78,40 @@
   border-color: rgba(251, 191, 36, .32);
   background: var(--warn-bg, rgba(251, 191, 36, .10));
 }
+.tsChip.tsChipBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  cursor: default;
+  appearance: none;
+}
+.tsChip.tsChipBtn.clickable { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.tsChip.tsChipBtn.clickable:hover { filter: brightness(1.15); }
+.tsChip.err {
+  color: #fb7185;
+  border-color: rgba(251, 113, 133, .48);
+  background: rgba(251, 113, 133, .14);
+}
+.tsChip.recognizing {
+  color: #a5b4fc;
+  border-color: rgba(129, 140, 248, .45);
+  background: rgba(99, 102, 241, .16);
+}
+.tsChip.recognizing::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: tsPulse 1s ease-in-out infinite;
+}
+@keyframes tsPulse {
+  0%, 100% { opacity: .25; transform: scale(.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+html[data-theme="light"] .tsChip.err { color: #be123c; }
+html[data-theme="light"] .tsChip.recognizing { color: #4338ca; }
 
 .tsActions, .tsControls {
   display: flex;

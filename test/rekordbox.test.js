@@ -91,4 +91,25 @@ const nodes = [
   assert.ok(pRight && pRight.artist === '周杰伦' && pRight.title === '爱在西元前', '应选中右盘爱在西元前: ' + JSON.stringify(pRight));
 }
 
+
+/* ---------- 真实录制：rekordbox 7.2.13 Windows UIA（播放中，坐标已归一化到窗口原点） ---------- */
+{
+  const fs = require('fs');
+  const path = require('path');
+  const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'rekordbox-win7213-playing.json'), 'utf8'));
+  const nodes = rb.normalizeNodes(data.nodes);
+  const clocks = rb.parseDeckClocks(nodes);
+  assert.ok(clocks.length >= 1, '真实树应解析出至少一个唱盘时钟');
+  const c = clocks[0];
+  assert.ok(Math.abs(c.duration - 313.1) < 0.2, '总时长应为 05:13.1: ' + c.duration);
+  assert.ok(c.position >= 220 && c.position <= 240, '已播秒数应在采样区间: ' + c.position);
+  // 空盘（Not Loaded. 且 00:00/00:00）不应被当成在播的时钟
+  assert.ok(clocks.every(x => x.duration > 1), '空盘不应产生时钟候选');
+  const pick = rb.pickTrackFromNodes(nodes, c);
+  assert.ok(pick, '应选中真实曲目候选');
+  assert.strictEqual(pick.source, 'dash', '脏 artist（站点URL）必须让位给标题里的「歌手 - 歌名」拆分');
+  assert.strictEqual(pick.artist, '大欢');
+  assert.strictEqual(pick.title, '让我哭的人是你(Dj练仔 ProgHouse Remix)国会鼓');
+}
+
 console.log('rekordbox 解析测试：全部通过');

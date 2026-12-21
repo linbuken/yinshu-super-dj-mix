@@ -12,8 +12,17 @@ function normalize(v) {
 function scoreProject(name, { title = '', artist = '' } = {}) {
   const n = normalize(name);
   const t = normalize(title);
-  const a = normalize(artist);
+  const rawArtist = String(artist || '').trim();
+  // 站点 URL 常被写进脏标签，不能当歌手参与匹配
+  const noisyArtist = /^(?:https?:\/\/|www\.)|\.(?:com|cn|net|org|top|vip|xyz|me|cc)\b/i.test(rawArtist);
+  const a = noisyArtist ? '' : normalize(rawArtist);
   if (!n || !t) return 0;
+  // 项目名带「歌手 - 歌名」而现场歌手明确对不上时，即使标题+fuzzy时长碰巧接近也不能复用工程
+  if (a && !n.includes(a)) {
+    const m = String(name || '').match(/^(.{1,40}?)\s*[-–—]\s+/);
+    const prefix = m ? normalize(m[1]) : '';
+    if (prefix) return 0;
+  }
   if (n === t) return 100;
   if (a && n === a + t) return 95;
   if (n.endsWith(t)) return 85;

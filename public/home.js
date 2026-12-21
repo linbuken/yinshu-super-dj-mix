@@ -963,7 +963,13 @@ function getLiveTrackFromState(s) {
     const d = s.decks.find(x => x && x.valid && x.title) || s.decks.find(x => x && x.title);
     if (d) { title = String(d.title || '').trim(); artist = String(d.artist || '').trim(); file = String(d.file || '').trim(); }
   }
-  return (title || artist) ? { title, artist, file, durationMs } : null;
+  return (title || artist) ? { title, artist, file, durationMs, trackKey: String(s.trackKey || '') } : null;
+}
+function tsBeginRecognize(track) {
+  try { if (window.TrackSync && TrackSync.beginRecognize) TrackSync.beginRecognize({ track }); } catch {}
+}
+function tsEndRecognize(track) {
+  try { if (window.TrackSync && TrackSync.endRecognize) TrackSync.endRecognize({ track }); } catch {}
 }
 function clearPreviewLyricsForMusic() {
   previewLyricsHidden = true;
@@ -1042,12 +1048,13 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
       return;
     }
     setMusicBoundStatus('未找到现成歌词，正在自动识别：' + display + '…', 'warn');
+    tsBeginRecognize(track);
     const body = { reuse: true, title: track.title || '', artist: track.artist || '', durationMs: Number(track.durationMs) || 0 };
     if (track.file) body.file = track.file;
     const r = await api('/api/live/recognize', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     });
-    if (seq !== musicLyricsSeq) return;
+    if (seq !== musicLyricsSeq) { tsEndRecognize(track); return; }
     if (r && r.ok && r.timeline && Array.isArray(r.timeline.segments) && r.timeline.segments.length) {
       clearNoFileHintIfAny();
       clearRecogErrorIfAny();
@@ -1074,18 +1081,27 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
         if ($('accountCredits')) $('accountCredits').textContent = fmt;
       }
       if (r.cached) {
-        setMusicBoundStatus('歌词已自动识别并同步（命中缓存，不扣积分）', 'ok');
+        setMusicBoundStatus('歌词已自动识别并同步上屏（命中缓存，不扣积分）', 'ok');
       } else {
         const cost = r.credits && r.credits.cost ? Number(r.credits.cost) : 0;
-        setMusicBoundStatus('歌词已自动识别并同步' + (cost ? `，扣除 ${cost} 积分` : ''), 'ok');
+        setMusicBoundStatus('歌词已自动识别并同步上屏' + (cost ? `，扣除 ${cost} 积分` : ''), 'ok');
       }
       loadAccount();
+      tsEndRecognize(track);
       return;
     }
     if (r && r.code === 'insufficient-credits') {
       clearPreviewLyricsForMusic();
       setMusicBoundStatus('积分不足，无法自动识别歌词：已隐藏歌词，素材继续播放', 'warn');
       noteRecogError({ key: r.trackKey || (track && track.trackKey) || '', code: r.code, message: r.error || '积分不足', title: track.title || '', artist: track.artist || '' });
+      tsEndRecognize(track);
+      return;
+    }
+    if (r && r.code === 'track-not-ready') {
+      clearPreviewLyricsForMusic();
+      setMusicBoundStatus((r.error || '当前还没有读取到有效曲目，请先在 rekordbox 加载并播放歌曲') + '（本次未提交识别、未扣积分）', 'warn');
+      noteRecogError({ key: r.trackKey || (track && track.trackKey) || '', code: r.code, message: r.error || '当前还没有读取到有效曲目', title: track.title || '', artist: track.artist || '' });
+      tsEndRecognize(track);
       return;
     }
     if (r && (r.code === 'no-deck-file' || r.code === 'no-file')) {
@@ -1093,16 +1109,19 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
       setMusicBoundStatus('没找到这首歌的音频文件 · 点曲目后面的黄色提示看解决方法（把音频加入歌曲库后可识别）', 'warn');
       noteNoFileHint({ key: r.trackKey || '', title: r.title || track.title || '', artist: r.artist || track.artist || '', message: r.error || '' });
       noteRecogError({ key: r.trackKey || '', code: r.code, message: r.error || '', title: r.title || track.title || '', artist: r.artist || track.artist || '' });
+      tsEndRecognize(track);
       return;
     }
     clearPreviewLyricsForMusic();
     setMusicBoundStatus('未能识别歌词（' + ((r && r.error) || '未知原因') + '），已隐藏歌词；素材继续播放', 'err');
     noteRecogError({ key: (r && r.trackKey) || '', code: (r && r.code) || '', message: (r && r.error) || '未知原因', title: track.title || '', artist: track.artist || '' });
+    tsEndRecognize(track);
   } catch (e) {
+    tsEndRecognize(track);
     if (seq !== musicLyricsSeq) return;
     clearPreviewLyricsForMusic();
     setMusicBoundStatus('歌词匹配/识别失败：' + (e.message || '网络错误') + '，已隐藏歌词；素材继续播放', 'err');
-    noteRecogError({ code: (e && e.code) || '', message: (e && e.message) || '网络错误', title: track.title || '', artist: track.artist || '' });
+    noteRecogError({ key: track.trackKey || '', code: (e && e.code) || '', message: (e && e.message) || '网络错误', title: track.title || '', artist: track.artist || '' });
   }
 }
 function handleMusicBoundTrack(s) {
@@ -1193,6 +1212,7 @@ async function handleTrackAutoFollow(s) {
     if (window.TrackSync && TrackSync.wantsAutoRecognize && TrackSync.wantsAutoRecognize()) {
       clearPreviewLyricsForMusic();
       if (window.TrackSync && TrackSync.setStatus) TrackSync.setStatus('未找到歌词，自动识别中：' + display + '…', 'warn');
+      tsBeginRecognize(track);
       let rr = null;
       try {
         rr = await api('/api/track/recognize', {
@@ -1205,17 +1225,18 @@ async function handleTrackAutoFollow(s) {
           })
         });
       } catch (err) {
+        tsEndRecognize(track);
         if (seq !== trackAutoSeq) return;
         const msg = err && err.code === 'insufficient-credits'
           ? '积分不足，无法自动识别；已清空歌词'
           : '自动识别失败：' + ((err && err.message) || '网络错误');
         if (window.TrackSync && TrackSync.setStatus) TrackSync.setStatus(msg, err && err.code === 'insufficient-credits' ? 'warn' : 'err');
         clearPreviewLyricsForMusic();
-        noteRecogError({ code: (err && err.code) || '', message: (err && err.message) || '网络错误', title: track.title || '', artist: track.artist || '' });
+        noteRecogError({ key: (err && err.data && err.data.trackKey) || track.trackKey || '', code: (err && err.code) || '', message: (err && err.message) || '网络错误', title: track.title || '', artist: track.artist || '' });
         return;
       }
-      if (seq !== trackAutoSeq) return;
-      if (window.TrackSync && TrackSync.getState && TrackSync.getState().manual) return;
+      if (seq !== trackAutoSeq) { tsEndRecognize(track); return; }
+      if (window.TrackSync && TrackSync.getState && TrackSync.getState().manual) { tsEndRecognize(track); return; }
       if (rr && rr.ok && rr.timeline && Array.isArray(rr.timeline.segments) && rr.timeline.segments.length) {
         clearNoFileHintIfAny();
         clearRecogErrorIfAny();
@@ -1238,8 +1259,8 @@ async function handleTrackAutoFollow(s) {
         if (window.TrackSync && TrackSync.setStatus) {
           const cost = Number((rr.cost != null ? rr.cost : (rr.credits && rr.credits.cost)) || 0);
           TrackSync.setStatus(rr.cached || rr.existing
-            ? '歌词已识别并同步（缓存未扣费）'
-            : `歌词已自动识别并同步${cost ? `，扣除 ${cost} 积分` : ''}`, 'ok');
+            ? '歌词已识别并同步' + (rr.screen ? '上屏' : '') + '（缓存未扣费）'
+            : `歌词已自动识别并同步${rr.screen ? '上屏' : ''}${cost ? `，扣除 ${cost} 积分` : ''}`, 'ok');
           TrackSync.refresh({ silent: true });
         }
       } else if (rr && (rr.code === 'no-file' || rr.code === 'no-deck-file')) {
@@ -1254,8 +1275,9 @@ async function handleTrackAutoFollow(s) {
           : '自动识别失败：' + ((rr && rr.error) || '未知原因');
         if (window.TrackSync && TrackSync.setStatus) TrackSync.setStatus(msg, rr && rr.code === 'insufficient-credits' ? 'warn' : 'err');
         clearPreviewLyricsForMusic();
-        noteRecogError({ key: (rr && rr.trackKey) || '', code: (rr && rr.code) || '', message: (rr && rr.error) || '未知原因', title: track.title || '', artist: track.artist || '' });
+        noteRecogError({ key: (rr && rr.trackKey) || track.trackKey || '', code: (rr && rr.code) || '', message: (rr && rr.error) || '未知原因', title: track.title || '', artist: track.artist || '' });
       }
+      tsEndRecognize(track);
       return;
     }
     clearPreviewLyricsForMusic();
@@ -1263,6 +1285,7 @@ async function handleTrackAutoFollow(s) {
       TrackSync.setStatus('未找到「' + (track.title || display) + '」歌词：点击「识别当前歌曲」，或开启「未识别自动识别」', '');
     }
   } catch (e) {
+    tsEndRecognize(track);
     if (seq !== trackAutoSeq) return;
     if (window.TrackSync && TrackSync.setStatus) TrackSync.setStatus('自动跟随失败：' + (e.message || '网络错误'), 'err');
   }
@@ -2300,36 +2323,62 @@ function applyScreenFromSse(scr) {
     }
   } catch {}
 }
+let __homeSseReconnectTimer = null;
+function __homeSseReconnect(delay) {
+  if (__homeSseReconnectTimer) return;
+  __homeSseReconnectTimer = setTimeout(() => {
+    __homeSseReconnectTimer = null;
+    connectHomeEvents();
+  }, Math.max(300, Number(delay) || 800));
+}
 function connectHomeEvents() {
   if (typeof EventSource === 'undefined') return;
+  if (__homeSseReconnectTimer) { clearTimeout(__homeSseReconnectTimer); __homeSseReconnectTimer = null; }
+  try { if (__sseES) __sseES.close(); } catch {}
   let es;
   try { es = new EventSource('/api/events'); } catch { return; }
   __sseES = es;
-  es.addEventListener('open', () => { __sseOk = true; });
+  es.addEventListener('open', () => {
+    __sseOk = true;
+    __sseLastAt = Date.now();
+    // 连上/重连后立刻补一次现场状态，避免断线期间漏掉的切歌
+    try { refreshLive(); } catch {}
+  });
+  es.addEventListener('ping', () => { __sseLastAt = Date.now(); });
   es.addEventListener('screen', ev => {
+    __sseLastAt = Date.now();
     try { applyScreenFromSse(JSON.parse(ev.data)); } catch {}
   });
   es.addEventListener('live', ev => {
+    __sseLastAt = Date.now();
     try {
       __sseLive = JSON.parse(ev.data);
       refreshLive();
     } catch {}
   });
   es.addEventListener('gifts', () => {
+    __sseLastAt = Date.now();
     // 礼物/点歌变化：事件驱动刷新，替代原来 3 秒轮询
     try { if (typeof loadScreen === 'function') loadScreen(); } catch {}
   });
   es.addEventListener('interact-notify', ev => {
+    __sseLastAt = Date.now();
     try {
       const d = JSON.parse(ev.data || '{}');
       if (Array.isArray(d.items) && d.items.length) enqueueDjNotify(d.items);
     } catch {}
   });
-  es.addEventListener('error', () => { __sseOk = false; });
+  es.addEventListener('error', () => {
+    __sseOk = false;
+    // 断开期间马上拉一次现场状态，并缩短兜底轮询；若被浏览器置为 CLOSED 则主动重连
+    try { refreshLive(); } catch {}
+    if (es.readyState === 2) __homeSseReconnect(800);
+  });
 }
 let __sseLive = null;
 let __sseOk = false;
 let __sseES = null;
+let __sseLastAt = 0;
 
 /* ---------- 礼物 / 点歌广播：页面顶部悬浮提醒（每条 10 秒） ---------- */
 let __djNotifyQueue = [];
@@ -2480,7 +2529,8 @@ async function refreshLive() {
     $('seratoTrack').textContent = track ? `正在播放：${track}` : '';
     if (liveSource === 'rekordbox' && s.running) {
       let hint = '';
-      if (s.permissionHint && !track) hint = s.permissionTip || '未读到曲目：请在系统设置中允许本软件读取读盘软件界面';
+      if (s.windowEmpty && !track) hint = s.windowEmptyTip;
+    else if (s.permissionHint && !track) hint = s.permissionTip || '未读到曲目：请在系统设置中允许本软件读取读盘软件界面';
       else if (s.scanError) hint = '正在重新检测 rekordbox…';
       else if (!track && s.probeStatus === 'pending') hint = '正在读取曲目…';
       $('seratoTrack').textContent = track ? `正在播放：${track}` : (hint || 'rekordbox 已运行，等待播放歌曲');
@@ -5575,7 +5625,7 @@ function initLiveStylePanel() {
     });
   });
   if ($('l3Guide')) $('l3Guide').addEventListener('click', () => {
-    openInfoPanel('泛娱词动 3.0 现场增强', `
+    openInfoPanel('音术 3.0 现场增强', `
       <p><b>顶部滚条</b>：欢迎词 / 当前歌曲 / 下一首 / 点歌提示自由组合，自动清洗歌名中的广告词；黑场、祝福、竖屏直播时自动避让。</p>
       <p><b>加好友二维码</b>：上传自己的微信二维码，自定义上下文案、大小、位置与透明度；预览和大屏实时同步。</p>
     `);
@@ -5962,7 +6012,26 @@ try {
 setTimeout(sendStageSnapshot, 700);
 setInterval(() => { if (!document.hidden) loadHistory(); }, 120000);
 setInterval(() => { if (!document.hidden) loadAccount(); }, 180000);
-setInterval(() => { if (!document.hidden && !__sseOk) refreshLive(); }, 30000); // SSE 断线兜底
+setInterval(() => { if (!__sseOk) refreshLive(); }, 1000); // SSE 断线兜底（1 秒，保证切歌仍能及时跟随）
+setInterval(() => {
+  const now = Date.now();
+  if (__sseES && __sseOk && __sseLastAt && now - __sseLastAt > 12000) {
+    __sseOk = false;
+    try { __sseES.close(); } catch {}
+    connectHomeEvents();
+    refreshLive();
+  } else if (!__sseES || __sseES.readyState === 2) {
+    __homeSseReconnect(500);
+  }
+}, 3000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!__sseOk || !__sseLastAt || Date.now() - __sseLastAt > 12000) {
+    try { if (__sseES) __sseES.close(); } catch {}
+    connectHomeEvents();
+    refreshLive();
+  }
+});
 try { initSchemeFeature(); } catch (e) { console.warn('scheme init', e); }
 try { refreshSupportUi(); } catch {}
 
@@ -6348,6 +6417,8 @@ async function saveCurrentScheme() {
       }
     } catch {}
     closeSchemeSaveModal();
+    const summaryMsg = $('summaryMsg');
+    if (summaryMsg && $('summaryModal') && !$('summaryModal').hidden) summaryMsg.textContent = '方案已保存到本机：' + name;
     toast('方案已保存到本机：' + name);
   } catch (e) {
     if (msg) msg.textContent = '保存失败：' + e.message;

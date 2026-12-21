@@ -47,7 +47,9 @@
     msg: '',
     msgKind: '',
     noFileHint: null,
-    recogError: null
+    recogError: null,
+    recognizingKey: '',
+    recognizingAt: 0
   };
 
   // 「读盘曲目没有文件路径、本地也找不到音频」提示：按曲目 key 记住，换歌自动失效。
@@ -108,6 +110,48 @@
   }
   function clearRecogError() { state.recogError = null; updateView(); }
 
+  function activeTrackKeys() {
+    const t = state.track || state.manual;
+    const keys = [];
+    if (t) {
+      const k = trackKeyOf(t);
+      if (k) keys.push(k);
+      if (t.file) keys.push('f:' + String(t.file).toLowerCase());
+      if (t.title || t.artist) keys.push((t.artist || '') + '|' + (t.title || ''));
+    }
+    const lv = state.live;
+    if (lv) {
+      if (lv.file) keys.push('f:' + String(lv.file).toLowerCase());
+      if (lv.title || lv.artist) keys.push((lv.artist || '') + '|' + (lv.title || ''));
+    }
+    return keys.filter((x, i, a) => x && a.indexOf(x) === i);
+  }
+  function isRecognizingCurrent() {
+    if (state.busy === 'recognize') return true;
+    if (!state.recognizingKey) return false;
+    const keys = activeTrackKeys();
+    return !keys.length || keys.indexOf(state.recognizingKey) >= 0;
+  }
+  /** 自动识别流程（首页自动跟随 / 随音乐切换）开始时调用，驱动「识别中…」状态。 */
+  function beginRecognize(info) {
+    const t = (info && info.track) || state.track || state.manual;
+    const key = (info && info.key) || (t ? trackKeyOf(t) : '');
+    state.recognizingKey = key || '';
+    state.recognizingAt = Date.now();
+    state.recogError = null;
+    updateView();
+  }
+  /** 识别结束（成功/失败）时调用；传 track/key 时只清对应曲目，避免旧请求盖掉新曲目的识别中状态。 */
+  function endRecognize(info) {
+    if (info && (info.track || info.key)) {
+      const key = info.key || (info.track ? trackKeyOf(info.track) : '');
+      if (key && state.recognizingKey && state.recognizingKey !== key) return;
+    }
+    state.recognizingKey = '';
+    state.recognizingAt = 0;
+    updateView();
+  }
+
   let lastActiveSrc = '';
   let lastLiveKey = '';
   let refreshing = false;
@@ -147,8 +191,7 @@
             </div>
           </div>
           <div class="tsChips">
-            <span class="tsChip" data-ts="chip-recognize">未识别</span>
-            <button type="button" class="tsChipErr" data-ts="recogerr" hidden title="点击查看识别失败的详细错误">⚠ 查看错误</button>
+            <button type="button" class="tsChip tsChipBtn" data-ts="chip-recognize" title="尚未识别歌词">待识别</button>
             <span class="tsChip" data-ts="chip-screen">未上屏</span>
             <span class="tsChip" data-ts="chip-writeback">未写回</span>
           </div>
@@ -249,7 +292,8 @@
       meta = live.file ? '已取到文件路径' : '读盘软件暂未提供文件路径';
     }
     if (!track && live && live.running) {
-      if (live.permissionHint) meta = live.permissionTip || '未读到 rekordbox 曲目：请在系统设置中允许本软件读取读盘软件界面';
+      if (live.windowEmpty) meta = live.windowEmptyTip;
+    else if (live.permissionHint) meta = live.permissionTip || '未读到 rekordbox 曲目：请在系统设置中允许本软件读取读盘软件界面';
       else if (live.scanError) meta = '正在重新检测读盘软件，请稍候…';
       else if (live.probeStatus === 'pending') meta = '正在读取 rekordbox 曲目…';
     }
@@ -283,22 +327,31 @@
       if (howBtn) howBtn.hidden = !waitingSong;
 
       const recogErr = currentRecogError();
+      const recognizing = isRecognizingCurrent();
       const c1 = q('chip-recognize');
       if (c1) {
-        c1.textContent = recognized
-          ? (sparseLyric ? '歌词过少 · ' + lyricLines + ' 句' : ('已识别' + (lyricLines ? ' · ' + lyricLines + ' 句' : '')))
-          : '未识别';
-        c1.className = 'tsChip ' + (recognized ? (sparseLyric ? 'warn' : 'ok') : 'warn');
-      }
-      // 未识别 + 有失败详情 → 在「未识别」后面显示「查看错误」按钮（点击弹出详细错误）
-      const errBtn = q('recogerr');
-      if (errBtn) {
-        const show = !recognized && !!recogErr;
-        errBtn.hidden = !show;
-        if (show) {
-          errBtn.textContent = '⚠ 查看错误';
-          errBtn.title = (recogErr.message || recogErr.code || '识别失败') + '（点击查看详细错误）';
+        let chipText = '待识别';
+        let chipClass = 'warn';
+        let chipTip = '尚未识别歌词';
+        let clickable = false;
+        if (recognizing) {
+          chipText = '识别中…';
+          chipClass = 'recognizing';
+          chipTip = '正在识别当前歌曲歌词，请稍候';
+        } else if (recognized) {
+          chipText = sparseLyric ? ('识别成功 · 仅 ' + lyricLines + ' 句') : ('识别成功' + (lyricLines ? ' · ' + lyricLines + ' 句' : ''));
+          chipClass = 'ok';
+          chipTip = sparseLyric ? '识别成功，但歌词句数偏少，可能为纯音乐或识别不完整' : '歌词识别成功';
+        } else if (recogErr) {
+          chipText = '识别失败 · 查看原因';
+          chipClass = 'err';
+          clickable = true;
+          chipTip = (recogErr.message || recogErr.code || '识别失败') + '（点击查看失败原因）';
         }
+        c1.textContent = chipText;
+        c1.className = 'tsChip tsChipBtn ' + chipClass + (clickable ? ' clickable' : '');
+        c1.title = chipTip;
+        c1.dataset.clickable = clickable ? '1' : '0';
       }
       const c2 = q('chip-screen');
       if (c2) {
@@ -313,7 +366,9 @@
 
       const busy = !!state.busy;
       const setDisabled = (sel, dis) => { const el = q(sel); if (el) el.disabled = !!dis; };
-      setDisabled('recognize', busy || !track);
+      setDisabled('recognize', busy || recognizing || !track);
+      const recBtn = q('recognize');
+      if (recBtn) recBtn.textContent = recognizing ? '识别中…' : '识别当前歌曲';
       setDisabled('preview', busy || !recognized);
       setDisabled('screen', busy || !recognized);
       setDisabled('clear', busy || !screenTrack);
@@ -512,6 +567,7 @@
       if (e && e.data && e.data.account) updateCreditsFromAccount(e.data.account);
     } finally {
       state.busy = '';
+      if (action === 'recognize') state.recognizingKey = '';
       updateView();
     }
   }
@@ -529,13 +585,19 @@
     const ref = activeRef();
     if (!ref) { setMsg('请先播放现场歌曲，或在下方选择歌曲库中的歌曲', 'warn'); return; }
     await withBusy('recognize', async () => {
-      setMsg('正在识别并绑定歌曲…', '');
+      state.recognizingKey = trackKeyOf(state.track || state.manual);
+      state.recognizingAt = Date.now();
+      state.recogError = null;
+      updateView();
+      const autoScreen = !!(state.autoFollow && state.autoRecognize);
+      setMsg(autoScreen ? '正在识别歌曲，完成后会自动上屏…' : '正在识别并绑定歌曲…', '');
       const style = bridgeStyle();
       const payload = {
         ...ref,
         styleName: style.styleName || '',
         styleKey: style.styleKey || '',
-        materialId: bridgeMaterialId()
+        materialId: bridgeMaterialId(),
+        screen: autoScreen
       };
       const data = await tsApi('/api/track/recognize', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -550,16 +612,19 @@
           projectId: data.projectId || ''
         }, !state.manual && !!(state.live && data.trackKey && state.live.trackKey === data.trackKey));
         const cost = Number(data.cost || (data.credits && data.credits.cost) || 0);
+        const screened = !!(autoScreen && data.screen);
         const text = (data.cached || data.existing)
-          ? '已识别，直接同步预览（未重复扣费）'
-          : (cost ? `识别完成并已预览，扣除 ${cost} 积分` : '识别完成并已预览');
+          ? ('已识别，直接同步预览' + (screened ? '并上屏' : '') + '（未重复扣费）')
+          : ((cost ? `识别完成，扣除 ${cost} 积分` : '识别完成') + (screened ? '，已自动上屏' : '并已预览'));
         setMsg(text, 'ok');
         if (state.noFileHint) clearNoFileHint();
         if (state.recogError) clearRecogError();
         if (typeof loadAccount === 'function') { try { loadAccount(); } catch {} }
         await loadLibrary(true);
       } else {
-        setMsg('识别完成，但没有返回歌词时间轴', 'warn');
+        const e = new Error('识别完成，但没有返回歌词时间轴');
+        e.code = 'empty-timeline';
+        throw e;
       }
       await refresh({ silent: true });
     });
@@ -768,6 +833,7 @@
     else if (act === 'howto') openConnectHelp();
     else if (act === 'nofilehint') openNoFileHelp();
     else if (act === 'recogerr') openRecogErrorHelp();
+    else if (act === 'chip-recognize') { if (currentRecogError()) openRecogErrorHelp(); }
   });
 
   document.addEventListener('change', e => {
@@ -1115,7 +1181,7 @@
       try { window.YinshuTrackBridge.refreshLive(); } catch {}
     }
   }, 600);
-  setInterval(() => { if (!document.hidden) refresh({ silent: true }); }, 15000);
+  setInterval(() => { if (!document.hidden) refresh({ silent: true }); }, 1500);
 
   window.TrackSync = {
     refresh,
@@ -1141,7 +1207,10 @@
     clearRecogError,
     openRecogErrorHelp,
     hasRecogError() { return !!currentRecogError(); },
-    getRecogError() { return currentRecogError(); }
+    getRecogError() { return currentRecogError(); },
+    beginRecognize,
+    endRecognize,
+    isRecognizing: isRecognizingCurrent
   };
   window.YinshuTrackSync = window.TrackSync;
 })();

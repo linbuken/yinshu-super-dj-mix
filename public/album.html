@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';}catch(e){document.documentElement.dataset.theme='dark';}</script>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';if(window.self!==window.top)document.documentElement.classList.add('embed-mode');if(localStorage.getItem('yinshu.nav.railCollapsed.v1')==='1')document.documentElement.classList.add('rail-collapsed');}catch(e){try{document.documentElement.dataset.theme='dark';}catch(_){}}</script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>祝福相册 · 音术 Super DJ Mix</title>
@@ -47,8 +47,8 @@
   @media (max-width:900px){ main { grid-template-columns:1fr; } }
 </style>
 <link rel="stylesheet" href="/theme.css?v=20261219a" />
-<script src="/ui.js?v=20261218a" defer></script>
-  <link rel="stylesheet" href="/ui-refresh.css?v=20261222a" />
+<script src="/ui.js?v=20261226a" defer></script>
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261226a" />
 </head>
 <body>
 <header class="toolHead">

@@ -39,6 +39,25 @@ test('重复扫描不重复添加', () => {
   assert.strictEqual(lib.list().length, 2);
 });
 
+test('曲库文件夹位置持久化并去重', () => {
+  const r1 = lib.rememberRoot(music);
+  const r2 = lib.rememberRoot(music + path.sep);
+  const r3 = lib.rememberRoot('"' + music + '"');
+  assert.strictEqual(r1.length, 1);
+  assert.strictEqual(r2.length, 1, '同一目录带尾斜杠不应重复保存');
+  assert.strictEqual(r3.length, 1, '同一目录带引号不应重复保存');
+  assert.strictEqual(r2[0], path.resolve(music));
+  // 重新创建 store（模拟应用重启）仍能读出已保存目录
+  const reopened = makeStore(tmp);
+  assert.deepStrictEqual(reopened.getRoots(), [path.resolve(music)]);
+});
+
+test('扫描后根目录不重复保存', () => {
+  const before = lib.getRoots().length;
+  const r = lib.scan(music + path.sep);
+  assert.strictEqual(r.roots.length, before);
+});
+
 test('删除索引', () => {
   const s = lib.list()[0];
   assert.strictEqual(lib.remove(s.id), true);

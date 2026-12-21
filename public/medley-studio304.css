@@ -1,0 +1,1062 @@
+/* 音术 · 串烧工作台（对标 FL Studio 水果编曲台：深石墨质感 + 暖橙/薄荷青点缀 + 单一大画布直拖编排） */
+
+.fy304-medley-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+.fy304-medley-nav .fy304-nav-badge {
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* FL Studio 核心色彩变量（局限在 #fanyuMedleyStudio304 内部，绝不污染主界面） */
+#fanyuMedleyStudio304 {
+  --fl-bg-shell: #21262c;
+  --fl-bg-panel: #282e35;
+  --fl-bg-panel-deep: #1b1f24;
+  --fl-bg-grid: #1e2329;
+  --fl-bg-grid-alt: #22282f;
+  --fl-bg-lcd: #12161a;
+  --fl-border: #363e48;
+  --fl-border-soft: #2e353e;
+  --fl-text: #e2e8f0;
+  --fl-text-dim: #94a3b8;
+  --fl-text-mute: #64748b;
+  --fl-orange: #f59e0b;
+  --fl-orange-bright: #fbbf24;
+  --fl-mint: #2dd4bf;
+  --fl-mint-bright: #5eead4;
+  --fl-lcd-green: #4ade80;
+  --fl-danger: #f87171;
+
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 152px;
+  z-index: 4800;
+  display: none;
+  flex-direction: column;
+  background: var(--fl-bg-shell);
+  color: var(--fl-text);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  font-size: 12px;
+  user-select: none;
+  box-sizing: border-box;
+}
+#fanyuMedleyStudio304.is-open { display: flex; }
+#fanyuMedleyStudio304 *, #fanyuMedleyStudio304 *::before, #fanyuMedleyStudio304 *::after {
+  box-sizing: border-box;
+}
+
+/* FL 质感扁平微立体按键 */
+.fl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid #3c4550;
+  background: linear-gradient(180deg, #353d47 0%, #2b313a 100%);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+  transition: background .1s, border-color .1s, color .1s;
+}
+.fl-btn:hover {
+  background: linear-gradient(180deg, #3f4854 0%, #323943 100%);
+  border-color: #525e6d;
+}
+.fl-btn:active {
+  background: #232830;
+  transform: translateY(0.5px);
+}
+.fl-btn:disabled { opacity: .42; cursor: not-allowed; }
+.fl-btn.is-orange {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fbbf24;
+  color: #111418;
+  font-weight: 700;
+}
+.fl-btn.is-orange:hover {
+  background: linear-gradient(180deg, #fbbf24 0%, #f59e0b 100%);
+}
+.fl-btn.is-mint {
+  background: linear-gradient(180deg, #14b8a6 0%, #0d9488 100%);
+  border-color: #2dd4bf;
+  color: #081214;
+  font-weight: 700;
+}
+.fl-btn.is-smart-sort {
+  height: 30px;
+  padding: 0 12px !important;
+  font-size: 12.5px !important;
+  font-weight: 700;
+  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  border-color: #a78bfa;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.38), inset 0 1px 0 rgba(255,255,255,0.22);
+}
+.fl-btn.is-smart-sort:hover {
+  background: linear-gradient(135deg, #818cf8 0%, #a78bfa 100%);
+  border-color: #c4b5fd;
+}
+.fl-btn.is-smart-sort:disabled {
+  box-shadow: none;
+}
+.fl-btn.is-active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: var(--fl-orange);
+  color: var(--fl-orange-bright);
+}
+.fl-btn.is-ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #94a3b8;
+}
+.fl-btn.is-ghost:hover { background: #303740; color: #f8fafc; }
+.fl-btn.is-danger { color: #fca5a5; border-color: rgba(248,113,113,0.35); }
+.fl-btn.is-sm { height: 23px; padding: 0 8px; font-size: 11px; }
+.fl-btn.is-icon { width: 27px; padding: 0; }
+.fl-btn.is-sm.is-icon { width: 23px; padding: 0; }
+
+.fl-seg {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  background: #1a1e23;
+  border: 1px solid #353d47;
+  border-radius: 4px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.fl-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  height: 18px;
+  line-height: 1;
+  padding: 0 8px;
+  margin: 0;
+  border-radius: 3px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fl-seg button:hover { color: #f1f5f9; }
+.fl-seg button.is-active {
+  background: #3a4350;
+  color: var(--fl-orange-bright);
+  font-weight: 600;
+}
+
+.fl-input, .fl-select {
+  height: 25px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid #3a424d;
+  background: #161a1f;
+  color: #f1f5f9;
+  font-size: 12px;
+  outline: none;
+}
+.fl-input:focus, .fl-select:focus { border-color: var(--fl-orange); }
+.fl-input.is-num { width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.fl-input.is-bpm-target {
+  width: 62px;
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+/* 实时 FL 立体声峰值电平表（VU Meter） */
+.fl-vu {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 62px;
+  height: 22px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  background: #111519;
+  border: 1px solid #303842;
+  box-shadow: inset 0 1px 3px rgba(0,0,0,0.6);
+}
+.fl-vu-track {
+  position: relative;
+  height: 5px;
+  border-radius: 2px;
+  background: #1d232b;
+  overflow: hidden;
+}
+.fl-vu-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #22c55e 0%, #84cc16 58%, #f59e0b 82%, #ef4444 100%);
+  transition: width 45ms linear;
+}
+.fl-cue-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.fl-cue-pill {
+  border: 1px solid #3c4654;
+  background: #1c222a;
+  color: #cbd5e1;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fl-cue-pill:hover { border-color: #2dd4bf; color: #f8fafc; }
+.fl-cue-pill.is-out:hover { border-color: #f59e0b; color: #fde68a; }
+.fl-cue-pill.is-active { background: rgba(45,212,191,0.18); border-color: #2dd4bf; color: #5eead4; font-weight: 600; }
+.fl-cue-pill.is-out.is-active { background: rgba(245,158,11,0.2); border-color: #f59e0b; color: #fcd34d; }
+
+/* 1. 顶部 FL Studio 经典金属工具栏（走带 + LCD 液晶屏 + 导出） */
+.fl-topbar {
+  height: 46px;
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  background: linear-gradient(180deg, #323942 0%, #272d34 100%);
+  border-bottom: 1px solid #14171b;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.fl-topbar::-webkit-scrollbar { display: none; }
+.fl-bar-group {
+  display: flex;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.fl-topbar .fl-btn { padding: 0 7px; font-size: 11px; white-space: nowrap; }
+.fl-topbar .fl-btn.is-icon { padding: 0; }
+.fl-topbar .fl-lcd { padding: 0 7px; gap: 4px; }
+.fl-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  padding-right: 6px;
+  border-right: 1px solid #3b444f;
+}
+.fl-brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #fde68a, #f59e0b 65%, #b45309);
+  box-shadow: 0 0 8px rgba(245,158,11,0.7);
+}
+
+/* FL 标志性暗黑 LCD 数字显示屏 */
+.fl-lcd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: var(--fl-bg-lcd);
+  border: 1px solid #3a434e;
+  box-shadow: inset 0 2px 5px rgba(0,0,0,0.7);
+  font-family: "SF Mono", "Menlo", "Consolas", monospace;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.fl-lcd:hover { border-color: #546170; }
+.fl-lcd-time {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fl-lcd-green);
+  text-shadow: 0 0 8px rgba(74, 222, 128, 0.35);
+}
+.fl-lcd-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+.fl-lcd-bpm {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fl-orange-bright);
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.35);
+}
+.fl-transport {
+  display: inline-flex;
+  align-items: center;
+  background: #1b2026;
+  border: 1px solid #38404b;
+  border-radius: 5px;
+  padding: 2px;
+  gap: 2px;
+}
+.fl-transport .fl-btn {
+  height: 24px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.fl-transport .fl-btn:hover { background: #313944; }
+.fl-transport .fl-btn.is-playing {
+  background: var(--fl-orange);
+  color: #12161a;
+  font-weight: 700;
+}
+
+/* 2. 主工作区：左窄 Channel Rack 歌单 + 右巨 Playlist 大编排窗 & 底部参数条 */
+.fl-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* 左侧 Channel Rack 风格歌单（264px） */
+.fl-rack {
+  width: 268px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--fl-bg-panel);
+  border-right: 1px solid #14171b;
+  min-height: 0;
+}
+.fl-rack-head {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  background: #2f363f;
+  border-bottom: 1px solid #1c2026;
+  gap: 6px;
+}
+.fl-rack-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+  letter-spacing: .4px;
+}
+.fl-rack-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #22272d;
+}
+.fl-rack-list.is-dragover {
+  background: rgba(245,158,11,0.1);
+  outline: 2px dashed var(--fl-orange);
+  outline-offset: -4px;
+}
+.fl-empty {
+  margin: auto 6px;
+  padding: 22px 12px;
+  border-radius: 6px;
+  border: 1px dashed #434d5a;
+  background: #1c2026;
+  text-align: center;
+  color: #94a3b8;
+  line-height: 1.7;
+}
+.fl-empty strong { display: block; color: #f1f5f9; font-size: 13px; margin-bottom: 4px; }
+.fl-empty-acts { margin-top: 10px; display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+
+/* Channel Rack 单行槽位 */
+.fl-chan {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  border-radius: 4px;
+  border: 1px solid #303741;
+  background: linear-gradient(180deg, #2d343d 0%, #262c34 100%);
+  cursor: pointer;
+  position: relative;
+}
+.fl-chan:hover { border-color: #485362; }
+.fl-chan.is-selected {
+  border-color: var(--fl-orange);
+  background: linear-gradient(180deg, #363e49 0%, #2d343d 100%);
+  box-shadow: 0 0 0 1px rgba(245,158,11,0.25);
+}
+.fl-chan.is-dragging { opacity: .45; }
+.fl-chan.is-drop-before { box-shadow: inset 0 2px 0 var(--fl-orange); }
+.fl-chan-led {
+  width: 4px;
+  align-self: stretch;
+  border-radius: 2px;
+  flex-shrink: 0;
+  background: var(--fl-orange);
+}
+.fl-chan.is-lane-b .fl-chan-led { background: var(--fl-mint); }
+.fl-chan-ix {
+  width: 16px;
+  text-align: center;
+  font-size: 11px;
+  color: #7c899b;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.fl-chan-main { flex: 1 1 auto; min-width: 0; }
+.fl-chan-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-chan-meta {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.fl-pill {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  background: #1a1f25;
+  color: #cbd5e1;
+  border: 1px solid #353e4a;
+}
+.fl-pill.is-key { color: #7dd3fc; border-color: rgba(125,211,252,0.25); }
+.fl-pill.is-cond { color: #fbbf24; border-color: rgba(251,191,36,0.3); }
+.fl-pill.is-warn { color: #fca5a5; border-color: rgba(248,113,113,0.35); }
+.fl-pill.is-lrc { color: #6ee7b7; border-color: rgba(110,231,183,0.3); }
+.fl-pill.is-ramp { color: #e9d5ff; background: rgba(139,92,246,0.28); border-color: rgba(167,139,250,0.55); }
+.fl-ramp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.25);
+  border: 1px solid rgba(167, 139, 250, 0.65);
+  color: #e9d5ff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fl-chan-del {
+  opacity: 0;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+}
+.fl-chan:hover .fl-chan-del, .fl-chan.is-selected .fl-chan-del { opacity: 1; }
+.fl-chan-del:hover { background: rgba(248,113,113,0.18); color: #f87171; }
+
+/* 3. 右侧主区域 = FL Playlist 大编排窗（C位主角） + 底部紧凑参数台 */
+.fl-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--fl-bg-grid);
+}
+
+/* Playlist 编排窗工具条 */
+.fl-pl-bar {
+  min-height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  background: #2b323b;
+  border-bottom: 1px solid #181c21;
+  gap: 6px;
+}
+.fl-pl-bar-left, .fl-pl-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.fl-pl-bar .fl-btn.is-sm { padding: 0 6px; font-size: 11px; }
+.fl-pl-bar-right { flex-shrink: 0; }
+.fl-pl-bar-left::-webkit-scrollbar, .fl-pl-bar-right::-webkit-scrollbar { display: none; }
+.fl-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+.fl-hint b { color: var(--fl-orange-bright); font-weight: 600; }
+
+/* 接缝快捷定位胶囊（紧凑纯数字，清爽不截断） */
+.fl-seam-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 3px;
+}
+.fl-seam-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 6px;
+  line-height: 1;
+  border-radius: 999px;
+  border: 1px solid #3f4956;
+  background: #21272e;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fl-seam-pill:hover { border-color: var(--fl-orange); color: #fff; }
+.fl-seam-pill.is-active {
+  background: rgba(245,158,11,0.22);
+  border-color: var(--fl-orange);
+  color: var(--fl-orange-bright);
+  font-weight: 600;
+}
+
+/* FL Playlist 大波形编排画布（占满主体空间！） */
+.fl-pl-body {
+  flex: 1 1 auto;
+  min-height: 240px;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  background: #1b2026;
+}
+/* 左侧轨道头 Track 1 (A) / Track 2 (B) */
+.fl-track-headers {
+  width: 74px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: #252b33;
+  border-right: 1px solid #14171b;
+  padding-top: 26px; /* 对齐时间标尺 */
+}
+.fl-track-hdr {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 8px;
+  border-bottom: 1px solid #1b1f25;
+  position: relative;
+}
+.fl-track-hdr::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--fl-orange);
+}
+.fl-track-hdr.is-b::before { background: var(--fl-mint); }
+.fl-track-hdr strong { font-size: 12px; color: #e2e8f0; }
+.fl-track-hdr span { font-size: 10px; color: #7c899b; margin-top: 2px; }
+
+/* 可横向滚动的大波形视口（scrollLeft 严锁不回滚！） */
+.fl-pl-viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: #1a1f25;
+}
+.fl-pl-wrap {
+  position: relative;
+  height: 100%;
+  min-width: 100%;
+}
+.fl-pl-canvas {
+  position: sticky;
+  left: 0;
+  top: 0;
+  display: block;
+  height: 100%;
+}
+.fl-pl-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* 可直接在波纹上拖动的音频块左右裁剪手柄（进歌点/出歌点） */
+.fl-clip-edge {
+  position: absolute;
+  width: 10px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  z-index: 4;
+  transition: background .1s;
+}
+.fl-clip-edge:hover, .fl-clip-edge.is-active {
+  background: rgba(251, 191, 36, 0.55);
+}
+.fl-clip-edge::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 2px;
+  height: 26px;
+  margin-top: -13px;
+  border-radius: 1px;
+  background: rgba(255,255,255,0.65);
+}
+
+/* 直接拖接合位置的发光混音框 */
+.fl-mixbox {
+  position: absolute;
+  top: 26px;
+  bottom: 4px;
+  border: 1.5px solid rgba(245, 158, 11, 0.82);
+  background: rgba(245, 158, 11, 0.11);
+  border-radius: 4px;
+  pointer-events: auto;
+  cursor: grab;
+  z-index: 5;
+}
+.fl-mixbox:active { cursor: grabbing; }
+.fl-mixbox.is-selected {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.16);
+  box-shadow: 0 0 0 1px rgba(251,191,36,0.35), inset 0 0 18px rgba(245,158,11,0.12);
+}
+.fl-mixbox-tag {
+  position: absolute;
+  top: -21px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 18px;
+  line-height: 16px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #2f3742;
+  border: 1px solid #f59e0b;
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  z-index: 7;
+}
+.fl-mixbox.is-selected .fl-mixbox-tag {
+  background: #f59e0b;
+  color: #111519;
+}
+.fl-mix-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  cursor: ew-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fef3c7;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.3);
+  z-index: 6;
+}
+.fl-mix-handle.is-l { left: -5px; border-radius: 3px 0 0 3px; }
+.fl-mix-handle.is-r { right: -5px; border-radius: 0 3px 3px 0; }
+.fl-mix-handle:hover { background: #f59e0b; color: #111519; }
+
+/* FL 水果式整轨拖动条 + 32 拍段落第 1 拍磁吸激光线 + 拖影预览 */
+.fl-clip-mover {
+  position: absolute;
+  height: 20px;
+  cursor: grab;
+  pointer-events: auto;
+  z-index: 4;
+}
+.fl-clip-mover:active { cursor: grabbing; }
+.fl-clip-mover:hover { background: rgba(45, 212, 191, 0.14); }
+.fl-snap-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #2dd4bf;
+  box-shadow: 0 0 10px rgba(45, 212, 191, 0.95), 0 0 2px #fff;
+  pointer-events: none;
+  z-index: 12;
+  display: none;
+}
+.fl-snap-guide::before {
+  content: '▼ 第1拍';
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #0f766e;
+  border: 1px solid #2dd4bf;
+  color: #f0fdfa;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fl-drag-ghost {
+  position: absolute;
+  border: 1.5px dashed #2dd4bf;
+  background: rgba(45, 212, 191, 0.16);
+  border-radius: 3px;
+  pointer-events: none;
+  z-index: 11;
+  display: none;
+  box-shadow: inset 0 0 16px rgba(45, 212, 191, 0.18);
+}
+
+/* 音量包络控制点（双击波形添加，拖动调音量/时间，右键删除） */
+.fl-vol-pt {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #f8fafc;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.75);
+  pointer-events: auto;
+  cursor: move;
+  z-index: 8;
+}
+.fl-vol-pt:hover {
+  transform: scale(1.25);
+  background: #fde047;
+  border-color: #f59e0b;
+}
+
+/* 手动节拍模式十字准星 */
+.fl-pl-body.is-manual-beat .fl-pl-canvas { cursor: crosshair; }
+
+/* 丝滑缩放滑块 */
+.fl-zoom-slider {
+  width: 68px;
+  accent-color: var(--fl-orange);
+  cursor: pointer;
+}
+
+/* 底部单曲全曲缩略定位条（一眼看清 6 分钟全曲，点哪大画布秒跳） */
+.fl-mini-overview {
+  position: relative;
+  height: 26px;
+  border-radius: 4px;
+  background: #161a1f;
+  border: 1px solid #343d48;
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.fl-mini-overview canvas { display: block; width: 100%; height: 100%; }
+
+/* 拖动时的实时悬浮读数提示条 */
+.fl-drag-tip {
+  position: fixed;
+  z-index: 5500;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: #12161a;
+  border: 1px solid var(--fl-orange);
+  color: #fef3c7;
+  font-size: 11px;
+  font-family: "SF Mono", "Menlo", monospace;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.55);
+  display: none;
+}
+.fl-drag-tip.is-show { display: block; }
+
+/* 4. 底部紧凑 FL 参数控制台（单曲设置 + 当前接缝快捷控制，不臃肿） */
+.fl-inspector {
+  height: 234px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1.18fr 1fr;
+  background: var(--fl-bg-panel);
+  border-top: 2px solid #14171b;
+  overflow: hidden;
+}
+.fl-insp-sec {
+  padding: 9px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  min-width: 0;
+}
+.fl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.fl-insp-sec + .fl-insp-sec {
+  border-left: 1px solid #1b2026;
+  background: #242a31;
+}
+.fl-insp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #343c47;
+}
+.fl-insp-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-insp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+.fl-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.fl-field.is-full { grid-column: 1 / -1; }
+.fl-label { font-size: 11px; color: #94a3b8; white-space: nowrap; flex-shrink: 0; }
+.fl-ctrl { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.fl-ctrl.fl-len-ctrl { gap: 3px; flex-wrap: nowrap; }
+.fl-ctrl.fl-len-ctrl .fl-btn.is-sm { padding: 0 5px; font-size: 11px; height: 22px; }
+.fl-ctrl.fl-len-ctrl .fl-btn.is-icon { width: 20px; padding: 0; }
+.fl-ctrl.fl-len-ctrl .fl-seg button { padding: 0 5px; font-size: 11px; height: 20px; }
+.fl-ctrl.fl-nudge-ctrl { gap: 2px; flex-wrap: nowrap; }
+.fl-ctrl.fl-nudge-ctrl .fl-btn.is-sm { padding: 0 4px; font-size: 10.5px; height: 22px; min-width: 0; letter-spacing: -0.3px; }
+.fl-range { width: 104px; accent-color: var(--fl-orange); cursor: pointer; }
+.fl-val { min-width: 46px; text-align: right; font-size: 11px; color: #e2e8f0; font-variant-numeric: tabular-nums; }
+.fl-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: #e2e8f0; }
+.fl-check input { accent-color: var(--fl-orange); width: 14px; height: 14px; cursor: pointer; }
+
+/* 下拉菜单 / 转场浮窗 / 导出弹窗 / 敲拍子 */
+.fl-menu {
+  position: fixed;
+  z-index: 5200;
+  min-width: 215px;
+  background: #272d35;
+  border: 1px solid #414b57;
+  border-radius: 6px;
+  box-shadow: 0 14px 36px rgba(0,0,0,0.6);
+  padding: 6px;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.fl-menu.is-open { display: flex; }
+.fl-menu-head { font-size: 10px; color: #8b99ab; padding: 3px 8px 2px; }
+.fl-menu-sep { height: 1px; background: #363f4a; margin: 4px 2px; }
+.fl-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.fl-menu-item:hover { background: #353e49; }
+.fl-menu-item.is-active { color: var(--fl-orange-bright); font-weight: 600; }
+.fl-menu-item.is-danger { color: #fca5a5; }
+.fl-menu-row { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; }
+
+.fl-backdrop {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5100;
+  background: rgba(10, 13, 17, 0.58);
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.fl-backdrop.is-open { display: flex; }
+.fl-modal {
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: 82vh;
+  background: #272d35;
+  border: 1px solid #434e5b;
+  border-radius: 8px;
+  box-shadow: 0 22px 64px rgba(0,0,0,0.7);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.fl-modal-head {
+  height: 42px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, #333b45 0%, #2a3038 100%);
+  border-bottom: 1px solid #191d22;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.fl-modal-body {
+  padding: 12px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fl-modal-foot {
+  padding: 10px 14px;
+  background: #20252c;
+  border-top: 1px solid #181c21;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fl-curves-box {
+  background: #15191e;
+  border: 1px solid #353e49;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.fl-curves-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.fl-curves-canvas { display: block; width: 100%; height: 174px; cursor: ew-resize; }
+.fl-legend { display: flex; align-items: center; gap: 12px; }
+.fl-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.fl-dot-out { width: 10px; height: 3px; background: var(--fl-orange); border-radius: 2px; display: inline-block; }
+.fl-dot-in { width: 10px; height: 3px; background: var(--fl-mint); border-radius: 2px; display: inline-block; }
+
+.fl-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  background: #171b20;
+  border: 1px solid #353e49;
+  border-radius: 4px;
+  padding: 4px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-progress { height: 6px; background: #161a1f; border-radius: 999px; overflow: hidden; }
+.fl-progress > i { display: block; height: 100%; background: var(--fl-orange); width: 0%; transition: width .2s; }
+.fl-tap-pad {
+  padding: 24px 14px;
+  border-radius: 6px;
+  border: 1px dashed var(--fl-orange);
+  background: #161a1f;
+  text-align: center;
+  cursor: pointer;
+}
+.fl-tap-bpm { font-size: 32px; font-weight: 800; color: var(--fl-orange-bright); font-family: "SF Mono", monospace; }
+
+.fl-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 5600;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #1c2229;
+  border: 1px solid var(--fl-orange);
+  color: #f8fafc;
+  font-size: 12px;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity .16s, transform .16s;
+}
+.fl-toast.is-show { opacity: 1; transform: translateY(0); }
