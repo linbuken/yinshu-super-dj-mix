@@ -93,6 +93,8 @@ jobs:
             ln -sf "$(basename "$CAND")" "$PWD/$RT/bin/python3"
           fi
           chmod +x "$PWD/$RT/bin/"python*
+          # uv 管理的 Python 带 PEP 668 标记；复制进应用包后移除，允许安装本地依赖
+          find "$RT" -name EXTERNALLY-MANAGED -delete
           PY="$PWD/$RT/bin/python3"
           "$PY" -m ensurepip --upgrade
           "$PY" -m pip install --no-cache-dir --upgrade "pip<25" "setuptools<70" wheel
