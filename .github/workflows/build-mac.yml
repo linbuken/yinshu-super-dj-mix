@@ -171,6 +171,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "true"
         run: |
           set -e
+          # 签名稳定性：若缺少证书/签名身份，绝不允许静默回退到 ad-hoc（ad-hoc 会改变 TCC 设计需求，导致辅助功能授权失效）
+          test -n "${CSC_LINK:-}" || { echo "❌ 缺少 CSC_LINK：未配置 macOS 签名证书，将回退 ad-hoc，TCC 授权会失效"; exit 1; }
+          test -n "${CSC_NAME:-}" || { echo "❌ 缺少 CSC_NAME"; exit 1; }
           if [ "${{ matrix.arch }}" = "arm64" ]; then
             npm run pack:mac:arm64 -- --publish never
           else

@@ -36,18 +36,46 @@ git push -u origin main
 
 > `.gitignore` 已忽略 `node_modules/`、`release/`、`other/`、`data/`、`out/` 以及超过 100MB 的 Windows `bin/ffmpeg.exe` / `bin/ffprobe.exe`，避免 GitHub 拒收大文件；macOS 打包只需要 `bin/mac-arm64` 与 `bin/mac-x64`，会正常提交。
 
-## 签名与首次打开
+## 签名与 TCC 稳定（重要）
 
-工作流使用 **ad-hoc 签名**（`package.json` 中 `build.mac.identity = "-"`），不需要付费证书：
+macOS 的「辅助功能」授权（读取 rekordbox 曲目）绑定**代码签名身份**（identifier + 证书指纹），不是
+普通文件名。若应用每次构建的签名身份不同（例如回退到 ad-hoc），系统会把新包当成另一个 App，
+旧授权失效 → 表现为 `permission_denied / accessibility_not_trusted`（诊断包里可见）。
 
-- 本机 / 已信任环境可直接运行。
-- 其他 Mac 首次打开若提示“无法验证开发者”，右键应用 → **打开**，或在终端执行：
+**稳定方案：自签长期证书（免费，满足 TCC 稳定）**
 
-```bash
-xattr -dr com.apple.quarantine "/Applications/音术 Super DJ Mix.app"
-```
+1. 在一台 Mac 上执行一次：
+   ```bash
+   sh tools/make-mac-signing-cert.sh ./mac-sign
+   ```
+   生成长期有效（100 年）的自签证书与 p12，命令会打印要填的两个值。
+2. 在 GitHub 仓库 → Settings → Secrets and variables → Actions 配置：
+   - `MAC_CSC_LINK` = `mac-sign/p12.base64` 的内容（已是 base64，不要再转码）
+   - `MAC_CSC_KEY_PASSWORD` = `mac-sign/p12-password.txt` 的内容
+3. 工作流里的 `CSC_NAME` 固定为 `Yinshu Super DJ Mix Code Signing`，每次构建复用同一套 p12；
+   `Build macOS package` 步骤会在缺少证书时**直接失败**，不再静默回退 ad-hoc。
+4. 把 `yinshu-sign-100y.p12`、`yinshu-sign-100y.key`、密码文件备份到安全位置——**不要重新生成**，
+   换证书等于换签名身份，所有用户的辅助功能授权都会失效。
 
-- 如需公开下载且不出现 Gatekeeper 警告，需要 Apple Developer Program（$99/年）的 Developer ID 证书并公证。
+自签证书只解决「授权稳定」；它不会让 Gatekeeper 认为你是公证过的开发者（首次打开仍可能提示
+"无法验证开发者"，右键 → 打开即可）。如需公开分发无警告，购买 Apple Developer Program（$99/年）
+的 Developer ID 证书并公证；那种证书同样必须长期复用同一张，不要在每次构建时重新申请。
+
+**用户端首次授权注意**：安装新版本后若曾勾选过旧版本，请在「系统设置 → 隐私与安全性 → 辅助功能」
+里删除旧的「音术 Super DJ Mix」条目（−），再点 + 从 /Applications 重新添加并打开开关，完全退出 App 后重启。
+
+**自签证书能否装到别的 Mac？可以，但有两点：**
+
+1. **能安装/运行**：别的 Mac 不需要安装你的证书也能运行 App。自签证书只影响「本构建机能否签名」；
+   用户拿到签名后的 App 双击即可用（首次打开若提示「无法验证开发者」，右键 → 打开，或
+   `xattr -dr com.apple.quarantine "/Applications/音术 Super DJ Mix.app"`）。
+2. **每台 Mac 的辅助功能授权各自独立**：TCC 授权记录是**本机**的，不跨机器共享。别的 Mac 第一次
+   使用仍要在它的「系统设置 → 隐私与安全性 → 辅助功能」里手动把「音术 Super DJ Mix」开关打开；
+   之后用同一张证书签出的新版本（无论哪台构建机、哪个版本号），该 Mac 的授权一般会继续有效。
+3. 注意架构：当前工作流只出 **x64** 包，Apple Silicon（M 系列）Mac 上会通过 Rosetta 2 运行；
+   若该 Mac 没有装 Rosetta 或想用原生 arm64，需要另出 arm64 包（工作流矩阵里加 `arch: arm64`）。
+4. 别的 Mac 若要把应用拖进 /Applications，建议应用**始终装在同一路径**（/Applications 下），并保留
+   同一张证书签名；换安装位置/换签名都可能被 TCC 视为另一个应用而要求重新授权。
 
 ## 在有 Mac 的电脑上本地打包
 

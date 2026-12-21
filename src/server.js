@@ -3313,6 +3313,13 @@ async function handle(req, res, settings) {
       linkOk = !!probe.exists;
       if (!probe.exists) linkDetail = '读取组件缺失，无法通过 UI Automation 读取 rekordbox 曲目';
       else linkDetail = 'UI Automation 读取组件就绪（macOS）';
+      // 签名诊断：ad-hoc 或不同证书会导致 TCC 辅助功能授权失效
+      const sg = probe.signing || {};
+      if (sg.checked) {
+        linkDetail += sg.adHoc
+          ? '；签名=ad-hoc（不稳定，会丢辅助功能授权）'
+          : `；签名=${sg.authority || '未知'}`;
+      }
     } else {
       linkDetail = '窗口标题读取（' + process.platform + '）';
     }
@@ -3356,7 +3363,8 @@ async function handle(req, res, settings) {
       liveLink: {
         probe: {
           supported: !!probe.supported, exists: !!probe.exists, workerRunning: !!probe.workerRunning,
-          workerDisabled: !!probe.workerDisabled, lastError: probe.lastError || ''
+          workerDisabled: !!probe.workerDisabled, lastError: probe.lastError || '',
+          signing: probe.signing || null
         },
         rekordbox: rbLink && typeof rbLink === 'object' ? rbLink : {},
         serato: {

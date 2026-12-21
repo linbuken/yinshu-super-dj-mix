@@ -484,6 +484,49 @@ let workerFailCount = 0;
 let workerLastErr = '';
 let workerStderr = '';
 
+/**
+ * macOS 签名诊断：读主应用代码签名信息（谁签的、是不是 ad-hoc）。
+ * 仅用于诊断包/自检，说明「辅助功能授权失效是否因为签名身份变化」。
+ */
+function macSigningInfo() {
+  if (!IS_MAC) return null;
+  const info = { checked: false, authority: '', adHoc: null, identifier: '', requirement: '', error: '' };
+  try {
+    const { execFileSync } = require('node:child_process');
+    const paths = [process.execPath, path.join(__dirname, '..', '..', '..')];
+    let d = '';
+    for (const p of paths) {
+      try {
+        d = String(execFileSync('/usr/bin/codesign', ['-dv', '--verbose=4', p], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] }));
+        if (d) break;
+      } catch (e) {
+        // codesign -dv 把信息写到 stderr；execFileSync 抛错时 e.stderr 可能带输出
+        const se = e && (e.stderr || e.stdout);
+        if (se) { d = String(se); break; }
+      }
+    }
+    if (d) {
+      const a = /Authority=([^\r\n]+)/.exec(d);
+      const id = /Identifier=([^\r\n]+)/.exec(d);
+      info.checked = true;
+      info.authority = a ? a[1].trim() : '';
+      info.identifier = id ? id[1].trim() : '';
+      // ad-hoc 签名：Authority 为空或 codesign 输出含 Signature=adhoc
+      info.adHoc = /Signature=adhoc/i.test(d) || !info.authority;
+    }
+    try {
+      const req = String(execFileSync('/usr/bin/codesign', ['-d', '-r-', paths[0]], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] }));
+      const rm = /designated\s*=>\s*([^\r\n]+)/.exec(req);
+      if (rm) info.requirement = rm[1].trim();
+    } catch (e) {
+      const se = e && (e.stderr || e.stdout);
+      const rm = se && /designated\s*=>\s*([^\r\n]+)/.exec(String(se));
+      if (rm) info.requirement = rm[1].trim();
+    }
+  } catch (e) { info.error = (e && e.message) || String(e); }
+  return info;
+}
+
 function probeInfo() {
   const winOk = IS_WIN && fs.existsSync(PROBE);
   const macOk = macProbeUsable();
@@ -495,7 +538,8 @@ function probeInfo() {
     powershell: IS_WIN ? PS_EXE : '',
     workerRunning: !!(worker && !worker.killed),
     workerDisabled,
-    lastError: workerLastErr || ''
+    lastError: workerLastErr || '',
+    signing: macSigningInfo()
   };
 }
 

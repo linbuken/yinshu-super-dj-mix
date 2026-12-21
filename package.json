@@ -1,6 +1,6 @@
 {
   "name": "yinshu-dj",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "音术 Super DJ Mix — 本地歌词识别/排轴/大屏/导出（Mock 账号与积分调试版）",
   "main": "electron/main.js",
