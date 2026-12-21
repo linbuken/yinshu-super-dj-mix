@@ -288,16 +288,45 @@ function createMainWindow(port) {
   });
 }
 
+function openMacPrivacyPane(pane) {
+  const target = `x-apple.systempreferences:com.apple.preference.security?${pane}`;
+  shell.openExternal(target).catch((e) => log('open privacy pane failed: ' + (e && e.message || e)));
+}
+
 function promptAccessibilityOnce() {
   if (process.platform !== 'darwin' || SMOKE || UPDATE_SMOKE) return;
-  setTimeout(() => {
+  setTimeout(async () => {
     try {
-      if (!systemPreferences.isTrustedAccessibilityClient(false)) {
+      const trusted = systemPreferences.isTrustedAccessibilityClient(false);
+      const dataDir = process.env.LYRICLAB_DATA || '';
+      const markerFile = dataDir ? path.join(dataDir, 'mac-permissions-prompted.json') : '';
+      const marker = markerFile ? readJsonSafe(markerFile) : null;
+      // 辅助功能未开启时每次启动都提示；已开启时每个新版本提示一次完全磁盘访问权限
+      if (trusted && marker && marker.version === app.getVersion()) return;
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: '需要在 macOS 中开启两项权限',
+        message: '为了读取 rekordbox 曲目并访问 U 盘/外接硬盘中的音频，请为“音术 Super DJ Mix”开启以下权限：',
+        detail: '1. 辅助功能：读取 rekordbox 当前曲目、播放进度与推子\n2. 完全磁盘访问权限：读取 rekordbox 数据库以及 U 盘、外接硬盘和“音乐/下载”等受保护目录中的音频文件\n\n在「系统设置 → 隐私与安全性」中打开对应页面：\n• 辅助功能：先点「−」删除旧的“音术 Super DJ Mix”条目，再点「+」从“应用程序”重新添加并打开开关\n• 完全磁盘访问权限：点「+」添加“应用程序”中的音术 Super DJ Mix 并打开开关\n\n授权后请完全退出并重新打开本软件。',
+        buttons: ['打开辅助功能', '打开完全磁盘访问权限', '稍后'],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true
+      });
+      if (response === 0) {
         log('requesting accessibility permission prompt');
-        systemPreferences.isTrustedAccessibilityClient(true);
+        try { systemPreferences.isTrustedAccessibilityClient(true); } catch (e) {}
+        openMacPrivacyPane('Privacy_Accessibility');
+      } else if (response === 1) {
+        openMacPrivacyPane('Privacy_AllFiles');
+      }
+      if (markerFile) {
+        try {
+          fs.writeFileSync(markerFile, JSON.stringify({ version: app.getVersion(), promptedAt: new Date().toISOString(), trustedAtPrompt: trusted }, null, 2));
+        } catch (e) {}
       }
     } catch (e) {
-      log('accessibility prompt failed: ' + (e && e.message || e));
+      log('mac permissions prompt failed: ' + (e && e.message || e));
     }
   }, 1500);
 }

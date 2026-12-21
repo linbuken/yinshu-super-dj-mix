@@ -186,9 +186,10 @@ jobs:
           codesign -dv --verbose=4 "$APP" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
           grep -q "Authority=Yinshu Super DJ Mix Code Signing" "$RUNNER_TEMP/codesign.txt"
           codesign -d -r- "$APP" 2>&1 | tee "$RUNNER_TEMP/designated-requirement.txt"
-          # TCC 必须看到基于证书的稳定设计需求，而不是容易变化的 cdhash
-          grep -q 'certificate leaf' "$RUNNER_TEMP/designated-requirement.txt"
-          ! grep -q '^designated => cdhash' "$RUNNER_TEMP/designated-requirement.txt"
+          # TCC 必须看到基于证书的稳定设计需求（leaf/root 均可），而不是容易变化的 cdhash
+          grep -Eq 'certificate (leaf|root) = H"' "$RUNNER_TEMP/designated-requirement.txt"
+          grep -q 'c169e6024d0a83615d9495c43e503eda96f64fed' "$RUNNER_TEMP/designated-requirement.txt"
+          ! grep -q 'cdhash' "$RUNNER_TEMP/designated-requirement.txt"
 
       - name: Verify packaged macOS runtime
         run: |

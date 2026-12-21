@@ -76,7 +76,7 @@ Windows 与 macOS 现在都输出同一份 `rbprobe-tree/v1` 富采集树，由 
 - 窗口最小化、弹窗（AXSheet/AXDialog/AXModal）、离屏、多实例、Export/Lighting/Edit 布局与 rekordbox < 7 会给出明确状态提示，不再误报为辅助功能权限不足。
 - 断读 / 截断 / 探针超时后保留上一首曲名与速度 60 秒，本地进度按上一速率继续外推；超过 60 秒清空。进度估算基于探针采样时间做 0.2 系数平滑，并区分暂停、seek 与正常走带。
 
-首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中允许「音术 Super DJ Mix」；应用启动时会自动弹出系统授权引导。本地打包前可这样编译原生模块：
+首次使用需在「系统设置 → 隐私与安全性」中允许「音术 Super DJ Mix」的「辅助功能」（读取 rekordbox 曲目/进度/推子）和「完全磁盘访问权限」（读取 rekordbox 数据库与 U 盘/外接硬盘音频）；应用启动时会弹出授权引导。若辅助功能已开启仍无效，删除列表中的旧条目后重新添加本应用。本地打包前可这样编译原生模块：
 
 ```bash
 NODE_INC="$(node -p "require('path').resolve(path.dirname(process.execPath), '..', 'include', 'node')")"
