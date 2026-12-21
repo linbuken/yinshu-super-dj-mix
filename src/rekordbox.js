@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const { execFileSync, execFile, spawn } = require('node:child_process');
 const readline = require('node:readline');
 const { Worker } = require('node:worker_threads');
+const macExtract = require('./rekordbox-mac');
 
 const PROBE = path.join(__dirname, '..', 'tools', 'rekordbox-probe.ps1');
 const IS_WIN = process.platform === 'win32';
@@ -71,6 +72,9 @@ const TASKLIST_EXE = fs.existsSync(TASKLIST_CANDIDATE) ? TASKLIST_CANDIDATE : 't
 const PROBE_BASE_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', PROBE];
 const PROBE_MAX_NODES = 900;
 const PROBE_MAX_MS = 5000;
+// macOS 富采集：4 盘/多窗口语义树需要更多节点预算，仍在原生模块内做 6 秒硬超时
+const MAC_MAX_NODES = 4000;
+const MAC_MAX_MS = 6000;
 
 /* ------------------------------------------------------------------ *
  * 基础解析
@@ -123,10 +127,11 @@ function macScanSync() {
   }
   const pids = String(out || '').split(/\r?\n/).map(x => Number(x)).filter(Boolean);
   if (!pids.length) return { running: false, windowTitle: '', pid: null, scanOk: true };
+  if (pids.length > 1) return { running: true, windowTitle: '', pid: pids[0], multiple: true, scanOk: true };
   let title = '';
   // macOS 原生探针可用时，窗口标题由探针的 AX 读取一并返回，不再单独调用 osascript（避免额外授权/延迟）
   if (!macProbeUsable()) {
-    for (const pid of pids.slice(0, 4)) { title = macWindowTitle(pid); if (title) break; }
+    title = macWindowTitle(pids[0]) || '';
   }
   return { running: true, windowTitle: title, pid: pids[0], scanOk: true };
 }
@@ -141,6 +146,7 @@ function macScanAsync(cb) {
     const pids = String(stdout || '').split(/\r?\n/).map(x => Number(x)).filter(Boolean);
     if (!pids.length) { cb({ running: false, windowTitle: '', pid: null, scanOk: true }); return; }
     const pid = pids[0];
+    if (pids.length > 1) { cb({ running: true, windowTitle: '', pid, multiple: true, scanOk: true }); return; }
     if (macProbeUsable()) { cb({ running: true, windowTitle: '', pid, scanOk: true }); return; }
     const script = `tell application "System Events" to get name of first window of (first process whose unix id is ${pid})`;
     execFile('osascript', ['-e', script], { encoding: 'utf8', timeout: 3000 }, (e2, out2) => {
@@ -196,7 +202,8 @@ function normalizeNodes(input) {
         y: Number(raw.y) || 0,
         w: Number(raw.w) || 0,
         h: Number(raw.h) || 0,
-        off: !!raw.off
+        off: !!raw.off,
+        help: String(raw.help || '')
       });
     } else {
       const t = String(raw == null ? '' : raw).trim();
@@ -219,6 +226,12 @@ function nodeBox(nodes) {
 
 function isNoiseText(s) {
   return !s || UI_NOISE.test(s) || /Button$|Button\b/.test(s);
+}
+
+/** DJ 曲库常见脏数据：ID3 artist 字段填的是站点 URL（如 www.51mix.com），不能当歌手用 */
+function isUrlLikeArtist(s) {
+  const v = String(s || '').trim().toLowerCase();
+  return /^(?:https?:\/\/|www\.)/.test(v) || /\.(?:com|cn|net|org|top|vip|xyz|me|cc)\b/.test(v);
 }
 
 function cleanTrackLine(input) {
@@ -263,6 +276,9 @@ function extractTrackCandidates(nodes) {
     if (title.length < 2 || title.length > 80) continue;
     if (artist.length < 1 || artist.length > 60) continue;
     if (UI_NOISE.test(title) || UI_NOISE.test(artist)) continue;
+    // 真实测量（rekordbox 7.2.13）：title 里塞「歌手 - 歌名」、artist 节点是站点 URL 时，
+    // 丢弃 cell 候选，交给上面的 dash 拆分（title 含连字符时 dash 候选已生成）。
+    if (isUrlLikeArtist(artist)) continue;
     if (/Button$|Button\b/.test(title) || /Button$|Button\b/.test(artist)) continue;
     if (/^[A-Za-z][A-Za-z0-9]*$/.test(title) && title.length > 20) continue;
     if (BPM_RE.test(title) || BPM_RE.test(artist) || KEY_RE.test(title) || KEY_RE.test(artist)) continue;
@@ -347,6 +363,36 @@ function parseClock(text) {
 }
 
 /**
+ * 从节点序列中解析推子/旋钮当前值（依赖探针输出的 helpText 标识）。
+ * rekordbox 7 Mixer 面板：Slider 的 Name 即当前值，helpText 标识控件类型。
+ * 返回 { crossfader, channels[], master, trim[], headphonesMix, headphonesLevel }，无推子时返回 null。
+ */
+function parseFaders(input, at) {
+  const nodes = normalizeNodes(input);
+  const num = v => { const n = parseFloat(String(v).replace(/[,\s]/g, '')); return Number.isFinite(n) ? n : null; };
+  const channels = [], trim = [];
+  let crossfader = null, master = null, headphonesMix = null, headphonesLevel = null;
+  let found = 0;
+  for (const n of nodes) {
+    const help = String(n.help || '');
+    const v = num(n.t);
+    if (help.startsWith('CROSSFADER:')) { crossfader = v; found++; }
+    else if (help.startsWith('Channel Fader:')) channels.push({ v, x: n.x, y: n.y });
+    else if (help.startsWith('Master Volume:')) master = v;
+    else if (help.startsWith('Trim knob:')) trim.push({ v, x: n.x, y: n.y });
+    else if (help.startsWith('Headphones MIX')) headphonesMix = v;
+    else if (help.startsWith('Headphones Level')) headphonesLevel = v;
+  }
+  if (!found && !channels.length && master == null && !trim.length && headphonesMix == null && headphonesLevel == null) return null;
+  channels.sort((a, b) => a.x - b.x);
+  trim.sort((a, b) => a.x - b.x);
+  return {
+    crossfader, channels: channels.map(c => c.v), master,
+    trim: trim.map(c => c.v), headphonesMix, headphonesLevel, at
+  };
+}
+
+/**
  * 从节点序列中解析所有 Deck 时钟（可能左右两盘各有一组）：
  *   "-03:03" → ".4" → "01:55" → ".7"
  * 第一个带负号的是剩余时间，随后 1~3 个节点内的正数是已播时间。
@@ -405,7 +451,7 @@ function normalizeProbeResult(obj) {
   if (!obj || typeof obj !== 'object') return emptyProbe('read_error', { running: false, error: '探针输出无法解析' });
   const out = Object.assign({}, obj);
   out.status = String(out.status || 'read_error');
-  out.source = 'uia';
+  out.source = out.source || 'uia';
   out.nodes = Array.isArray(out.nodes) ? out.nodes : [];
   out.texts = Array.isArray(out.texts) ? out.texts : (out.nodes.length ? out.nodes.map(n => n && n.t).filter(Boolean) : []);
   out.truncated = !!out.truncated;
@@ -577,13 +623,142 @@ process.once('exit', () => {
 /* ---- 单次探针（同步 / 异步，用于兜底与测试） ---- */
 let probeCache = { key: '', at: 0, result: null };
 const PROBE_TTL = 1000;
+// macOS 富采集采样间隔 650ms：缓存 TTL 必须明显小于采样间隔，避免拿上一帧重复计算速率
+const MAC_PROBE_TTL = 250;
 
 function macProbeArgs(pid) {
-  return [String(Number(pid) || 0), String(PROBE_MAX_NODES), String(PROBE_MAX_MS)];
+  return [String(Number(pid) || 0), String(MAC_MAX_NODES), String(MAC_MAX_MS)];
+}
+
+function flattenCaptureForLegacy(capture) {
+  const roots = Array.isArray(capture && capture.roots) ? capture.roots : [];
+  const nodes = [];
+  const texts = [];
+  const seenText = new Set();
+  let windowTitle = '';
+  let bestScore = -Infinity;
+  function scan(raw) {
+    const n = macExtract.normalizeNode(raw);
+    if (!n) return;
+    if (macExtract.isLibrary(n) || n.role === 'AXMenuBar' || macExtract.isAuxiliaryWindow(n)) return;
+    if (n.role === 'AXWindow' && !n.minimized && n.frame) {
+      const titled = String(n.title || '').toLowerCase().includes('rekordbox') ? 1e9 : 0;
+      const score = titled + n.frame.width * n.frame.height;
+      if (score > bestScore) { bestScore = score; windowTitle = n.title || ''; }
+    }
+    const t = String(n.value || n.title || '').trim();
+    if (t && n.frame && nodes.length < 700) {
+      const item = {
+        t: t.slice(0, 240), x: Math.round(n.frame.x), y: Math.round(n.frame.y),
+        w: Math.round(n.frame.width), h: Math.round(n.frame.height), off: false,
+        role: n.role, value: n.value, title: n.title, id: n.identifier, desc: n.description
+      };
+      nodes.push(item);
+      if (!seenText.has(item.t) && texts.length < 300) { seenText.add(item.t); texts.push(item.t); }
+    }
+    for (const c of n.children || []) scan(c);
+  }
+  for (const r of roots) scan(r);
+  return { nodes, texts, windowTitle };
+}
+
+function translateMacCapture(capture, pid) {
+  const started = Date.now();
+  let snap = macExtract.extractCapture(capture);
+  const flat = flattenCaptureForLegacy(capture);
+  const appVersion = String(capture.app_version || (snap.meta && snap.meta.app_version) || '').replace(/^unknown$/i, '');
+  const versionMatch = /^(\d{1,4})(?:\.|$)/.exec(appVersion.trim());
+  let captureStatus = String(snap.status || 'read_error');
+  let reason = snap.reason || '';
+  let code = snap.code || captureStatus;
+  let deckStatus = captureStatus;
+  let decks = Array.isArray(snap.decks) ? snap.decks : [];
+  if (versionMatch) {
+    const major = Number(versionMatch[1]);
+    if (major > 0 && major < 7) {
+      captureStatus = 'unsupported_version';
+      deckStatus = 'unsupported_version';
+      reason = '仅支持 rekordbox 7 及以上版本';
+      code = 'unsupported_version';
+      decks = [];
+    }
+  }
+  const readyish = captureStatus === 'ready' || captureStatus === 'fields_unreadable';
+  const resStatus = readyish ? 'ok' : (captureStatus === 'not_running' ? 'not_running' : 'read_error');
+  const mappedDecks = decks.map(d => {
+    const state = d.state || (snap.meta && snap.meta['deck_' + d.deck_id + '_state']) || 'stale';
+    const rawTitle = String(d.title || '');
+    const rawArtist = String(d.artist || '');
+    const rawArtistLine = String(d.artist_line || '');
+    return {
+      deck_id: d.deck_id,
+      title: cleanTrackLine(rawTitle),
+      artist: cleanTrackLine(rawArtist),
+      artist_line: cleanTrackLine(rawArtistLine),
+      raw_title: d.raw_title || rawTitle,
+      display_title: d.display_title || rawTitle,
+      bpm: d.bpm == null ? null : Number(d.bpm),
+      playing: d.playing == null ? null : !!d.playing,
+      master: d.master == null ? null : !!d.master,
+      upfader: d.upfader == null ? null : Number(d.upfader),
+      position: d.position_ms == null ? null : Number(d.position_ms) / 1000,
+      remaining: d.remaining_ms == null ? null : Number(d.remaining_ms) / 1000,
+      duration: d.duration_ms == null ? null : Number(d.duration_ms) / 1000,
+      positionMs: d.position_ms == null ? null : Number(d.position_ms),
+      remainingMs: d.remaining_ms == null ? null : Number(d.remaining_ms),
+      durationMs: d.duration_ms == null ? null : Number(d.duration_ms),
+      state
+    };
+  });
+  const deckStates = mappedDecks.map(d => d.state);
+  const windowTitle = snap.windowTitle || (snap.meta && snap.meta.window_title) || flat.windowTitle || '';
+  return normalizeProbeResult({
+    status: resStatus,
+    source: capture.platform === 'uia' ? 'uia' : 'ax',
+    running: captureStatus !== 'not_running',
+    pid: Number(String(capture.instance_id || '').replace(/^pid:/, '')) || Number(pid) || null,
+    windowTitle,
+    permission: captureStatus === 'permission_denied' ? false : capture.permission !== false,
+    error: captureStatus === 'permission_denied' ? 'accessibility_not_trusted' : (readyish ? '' : (code || captureStatus)),
+    reason,
+    code,
+    captureSchema: 'rbprobe-tree/v1',
+    captureStatus,
+    deckStatus,
+    confidence: snap.confidence || 'stale',
+    decks: mappedDecks,
+    deckStates,
+    layoutMode: snap.layoutMode || (snap.meta && snap.meta.layout_mode) || null,
+    layoutCount: snap.layoutCount || 0,
+    appVersion: appVersion || 'unknown',
+    instanceId: capture.instance_id || null,
+    observedAt: Number.isFinite(Number(snap.observed_at_ms)) ? Number(snap.observed_at_ms) : (Number(capture.observed_at_ms) || Date.now()),
+    capturedAtMonotonic: Number(capture.captured_at_monotonic) || 0,
+    truncated: !!capture.truncated,
+    warnings: (snap.meta && snap.meta.warning) || '',
+    elapsedMs: Number.isFinite(Number(capture.elapsedMs)) ? Number(capture.elapsedMs) : Math.max(0, Date.now() - started),
+    nodesScanned: Number(capture.nodesScanned) || 0,
+    nodes: flat.nodes,
+    texts: flat.texts,
+    nodeCount: flat.nodes.length
+  });
 }
 
 function macProbeResult(out, pid) {
-  const result = probeResultFromStdout(out);
+  let obj = null;
+  if (typeof out === 'string') {
+    try { obj = JSON.parse(String(out || '').trim() || '{}'); } catch (e) {
+      return normalizeProbeResult(emptyProbe('read_error', { running: true, pid: Number(pid) || null, error: e.message }));
+    }
+  } else if (out && typeof out === 'object') {
+    obj = out;
+  }
+  if (obj && obj.schema === 'rbprobe-tree/v1') {
+    const result = translateMacCapture(obj, pid);
+    if (pid && !result.pid) result.pid = Number(pid) || null;
+    return result;
+  }
+  const result = probeResultFromStdout(typeof out === 'string' ? out : JSON.stringify(obj || {}));
   if (!result.pid && pid) result.pid = Number(pid) || null;
   if (result.status !== 'not_running') result.running = true;
   return result;
@@ -595,10 +770,10 @@ function runProbe(pid) {
     if (addon && typeof addon.scan === 'function') {
       const now = Date.now();
       const key = 'ax:' + String(pid || '') + ':' + fs.statSync(MAC_AX).mtimeMs;
-      if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) return probeCache.result;
+      if (probeCache.result && probeCache.key === key && now - probeCache.at < MAC_PROBE_TTL) return probeCache.result;
       let result;
       try {
-        const out = addon.scan(Number(pid) || 0, PROBE_MAX_NODES, PROBE_MAX_MS);
+        const out = addon.scan(Number(pid) || 0, MAC_MAX_NODES, MAC_MAX_MS);
         result = macProbeResult(out, pid);
       } catch (e) {
         result = emptyProbe('read_error', { running: true, error: e.message });
@@ -610,7 +785,7 @@ function runProbe(pid) {
   if (macProbeUsable()) {
     const now = Date.now();
     const key = 'mac:' + String(pid || '') + ':' + fs.statSync(MAC_PROBE).mtimeMs;
-    if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) return probeCache.result;
+    if (probeCache.result && probeCache.key === key && now - probeCache.at < MAC_PROBE_TTL) return probeCache.result;
     let result;
     try {
       const out = execFileSync(MAC_PROBE, macProbeArgs(pid), {
@@ -649,7 +824,7 @@ function runProbeAsync(pid, cb) {
   if (macAddonUsable()) {
     const now = Date.now();
     const key = 'ax:' + String(pid || '') + ':' + fs.statSync(MAC_AX).mtimeMs;
-    if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) {
+    if (probeCache.result && probeCache.key === key && now - probeCache.at < MAC_PROBE_TTL) {
       cb(probeCache.result);
       return;
     }
@@ -673,8 +848,8 @@ function runProbeAsync(pid, cb) {
         workerData: {
           addonPath: MAC_AX,
           pid: Number(pid) || 0,
-          maxNodes: PROBE_MAX_NODES,
-          maxMs: PROBE_MAX_MS
+          maxNodes: MAC_MAX_NODES,
+          maxMs: MAC_MAX_MS
         }
       });
       worker.on('message', msg => {
@@ -699,7 +874,7 @@ function runProbeAsync(pid, cb) {
   if (macProbeUsable()) {
     const now = Date.now();
     const key = 'mac:' + String(pid || '') + ':' + fs.statSync(MAC_PROBE).mtimeMs;
-    if (probeCache.result && probeCache.key === key && now - probeCache.at < PROBE_TTL) {
+    if (probeCache.result && probeCache.key === key && now - probeCache.at < MAC_PROBE_TTL) {
       cb(probeCache.result);
       return;
     }
@@ -749,7 +924,8 @@ function normKey(s) {
   return String(s || '').toLowerCase().replace(/[\s_\-—.–·'’"“”()（）[\]【】]+/g, '');
 }
 
-function createBridge() {
+function createBridge(options = {}) {
+  const deps = { probe: runProbeAsync, ...options };
   let connected = false;
   let autoConnectDisabled = false;
   let scanning = false;
@@ -766,6 +942,7 @@ function createBridge() {
 
   // 时钟跟踪
   let lastClk = null;
+  let lastClkAt = 0;
   let clkHistory = [];
   let prevClocks = [];
   let activeSide = null;
@@ -778,17 +955,40 @@ function createBridge() {
   // 权限/读不到文本的提示
   let permissionStreak = 0;
   let permissionHint = false;
+  // 窗口可读但零文本节点（JUCE 初始化/视图未就绪）：单独提示，不误导成缺权限
+  let windowEmptyStreak = 0;
+  // 最近一次时钟所属盘侧（双盘混叠保护用）
+  let lastClkSide = null;
+  // 推子/x-fader 跟随：由探针 helpText 标识，实时读取 Slider 当前值
+  let lastFaders = null;
+  let faderStreak = 0;
+
+  // 富采集多盘跟踪（macOS）：每盘独立保存曲名、锚点位置、速率与最后有效读取时间
+  let richDecks = new Array(4).fill(null);
+  let richActiveId = null;
+  let richHolding = false;
+  let richHoldReason = '';
+  let richStateTip = '';
+  let richLayoutMode = '';
+  let richAppVersion = '';
 
   const SCAN_ACTIVE_MS = 650;
   const SCAN_DETECT_MS = 1400;
   const DEMAND_TTL_MS = 15000;
-  const FAIL_CLEAR_MS = 10000;
+  const FAIL_CLEAR_MS = IS_MAC ? 60000 : 10000;
+  const RICH_HOLD_MS = 60000;
 
   function resetLiveState() {
     lastClk = null; clkHistory = []; prevClocks = []; activeSide = null; noClockStreak = 0;
+    lastClkAt = 0; lastClkSide = null;
+    lastFaders = null; faderStreak = 0;
     stableTrack = null; pendingTrack = null;
     permissionStreak = 0; permissionHint = false;
+    windowEmptyStreak = 0;
     lastProbeMeta = null;
+    richDecks = new Array(4).fill(null);
+    richActiveId = null; richHolding = false; richHoldReason = '';
+    richStateTip = ''; richLayoutMode = ''; richAppVersion = '';
   }
 
   function sideOfX(x, midX) {
@@ -822,6 +1022,7 @@ function createBridge() {
       if (Math.abs(clk.position - clkHistory[n - 2].position) < 0.001) rate = 0;
     }
     lastClk = Object.assign({}, clk, { rate, positionAt });
+    lastClkAt = at;
     return lastClk;
   }
 
@@ -866,7 +1067,7 @@ function createBridge() {
     return chosen;
   }
 
-  function updateTrackCandidate(cand, probeOk, res, at) {
+  function updateTrackCandidate(cand, probeOk, res, at, opts) {
     if (!probeOk) {
       if (stableTrack && at - stableTrack.at > 8000) { stableTrack = null; pendingTrack = null; }
       return;
@@ -878,10 +1079,11 @@ function createBridge() {
         raw: cand.raw || ((cand.artist ? cand.artist + ' - ' : '') + cand.title),
         artist: cand.artist || '',
         title: cand.title,
-        key
+        key,
+        side: (opts && opts.pickedSide != null) ? opts.pickedSide : null
       };
       if (stableTrack && stableTrack.key === key) {
-        stableTrack = Object.assign({}, info, { at, firstAt: stableTrack.firstAt });
+        stableTrack = Object.assign({}, info, { at, firstAt: stableTrack.firstAt, side: info.side != null ? info.side : (stableTrack.side != null ? stableTrack.side : null) });
         pendingTrack = null;
         return;
       }
@@ -892,6 +1094,12 @@ function createBridge() {
         return;
       }
       if (truncated) return; // 截断时降级：不切换曲目
+      // 时钟在走且候选与时钟同侧：这是「正在播这首歌」的强证据，跳过两次一致防抖
+      if (opts && opts.forceAdopt && !truncated) {
+        stableTrack = Object.assign({}, info, { at, firstAt: at });
+        pendingTrack = null;
+        return;
+      }
       if (pendingTrack && pendingTrack.key === key) {
         stableTrack = Object.assign({}, info, { at, firstAt: at });
         pendingTrack = null;
@@ -910,7 +1118,303 @@ function createBridge() {
     pendingTrack = null;
   }
 
+  /* ---------- 富采集（macOS 语义多盘）处理 ---------- */
+
+  function richStateTipFor(status, res) {
+    switch (status) {
+      case 'minimized': return 'rekordbox 窗口已最小化，恢复窗口后会自动继续读取';
+      case 'modal': return 'rekordbox 有对话框打开，关闭后会自动继续读取';
+      case 'offscreen': return 'rekordbox 窗口不在可见屏幕内，请移回可见屏幕';
+      case 'unsupported_layout':
+      case 'layout_unreadable':
+      case 'incomplete_tree': return '请在 rekordbox 中切到 PERFORMANCE 模式（支持双盘 / 四盘），并保持主窗口展开';
+      case 'multiple_instances': return '检测到多个 rekordbox 实例，请只保留一个';
+      case 'fields_unreadable': return '已连接 rekordbox，但暂时读不到唱盘曲目，正在保留上一首信息';
+      case 'window_unavailable': return '未找到可读的 rekordbox 主窗口，请展开主窗口';
+      case 'unsupported_version': return '仅支持 rekordbox 7 及以上版本';
+      case 'permission_denied': return '';
+      case 'invalid_capture': return 'rekordbox 读取组件输出异常，正在重试';
+      case 'read_error': return '读取 rekordbox 界面失败，正在重试';
+      case 'not_running': return '';
+      default: return (res && res.reason) ? String(res.reason) : '正在等待 rekordbox 唱盘信息…';
+    }
+  }
+
+  function expireRichDecks(at) {
+    let expiredAny = false;
+    for (let i = 0; i < richDecks.length; i++) {
+      const d = richDecks[i];
+      if (!d) continue;
+      // 只在从未有效读过（lastObservedAt=0）或超过 60 秒没有新观测时清空
+      if (!d.lastObservedAt || at - d.lastObservedAt > RICH_HOLD_MS) {
+        richDecks[i] = null;
+        expiredAny = true;
+      }
+    }
+    return expiredAny;
+  }
+
+  /**
+   * 探针采样时钟：基于探针采样时间（observed_at_ms）计算速度，0.2 系数平滑；
+   * seek 判定：回退超过 1.5 秒，或与期望位移偏差超过 1.5 秒（recovering 期间放宽到 elapsed*base*0.25）。
+   * playing===false 立即把速率归零；极小抖动不当作倒放。
+   */
+  function updateRichClock(st, pos, playingFlag, sampleAt) {
+    const t = Number.isFinite(sampleAt) ? sampleAt : Date.now();
+    if (st.lastRawPos == null || !st.lastRawAt) {
+      st.position = pos;
+      st.anchorPos = pos; st.anchorAt = t;
+      st.baseRate = st.baseRate > 0.1 ? st.baseRate : 1;
+      if (playingFlag === false) st.rate = 0;
+      else if (playingFlag === true) st.rate = 1;
+      else st.rate = 0;
+      st.lastRawPos = pos; st.lastRawAt = t; st.recoveringUntil = 0;
+      return;
+    }
+    const elapsed = (t - st.lastRawAt) / 1000;
+    const delta = pos - st.lastRawPos;
+    if (!(elapsed > 0.05 && elapsed < 10)) {
+      // 采样间隔异常（休眠唤醒/重复时间戳）：重置锚点，不把间隔差当成走带速度
+      st.position = pos;
+      st.anchorPos = pos; st.anchorAt = t;
+      if (playingFlag === false) st.rate = 0;
+      else if (elapsed >= 10) { st.rate = playingFlag === true ? 1 : (st.rate || 0); st.baseRate = 1; }
+      st.lastRawPos = pos; st.lastRawAt = t;
+      return;
+    }
+    const base = st.baseRate > 0.1 ? st.baseRate : 1;
+    const recovering = t < (st.recoveringUntil || 0);
+    const tolerance = recovering ? Math.max(1.5, elapsed * base * 0.25) : 1.5;
+    const seeking = delta < -1.5 || Math.abs(delta - base * elapsed) > tolerance;
+    st.position = pos;
+    if (seeking) {
+      st.anchorPos = pos; st.anchorAt = t;
+      st.recoveringUntil = t + 1500;
+      st.seekCount = (st.seekCount || 0) + 1;
+      if (playingFlag === false) st.rate = 0;
+      else st.rate = st.rate > 0.15 ? st.rate : base;
+    } else if (Math.abs(delta) < 0.02) {
+      if (playingFlag === false) st.rate = 0;
+      else if (playingFlag === true) st.rate = st.rate > 0.15 ? st.rate : base;
+      else st.rate = 0;
+      st.anchorPos = pos; st.anchorAt = t;
+    } else if (delta < 0) {
+      if (playingFlag === false) st.rate = 0;
+      else if (playingFlag === true) st.rate = st.rate > 0.15 ? st.rate : base;
+      else st.rate = 0;
+      st.anchorPos = pos; st.anchorAt = t;
+    } else if (playingFlag === false) {
+      st.rate = 0;
+      st.anchorPos = pos; st.anchorAt = t;
+    } else {
+      let r = delta / elapsed;
+      r = Math.min(3, Math.max(0.05, r));
+      if (r >= 0.85 && r <= 1.15) r = 1;
+      st.baseRate = 0.8 * base + 0.2 * r;
+      st.rate = st.baseRate;
+      st.anchorPos = pos; st.anchorAt = t;
+    }
+    st.lastRawPos = pos; st.lastRawAt = t;
+  }
+
+  function updateRichDeck(index, d, res, sampleAt, at, truncated) {
+    const title = String(d.title || '').trim();
+    if (!title) return null;
+    const artist = String(d.artist || d.artist_line || '').trim();
+    const key = normKey(artist + '|' + title);
+    const prev = richDecks[index];
+    // 读取截断时禁止切歌，沿用上一首并进入 holding
+    if (prev && prev.key !== key && truncated) return null;
+    const isNewTrack = !prev || prev.key !== key;
+    const st = isNewTrack ? {
+      id: Number(d.deck_id) || index + 1,
+      title, artist, raw: d.raw_title || (artist ? artist + ' - ' + title : title), key,
+      position: null, anchorPos: null, anchorAt: 0, rate: 0, baseRate: 1,
+      duration: null, remaining: null, bpm: null, playing: null, master: null, upfader: null,
+      lastRawPos: null, lastRawAt: 0, recoveringUntil: 0, seekCount: 0,
+      state: 'observed', observedAt: sampleAt, lastObservedAt: at,
+      firstAt: at, updatedAt: at
+    } : prev;
+    st.id = Number(d.deck_id) || st.id || index + 1;
+    st.title = title;
+    st.artist = artist;
+    st.raw = d.raw_title || (artist ? artist + ' - ' + title : title);
+    st.key = key;
+    if (d.bpm != null && Number.isFinite(Number(d.bpm))) st.bpm = Number(d.bpm);
+    if (d.playing !== null && d.playing !== undefined) st.playing = !!d.playing;
+    if (d.master !== null && d.master !== undefined) st.master = !!d.master;
+    if (d.upfader != null && Number.isFinite(Number(d.upfader))) st.upfader = Math.min(1, Math.max(0, Number(d.upfader)));
+    const pos = d.position != null && Number.isFinite(Number(d.position)) ? Number(d.position)
+      : (d.positionMs != null && Number.isFinite(Number(d.positionMs)) ? Number(d.positionMs) / 1000 : null);
+    const dur = d.duration != null && Number.isFinite(Number(d.duration)) ? Number(d.duration)
+      : (d.durationMs != null && Number.isFinite(Number(d.durationMs)) ? Number(d.durationMs) / 1000 : null);
+    const rem = d.remaining != null && Number.isFinite(Number(d.remaining)) ? Number(d.remaining)
+      : (d.remainingMs != null && Number.isFinite(Number(d.remainingMs)) ? Number(d.remainingMs) / 1000 : null);
+    st.lastObservedAt = at;
+    st.observedAt = sampleAt;
+    st.updatedAt = at;
+    st.state = 'observed';
+    if (pos != null) updateRichClock(st, pos, st.playing, sampleAt);
+    if (dur != null) st.duration = dur;
+    else if (pos != null && rem != null) st.duration = pos + rem;
+    if (rem != null) st.remaining = rem;
+    else if (st.duration != null && pos != null) st.remaining = Math.max(0, st.duration - pos);
+    return st;
+  }
+
+  function pickRichActive() {
+    const list = [];
+    for (let i = 0; i < richDecks.length; i++) {
+      const d = richDecks[i];
+      if (d && d.title) list.push({ i, d });
+    }
+    if (!list.length) { richActiveId = null; return null; }
+    const moving = list.filter(x => (Number(x.d.rate) || 0) > 0.15);
+    const observedMoving = moving.filter(x => x.d.state === 'observed');
+    const activeStill = list.find(x => x.i === richActiveId) || null;
+    let chosen = null;
+    if (activeStill && moving.includes(activeStill) && (activeStill.d.state === 'observed' || !observedMoving.length)) {
+      chosen = activeStill;
+    } else if (moving.length === 1) {
+      chosen = moving[0];
+    } else if (moving.length > 1) {
+      const pool = observedMoving.length ? observedMoving : moving;
+      chosen = pool.find(x => x.d.master === true) || pool.find(x => x.d.playing === true) || pool[0];
+    } else if (activeStill) {
+      chosen = activeStill;
+    } else {
+      chosen = list.find(x => x.d.master === true) || list.find(x => x.d.playing === true) || list[0];
+    }
+    richActiveId = chosen ? chosen.i : null;
+    return chosen ? chosen.d : null;
+  }
+
+  function syncRichActive(at) {
+    const active = pickRichActive();
+    if (!active) {
+      richActiveId = null;
+      stableTrack = null; pendingTrack = null;
+      lastClk = null; lastClkAt = 0; lastClkSide = null;
+      clkHistory = []; prevClocks = []; noClockStreak = 0;
+      return;
+    }
+    stableTrack = {
+      raw: active.raw || ((active.artist ? active.artist + ' - ' : '') + active.title),
+      artist: active.artist || '',
+      title: active.title,
+      key: active.key,
+      side: richActiveId,
+      at: active.updatedAt || at,
+      firstAt: active.firstAt || active.updatedAt || at
+    };
+    if (active.anchorPos != null) {
+      lastClk = {
+        position: active.anchorPos,
+        duration: active.duration,
+        remaining: active.remaining != null ? active.remaining : (active.duration != null ? Math.max(0, active.duration - active.anchorPos) : null),
+        rate: Number(active.rate) || 0,
+        positionAt: active.anchorAt || active.lastObservedAt || at,
+        deckId: active.id,
+        hasGeo: false
+      };
+      lastClkAt = active.lastObservedAt || at;
+    } else {
+      lastClk = null; lastClkAt = 0;
+    }
+    lastClkSide = null; clkHistory = []; prevClocks = []; noClockStreak = 0;
+  }
+
+  function processRichProbeResult(res, at) {
+    const captureStatus = String(res.captureStatus || '');
+    const okCapture = captureStatus === 'ready' || captureStatus === 'fields_unreadable';
+    const metaBase = {
+      status: res.status,
+      captureStatus,
+      deckStatus: res.deckStatus || captureStatus,
+      elapsedMs: Number(res.elapsedMs) || 0,
+      truncated: !!res.truncated,
+      textCount: 0,
+      error: res.error || '',
+      reason: res.reason || '',
+      code: res.code || '',
+      layoutMode: res.layoutMode || '',
+      appVersion: res.appVersion || '',
+      deckStates: Array.isArray(res.deckStates) ? res.deckStates.slice() : [],
+      stateTip: ''
+    };
+    const sampledRaw = Number(res.observedAt);
+    const sampledAt = Number.isFinite(sampledRaw) && Math.abs(sampledRaw - at) < 60000 ? sampledRaw : at;
+    if (res.layoutMode) richLayoutMode = res.layoutMode;
+    if (res.appVersion) richAppVersion = res.appVersion;
+
+    if (!okCapture) {
+      const st = captureStatus || 'read_error';
+      if (st === 'permission_denied' || res.permission === false) {
+        permissionStreak = 3; permissionHint = true;
+      } else {
+        permissionStreak = 0; permissionHint = false;
+      }
+      windowEmptyStreak = 0;
+      richHolding = true;
+      richHoldReason = st;
+      let tip = richStateTipFor(st, res);
+      const expired = expireRichDecks(at);
+      if (expired && !richDecks.some(Boolean)) {
+        richHolding = false;
+        tip = '超过 60 秒未读到 rekordbox 唱盘信息，已停止显示旧曲目';
+      }
+      richStateTip = tip;
+      metaBase.stateTip = tip;
+      metaBase.deckStates = richDecks.map(d => d ? (d.state || 'observed') : 'empty');
+      lastProbeMeta = metaBase;
+      syncRichActive(at);
+      return;
+    }
+
+    permissionStreak = 0; permissionHint = false; windowEmptyStreak = 0;
+    const decks = Array.isArray(res.decks) ? res.decks : [];
+    const truncated = !!res.truncated;
+    const observedNow = new Set();
+    for (let i = 0; i < decks.length && i < 4; i++) {
+      const d = decks[i];
+      if (!d) continue;
+      const state = d.state || (Array.isArray(res.deckStates) && res.deckStates[i]) || 'stale';
+      if (state === 'empty') { richDecks[i] = null; continue; }
+      if (state === 'observed' && d.title) {
+        const updated = updateRichDeck(i, d, res, sampledAt, at, truncated);
+        if (updated) { richDecks[i] = updated; observedNow.add(i); }
+      }
+    }
+    for (let i = decks.length; i < richDecks.length; i++) richDecks[i] = null;
+    // 本轮 stale 或未返回的盘：60 秒内保留旧曲名与速度，由本地时钟继续外推
+    for (let i = 0; i < richDecks.length; i++) {
+      const d = richDecks[i];
+      if (d && !observedNow.has(i)) d.state = 'stale';
+    }
+    const expired = expireRichDecks(at);
+    const anyHeld = richDecks.some(d => d && d.state !== 'observed');
+    const anyDecks = richDecks.some(Boolean);
+    richHolding = anyDecks && (anyHeld || captureStatus === 'fields_unreadable');
+    richHoldReason = anyHeld ? 'fields_unreadable' : '';
+    const hasObservedTitle = richDecks.some(d => d && d.state === 'observed' && d.title);
+    let tip = '';
+    if (expired && !anyDecks) tip = '超过 60 秒未读到 rekordbox 唱盘信息，已停止显示旧曲目';
+    else if (captureStatus === 'fields_unreadable' && !hasObservedTitle) tip = richStateTipFor('fields_unreadable', res);
+    else if (truncated && !hasObservedTitle) tip = 'rekordbox 界面读取被截断，正在重试';
+    else if (truncated && richHolding) tip = 'rekordbox 界面读取被截断，已保留上一首曲目与进度';
+    richStateTip = tip;
+    metaBase.stateTip = tip;
+    metaBase.textCount = Array.isArray(res.nodes) ? res.nodes.length : (Number(res.nodeCount) || 0);
+    metaBase.deckStates = richDecks.map(d => d ? d.state : 'empty');
+    lastProbeMeta = metaBase;
+    syncRichActive(at);
+  }
+
   function processProbe(res, at) {
+    if (res && res.captureSchema === 'rbprobe-tree/v1' && Array.isArray(res.decks)) {
+      processRichProbeResult(res, at);
+      return;
+    }
     const nodes = normalizeNodes(res.nodes && res.nodes.length ? res.nodes : res.texts);
     const ok = res.status === 'ok';
     const permissionBlocked = res.permission === false || /accessibility_not_trusted|not authorized|assistive/i.test(String(res.error || ''));
@@ -944,6 +1448,11 @@ function createBridge() {
     }
     const midX = Number.isFinite(minX) && minX !== maxX ? (minX + maxX) / 2 : screenW / 2;
     const clocks = parseDeckClocks(pool);
+    // 推子跟随：Mixer 面板打开时从 helpText 标识的 Slider 读取当前值；面板关闭则保持旧值并累计老化
+    const faders = parseFaders(pool, at);
+    if (faders) { lastFaders = faders; faderStreak = 0; }
+    else if (lastFaders) { lastFaders = Object.assign({}, lastFaders, { at: lastFaders.at, stale: true }); faderStreak++; }
+    else { faderStreak = 0; }
     let active = chooseActiveClock(clocks, at, midX);
     const picked = pickTrackFromNodes(pool, active);
     if (!active && clocks.length) {
@@ -956,26 +1465,50 @@ function createBridge() {
       }
       active = match || clocks[0];
     }
-    updateTrackCandidate(picked, true, res, at);
+    // 实测（rekordbox 7.2.13 双盘换歌）：时钟先切到新盘、曲名防抖滞后，
+    // 中间态会把旧盘曲名配上新盘进度一起输出（实测约 1 个扫描周期的混叠）。
+    // 若曲名候选与活跃时钟同侧，且「时钟在推进」或「时钟侧已不同于当前曲名侧」，
+    // 立即采用该曲名——同侧证据优先于两次一致防抖。
     if (active) { noClockStreak = 0; noteClk(active, at); }
-    else if (++noClockStreak >= 2) { lastClk = null; clkHistory = []; }
+    else if (++noClockStreak >= 2) { lastClk = null; lastClkAt = 0; lastClkSide = null; clkHistory = []; }
+    // 盘侧概念只在双盘（两个时钟）时成立；单盘下标题与时钟的 x 分布不同侧是常态，不能当换盘混叠
+    if (lastClk && active && active.hasGeo && midX && clocks.length >= 2) lastClkSide = sideOfX(active.cx, midX);
+    else if (!lastClk || clocks.length < 2) lastClkSide = null;
+    const clockMoving = !!(lastClk && (Number(lastClk.rate) || 0) > 0.15);
+    const pickedSide = picked && picked.hasGeo && midX ? sideOfX(picked.cx, midX) : null;
+    const activeSideNow = active && active.hasGeo && midX ? sideOfX(active.cx, midX) : null;
+    const sideMismatch = !!(stableTrack && stableTrack.side != null && activeSideNow != null && stableTrack.side !== activeSideNow);
+    updateTrackCandidate(picked, true, res, at, {
+      pickedSide,
+      forceAdopt: !!(picked && pickedSide != null && activeSideNow != null && pickedSide === activeSideNow
+        && (clockMoving || sideMismatch)),
+    });
 
     const textCount = nodes.length;
     if (picked) {
       permissionStreak = 0;
       permissionHint = false;
+      windowEmptyStreak = 0;
     } else if (textCount < 4) {
-      // macOS 探针已确认有辅助功能权限但界面元素过少时，不再误报“需要授权”
-      if (IS_MAC && res.permission === true) {
+      if (textCount === 0 && res.status === 'ok') {
+        // 实测：JUCE 窗口初始化期 UIA 能连上但一个文本都没有，这不是缺权限，别催用户开辅助功能。
+        windowEmptyStreak++;
+        permissionStreak = 0;
+        permissionHint = false;
+      } else if (IS_MAC && res.permission === true) {
+        // macOS 探针已确认有辅助功能权限但界面元素过少时，不再误报“需要授权”
+        windowEmptyStreak = 0;
         permissionStreak = 0;
         permissionHint = false;
       } else {
+        windowEmptyStreak = 0;
         permissionStreak++;
         if (permissionStreak >= 3) permissionHint = true;
       }
     } else {
       permissionStreak = 0;
       permissionHint = false;
+      windowEmptyStreak = 0;
     }
   }
 
@@ -985,12 +1518,27 @@ function createBridge() {
       lastProbeError = (res && res.error) || '探针失败';
       if (consecFail >= 3) scanError = true;
       if (lastOkAt && at - lastOkAt > FAIL_CLEAR_MS) {
-        // 超过 10 秒拿不到探针/进程状态：清空旧曲目，避免界面继续显示过期内容
+        // 超过保持期（macOS 60 秒 / Windows 10 秒）拿不到探针状态：清空旧曲目，避免显示过期内容
         if (last.running || stableTrack || connected) {
           last = { running: false, windowTitle: '', pid: null, at, uia: null };
           connected = false;
           resetLiveState();
         }
+      } else if (richDecks.some(Boolean)) {
+        // 探针超时/崩溃：60 秒内保留曲名并让进度按上一速率继续外推
+        richHolding = true;
+        richHoldReason = 'probe_error';
+        const expired = expireRichDecks(at);
+        const anyLeft = richDecks.some(Boolean);
+        if (!anyLeft) richHolding = false;
+        richStateTip = !anyLeft
+          ? '超过 60 秒未读到 rekordbox 唱盘信息，已停止显示旧曲目'
+          : '读取 rekordbox 超时或失败，正在保留上一首信息';
+        syncRichActive(at);
+        if (!lastProbeMeta) lastProbeMeta = { status: 'read_error', elapsedMs: 0, truncated: false, textCount: 0, error: '' };
+        lastProbeMeta.stateTip = richStateTip;
+        lastProbeMeta.captureStatus = 'probe_error';
+        lastProbeMeta.error = lastProbeError;
       }
       return;
     }
@@ -1033,6 +1581,15 @@ function createBridge() {
         cb(emptyProbe('not_running', { running: false, pid: null, windowTitle: '' }));
         return;
       }
+      if (base.multiple && kind !== 'detect') {
+        cb(normalizeProbeResult({
+          status: 'read_error', running: true, pid: base.pid || null, windowTitle: '',
+          source: 'ax', captureSchema: 'rbprobe-tree/v1', captureStatus: 'multiple_instances',
+          deckStatus: 'multiple_instances', reason: '发现多个 rekordbox 实例，已暂停读取', code: 'multiple_instances',
+          decks: [], deckStates: [], nodes: [], texts: [], permission: true
+        }));
+        return;
+      }
       if (kind === 'detect') {
         cb(normalizeProbeResult({ status: 'detect_only', running: true, pid: base.pid, windowTitle: base.windowTitle }));
         return;
@@ -1052,6 +1609,7 @@ function createBridge() {
   }
 
   function scanOnce(kind, cb) {
+    if (options.scan) return cb(options.scan(kind));
     if (workerUsable()) {
       scanOnceWorker(kind, res => {
         if (res) { cb(res); return; }
@@ -1124,6 +1682,20 @@ function createBridge() {
     return snapshot();
   }
 
+  function advanceClock(clk, now) {
+    const base = Number(clk.position) || 0;
+    const duration = clk.duration != null && Number.isFinite(Number(clk.duration)) ? Number(clk.duration) : null;
+    const rate = Number(clk.rate) || 0;
+    const at = Number(clk.positionAt) || now;
+    let p = base;
+    if (rate > 0.001) p += Math.max(0, now - at) / 1000 * rate;
+    p = Math.max(0, p);
+    if (duration != null && duration > 0) p = Math.min(duration, p);
+    let remaining = clk.remaining != null && Number.isFinite(Number(clk.remaining)) ? Number(clk.remaining) : null;
+    if (duration != null && duration > 0) remaining = Math.max(0, duration - p);
+    return { position: p, duration, remaining };
+  }
+
   function snapshot() {
     const now = Date.now();
     const running = !!last.running;
@@ -1135,18 +1707,27 @@ function createBridge() {
         trackSource: 'none',
         probeMode: 'detect-only',
         probeStatus: lastProbeMeta && lastProbeMeta.status ? lastProbeMeta.status : 'not_running',
+        probeCaptureStatus: '',
+        probeReason: '',
         probeTextCount: 0,
         probeTruncated: false,
         probeElapsedMs: null,
         updatedAt: last.at || null,
         mode: 'detect-only',
         deck: null,
+        decks: [],
+        layoutMode: null,
+        appVersion: '',
+        holding: false,
+        holdRemainingMs: 0,
         scanError: !!scanError,
         consecutiveFailures: consecFail,
         lastOkAt: lastOkAt || null,
         probeError: lastProbeError || '',
         permissionHint: false,
         permissionTip: '',
+        windowEmpty: false,
+        windowEmptyTip: '',
         playing: false
       };
     }
@@ -1161,52 +1742,125 @@ function createBridge() {
         trackSource: 'none',
         probeMode: 'detect-only',
         probeStatus: (lastProbeMeta && lastProbeMeta.status) || 'detect_only',
+        probeCaptureStatus: '',
+        probeReason: '',
         probeTextCount: 0,
         probeTruncated: false,
         probeElapsedMs: null,
         updatedAt: last.at || null,
         mode: 'detect-only',
         deck: null,
+        decks: [],
+        layoutMode: null,
+        appVersion: '',
+        holding: false,
+        holdRemainingMs: 0,
         scanError: !!scanError,
         consecutiveFailures: consecFail,
         lastOkAt: lastOkAt || null,
         probeError: lastProbeError || '',
         permissionHint: false,
         permissionTip: '',
+        windowEmpty: false,
+        windowEmptyTip: '',
         playing: false
       };
     }
     const probeOk = !!(uia && uia.status === 'ok');
-    const useUia = !!(stableTrack && stableTrack.title);
-    const finalInfo = useUia ? { artist: stableTrack.artist || '', title: stableTrack.title || '' } : info;
+    const pos0 = lastClk;
+    // 混叠保护（实测双盘换歌）：时钟已切到另一盘（哪怕首个点 rate 还没算出）、曲名还停在旧盘时，
+    // 不输出「旧曲名+新盘进度」的错误组合，宁可显示切换中等待曲名追上。
+    const clkDeckMismatch = !!(pos0 && lastClkSide != null
+      && stableTrack && stableTrack.side != null && lastClkSide !== stableTrack.side);
+    const useUia = !!(stableTrack && stableTrack.title) && !clkDeckMismatch;
+    const finalInfo = clkDeckMismatch ? { artist: '', title: '' } : (useUia ? { artist: stableTrack.artist || '', title: stableTrack.title || '' } : info);
     const pos = lastClk;
     const meta = lastProbeMeta || {};
     const pending = !uia && !lastProbeMeta;
+    const activeRich = richActiveId != null ? richDecks[richActiveId] : null;
+    const holding = !!(pos && (richHolding || (activeRich && activeRich.state && activeRich.state !== 'observed')));
+    const clockAgeMs = lastClkAt ? Math.max(0, now - lastClkAt) : null;
+    const readClockFresh = !!(probeOk && !holding && !meta.truncated && clockAgeMs !== null && clockAgeMs < 3000
+      && pos && Number.isFinite(Number(pos.position)) && Number.isFinite(Number(pos.rate)));
+    const live = pos ? advanceClock(pos, now) : null;
+    const stateTip = meta.stateTip || richStateTip || '';
+    const richDeckList = [];
+    for (let i = 0; i < richDecks.length; i++) {
+      const d = richDecks[i];
+      if (!d) continue;
+      const dl = d.anchorPos != null ? advanceClock({
+        position: d.anchorPos, duration: d.duration, remaining: d.remaining,
+        rate: d.rate, positionAt: d.anchorAt || d.lastObservedAt || now
+      }, now) : null;
+      richDeckList.push({
+        deckIndex: i, id: d.id, title: d.title, artist: d.artist,
+        state: d.state, holding: d.state !== 'observed',
+        playing: (Number(d.rate) || 0) > 0.15,
+        master: d.master, upfader: d.upfader, bpm: d.bpm,
+        position: dl ? dl.position : null,
+        duration: dl ? dl.duration : (d.duration != null ? d.duration : null),
+        remaining: dl ? dl.remaining : d.remaining,
+        rate: Number(d.rate) || 0,
+        positionAt: d.state === 'observed' ? now : Number(d.anchorAt) || now,
+        ready: !!(d.anchorPos != null && d.title)
+      });
+    }
     return {
       source: 'rekordbox', running: true, connected: connected && running,
       pid: last.pid, windowTitle: last.windowTitle || '',
       artist: finalInfo.artist, title: finalInfo.title,
-      trackSource: useUia ? 'uia' : 'window-title',
-      probeMode: probeOk ? 'uia' : 'window-title',
+      trackSource: clkDeckMismatch ? 'switching' : (useUia ? 'uia' : 'window-title'),
+      probeMode: (probeOk || (uia && uia.captureSchema === 'rbprobe-tree/v1')) ? 'uia' : 'window-title',
       probeStatus: meta.status || (uia ? uia.status : (pending ? 'pending' : 'window-title')),
+      probeCaptureStatus: meta.captureStatus || '',
+      probeReason: stateTip || meta.reason || '',
       probeTextCount: meta.textCount || 0,
       probeTruncated: !!meta.truncated,
       probeElapsedMs: meta.elapsedMs != null ? meta.elapsedMs : null,
       probePending: pending,
+      layoutMode: meta.layoutMode || richLayoutMode || null,
+      appVersion: meta.appVersion || richAppVersion || '',
       updatedAt: last.at || null,
       mode: useUia ? 'uia' : 'window-title',
       scanError: !!scanError,
       consecutiveFailures: consecFail,
       lastOkAt: lastOkAt || null,
       probeError: meta.error || lastProbeError || '',
-      permissionHint: !!permissionHint && !useUia,
-      permissionTip: (permissionHint && !useUia) ? PERMISSION_TIP : '',
+      permissionHint: !!permissionHint,
+      permissionTip: permissionHint ? PERMISSION_TIP : '',
+      windowEmpty: !!(stateTip || windowEmptyStreak >= 2),
+      windowEmptyTip: stateTip || (windowEmptyStreak >= 2
+        ? 'rekordbox 窗口还没加载完成（刚启动或刚切视图）：等它显示曲目列表后会自动读到；若长时间如此，请切到 PERFORMANCE 视图。'
+        : ''),
+      holding,
+      holdRemainingMs: holding && lastClkAt ? Math.max(0, RICH_HOLD_MS - (now - lastClkAt)) : 0,
+      clockFreshness: holding && live ? 'holding' : (readClockFresh ? 'live' : (pos ? 'stale' : 'unavailable')),
+      clockAgeMs,
+      clockObservedAt: lastClkAt || null,
       playing: !!(pos && (Number(pos.rate) || 0) > 0.15),
-      deck: pos ? {
+      // 推子/x-fader 跟随：Mixer 面板打开时实时读值；面板关闭或未读到时按时间老化，不谎称实时
+      fader: lastFaders ? {
+        crossfader: lastFaders.crossfader,
+        channels: lastFaders.channels,
+        master: lastFaders.master,
+        trim: lastFaders.trim,
+        headphonesMix: lastFaders.headphonesMix,
+        headphonesLevel: lastFaders.headphonesLevel,
+        observedAt: lastFaders.at,
+        ageMs: Math.max(0, now - (lastFaders.at || now)),
+        present: faderStreak === 0 && !lastFaders.stale
+      } : null,
+      decks: richDeckList,
+      deck: pos && live ? {
         title: finalInfo.title, artist: finalInfo.artist,
-        position: pos.position, duration: pos.duration, remaining: pos.remaining,
-        rate: Number(pos.rate) || 0, positionAt: Number(pos.positionAt) || (last.at || now),
-        ready: useUia
+        position: live.position, duration: live.duration, remaining: live.remaining,
+        rate: Number(pos.rate) || 0, positionAt: now, ready: useUia,
+        deckIndex: richActiveId != null ? richActiveId : null,
+        deckId: pos.deckId != null ? pos.deckId : null,
+        bpm: activeRich ? activeRich.bpm : null,
+        master: activeRich ? activeRich.master : null,
+        upfader: activeRich ? activeRich.upfader : null,
+        holding
       } : null
     };
   }
@@ -1216,5 +1870,6 @@ function createBridge() {
 
 module.exports = {
   createBridge, scan, parseTrack, pickFromTexts, runProbe, parseClock, parseDeckClock,
-  parseDeckClocks, pickTrackFromNodes, normalizeNodes, probeInfo
+  parseDeckClocks, parseFaders, pickTrackFromNodes, normalizeNodes, probeInfo,
+  macTranslate: translateMacCapture, macProbeFromOutput: macProbeResult, cleanTrackLine
 };

@@ -64,8 +64,15 @@ npm run pack:mac:x64
 
 工作流会编译两个 macOS 组件并打进应用包：
 
-- `bin/mac-<arch>/rekordbox-ax.node`：N-API 原生模块（`tools/rekordbox-ax-mac.mm`），在 Electron 主进程内调用 Accessibility API，辅助功能权限直接归属「音术 Super DJ Mix」主应用。
+- `bin/mac-<arch>/rekordbox-ax.node`：N-API 原生模块（`tools/rekordbox-ax-mac.mm`），在 Electron 主进程内通过 worker 线程调用 Accessibility API，辅助功能权限直接归属「音术 Super DJ Mix」主应用。
 - `bin/mac-<arch>/rekordbox-probe`：Swift 命令行探针（`tools/rekordbox-probe-mac.swift`），作为原生模块不可用时的回退。
+
+富采集规则（`rbprobe-tree/v1` → `src/rekordbox-mac.js` 语义提取）：
+
+- 原生模块读取 role / subrole / title / value / description / identifier / frame / min / max / minimized / modal / read_errors，跳过菜单栏、曲库列表（Table/Outline/List/Row/Cell/Browser）与辅助悬浮窗；限制深度 24、节点数、6 秒超时，单节点属性超时 0.75 秒并失败重试一次，父链 CFEqual 防循环。
+- 支持 PERFORMANCE 双盘 / 四盘（命名 Deck 组 + 几何兜底）、曲名与歌手行、BPM、带小数时钟拼接（`−`、`h:mm:ss`、1~3 位小数）、空盘 / 截断 / 读取错误状态、竖向通道推子（upfader）、播放 / 主控按钮。
+- 窗口最小化、弹窗（AXSheet/AXDialog/AXModal）、离屏、多实例、Export/Lighting/Edit 布局与 rekordbox < 7 会给出明确状态提示，不再误报为辅助功能权限不足。
+- 断读 / 截断 / 探针超时后保留上一首曲名与速度 60 秒，本地进度按上一速率继续外推；超过 60 秒清空。进度估算基于探针采样时间做 0.2 系数平滑，并区分暂停、seek 与正常走带。
 
 首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中允许「音术 Super DJ Mix」；应用启动时会自动弹出系统授权引导。本地打包前可这样编译原生模块：
 
