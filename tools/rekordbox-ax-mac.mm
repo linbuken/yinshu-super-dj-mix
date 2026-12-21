@@ -339,7 +339,7 @@ static NSString *ScanRekordbox(int32_t wantedPid, int32_t maxNodesIn, int32_t ma
   ctx.maxNodes = maxNodes;
   ctx.deadline = startMono + (double)maxMs / 1000.0;
   std::vector<AXUIElementRef> ancestors;
-  NSDictionary *root = ReadNode(app, 0, ancestors, ctx);
+  NSDictionary *root = ReadNode(app, 0, ancestors, &ctx);
   CFRelease(app);
 
   NSMutableArray *errorList = [NSMutableArray array];
