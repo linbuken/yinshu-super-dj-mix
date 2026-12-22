@@ -639,7 +639,19 @@ function extractCapture(capture) {
 
   const tree = [];
   for (const r of roots) nodesIn(r, tree);
-  const visible = tree.filter(n => n.role === 'AXWindow' && !n.minimized && isValidFrame(n.frame));
+  // nodesIn 会先剔除辅助窗(AXWindow 且 subrole≠AXStandardWindow/尺寸过小)，所以这里不能按
+  // role==='AXWindow' 再筛一遍 size——否则主窗口被过滤后就再也找不到。
+  // 先取所有非最小化窗口；为空时才退回「窗口虽小但仍是标准窗口」的瞬时态。
+  let visible = tree.filter(n => n.role === 'AXWindow' && !n.minimized && isValidFrame(n.frame));
+  if (!visible.length) {
+    visible = [];
+    const collectWindows = n => {
+      if (!n) return;
+      if (n.role === 'AXWindow' && !n.minimized) visible.push(n);
+      for (const c of n.children || []) collectWindows(c);
+    };
+    for (const r of roots) collectWindows(normalizeNode(r));
+  }
   if (!visible.length && tree.some(n => n.minimized)) return failure('minimized', 'rekordbox 窗口已最小化', 'minimized');
   if (tree.some(n => n.modal || n.role === 'AXSheet' || n.role === 'AXDialog')) {
     return failure('modal', '有对话框，暂停读取', 'modal');
