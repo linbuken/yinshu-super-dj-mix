@@ -1208,7 +1208,9 @@ function createBridge(options = {}) {
       case 'incomplete_tree': return '请在 rekordbox 中切到 PERFORMANCE 模式（支持双盘 / 四盘），并保持主窗口展开';
       case 'multiple_instances': return '检测到多个 rekordbox 实例，请只保留一个';
       case 'fields_unreadable': return '已连接 rekordbox，但暂时读不到唱盘曲目，正在保留上一首信息';
-      case 'window_unavailable': return '未找到可读的 rekordbox 主窗口，请展开主窗口';
+      // 切歌/切视图时会短暂读不到主窗口：这是可恢复的瞬时态，60 秒保持期内应继续显示上一首，
+      // 不能提示用户「请展开主窗口」（实测日志里用户窗口明明是开着的）。
+      case 'window_unavailable': return '正在等待 rekordbox 窗口恢复（切歌/切视图期间会短暂读不到），会自动重试';
       case 'unsupported_version': return '仅支持 rekordbox 7 及以上版本';
       case 'permission_denied': return '';
       case 'invalid_capture': return 'rekordbox 读取组件输出异常，正在重试';
