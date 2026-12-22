@@ -42,7 +42,8 @@ async function cloudProxyRecognize({ filePath, url, language, onProgress }) {
   let data;
   if (filePath) {
     data = await cloud.uploadFile('yinshu/asr/recognize', filePath, {
-      field: 'file', filename: path.basename(filePath), mime: 'audio/mpeg', timeoutMs: 20 * 60 * 1000
+      field: 'file', filename: path.basename(filePath), mime: 'audio/mpeg', timeoutMs: 20 * 60 * 1000,
+      fields: { language: lang }
     });
   } else if (url) {
     data = await cloud.request('POST', 'yinshu/asr/recognize', {

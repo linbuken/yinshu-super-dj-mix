@@ -2344,6 +2344,37 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
   }
 }
 
+/**
+ * 同步识别兜底：云端后台 worker 未启动时，不再把任务丢进队列干等；
+ * 直接用本机已上传/已定位的音频调用云端同步识别（内部完成冻结、结算、缓存与落盘）。
+ */
+async function runSyncRecognitionTask({ srcPath, name, language, libraryId, source }) {
+  const ext = (path.extname(srcPath) || '.mp3').toLowerCase();
+  const out = await recognizeSource({
+    srcPath, origName: name || path.basename(srcPath), ext, reuse: true, source: source || 'sync'
+  });
+  if (!out || out.status !== 200 || !out.body || !out.body.ok) {
+    const body = (out && out.body) || { ok: false, error: '识别未完成', code: 'recognition-failed' };
+    return { ok: false, status: (out && out.status) || 400, error: body.error || '识别未完成', code: body.code || 'recognition-failed', body };
+  }
+  const body = out.body;
+  const task = {
+    id: 'rec_' + crypto.randomBytes(12).toString('hex'),
+    status: 'ready',
+    audioId: body.audioId || '',
+    libraryId: libraryId || '',
+    name: name || path.basename(srcPath),
+    language: language || 'zh',
+    result: { ...(body.timeline || {}), audioId: body.audioId || '', cached: !!body.cached, credits: body.credits },
+    credits: body.credits,
+    account: body.account,
+    cached: !!body.cached,
+    billed_minutes: Number(body.credits && body.credits.cost) || 0
+  };
+  const done = await finalizeRecognitionTask(task);
+  return { ok: true, task: done, body };
+}
+
 function cloudLoggedOutAccount() {
   const cfg = cloud.readConfig();
   return {
@@ -4563,9 +4594,22 @@ async function handle(req, res, settings) {
         audioId = b.audioPath;
         name = name || item.name;
       }
-      const task = await managedRecognition().enqueue({ audioPath, audioId, libraryId, url: b.url, language: b.language,
-        name: name || '在线音频', clientKey: b.clientKey });
-      return json(res, 200, { ok:true, task: task.audioId ? { ...task, result: task.result ? { ...task.result, audioId: task.audioId } : undefined } : task });
+      if (audioPath) {
+        const run = await runSyncRecognitionTask({
+          srcPath: audioPath, name: name || '音频', language: b.language || 'zh',
+          libraryId, source: libraryId ? 'library' : 'upload'
+        });
+        if (!run.ok) {
+          return json(res, run.status || 400, {
+            ok: false, code: run.code || 'recognition-failed', error: run.error || '识别未完成',
+            task: { id: 'rec_' + crypto.randomBytes(12).toString('hex'), status: 'failed',
+              error: run.error || '识别未完成', errorCode: run.code || 'recognition-failed', error_code: run.code || 'recognition-failed' }
+          });
+        }
+        return json(res, 200, { ok: true, task: run.task });
+      }
+      const task = await managedRecognition().enqueue({ url: b.url, language: b.language, name: name || '在线音频', clientKey: b.clientKey });
+      return json(res, 200, { ok:true, task });
     } catch (e) {
       return json(res, e.status || 400, { ok:false, code:e.code || null, error:e.message });
     }
@@ -4679,116 +4723,6 @@ async function handle(req, res, settings) {
       try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
     }
   }
-  /* ---------- 现场识别：兼容旧同步调用，内部走统一识别任务（上传/排队/计费均由服务端统一处理） ---------- */
-  if (req.method === 'POST' && p === '/api/live/recognize') {
-    try {
-      if (!cloud.readSession()) return json(res, 401, { ok: false, code: 'login-required', error: '请先登录云端账号后再识别' });
-      let body = {};
-      try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
-      const rem = seratoRemote.snapshot();
-      const readyDeck = rem.connected ? (rem.decks || []).find(d => d && d.ready && d.file) : null;
-      const deck = rem.connected && rem.deck && rem.deck.file ? rem.deck : readyDeck;
-      let file = String(body.file || (deck && deck.file) || '').trim();
-      let liveTitle = String(body.title || '').trim();
-      let liveArtist = String(body.artist || '').trim();
-      let liveDurationMs = Number(body.durationMs) || 0;
-      if (!liveTitle && !liveArtist) {
-        try { const rb = rekordbox.refresh() || {}; if (rb.title) { liveTitle = rb.title; liveArtist = rb.artist || ''; liveDurationMs = rb.deck && rb.deck.duration ? Math.round(Number(rb.deck.duration) * 1000) : 0; } } catch {}
-      }
-      if (isSystemNotice(liveTitle) || isSystemNotice(liveArtist)) {
-        return json(res, 400, {
-          ok: false, code: 'track-not-ready',
-          error: '当前还没有读取到有效曲目（只读到 rekordbox 的系统提示），请先在 rekordbox 加载并播放歌曲后重试',
-          trackKey: '', title: '', artist: ''
-        });
-      }
-      const fileUsable = f => { try { return !!f && fs.statSync(f).isFile(); } catch { return false; } };
-      if (!fileUsable(file)) file = '';
-      if (!file && (liveTitle || liveArtist || liveDurationMs)) {
-        const resolved = await findLocalAudioByTrack({ title: liveTitle, artist: liveArtist, durationMs: liveDurationMs });
-        if (resolved && resolved.file) {
-          file = path.resolve(resolved.file);
-          if (!liveTitle || /音术dj音乐学院/i.test(normTrackText(liveTitle))) liveTitle = trackFileName(file);
-        }
-      }
-      if (!file) {
-        return json(res, 400, {
-          ok: false, code: 'no-deck-file',
-          error: '当前读盘曲目没有文件路径，且未在本地曲库/桌面/音乐目录找到对应音频；请把音频加入曲库后重试',
-          trackKey: trackKeyForTrack({ file: '', title: liveTitle, artist: liveArtist }),
-          title: liveTitle, artist: liveArtist
-        });
-      }
-      let st;
-      try { st = fs.statSync(file); } catch {
-        return json(res, 404, { ok: false, code: 'file-missing', error: '唱盘文件不存在：' + file });
-      }
-      if (!st.isFile()) return json(res, 400, { ok: false, code: 'not-file', error: '唱盘路径不是文件' });
-      if (st.size > MAX_UPLOAD) return json(res, 413, { ok: false, code: 'too-large', error: '当前曲目文件超过 300MB 上限' });
-      const ext = (path.extname(file) || '.bin').toLowerCase();
-      const allowed = new Set([...Object.keys(AUDIO_MIME), '.mp4', '.mov', '.mkv', '.m4v', '.webm']);
-      if (!allowed.has(ext)) return json(res, 400, { ok: false, code: 'bad-type', error: '不支持的音频/视频格式：' + ext });
-      const staged = stageLocalAudioForTask(file, path.basename(file));
-      let libSong = null;
-      try { libSong = library.list().find(x => x && x.path && path.resolve(x.path).toLowerCase() === file.toLowerCase()) || null; } catch {}
-      const asrUploadPath = await prepareAsrUploadAudio(file);
-      let done;
-      try {
-        const task = await managedRecognition().enqueue({
-          audioPath: asrUploadPath || staged.keepPath, audioId: staged.audioId, libraryId: libSong ? libSong.id : '',
-          name: path.basename(file), language: 'zh'
-        });
-        done = await waitForRecognitionTask(task.id);
-      } finally {
-        cleanupAsrUploadAudio(asrUploadPath);
-      }
-      const timeline = done && done.result && done.result.timeline;
-      if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
-        const failInfo = explainRecognitionFailure(done);
-        return json(res, 400, { ok: false, code: failInfo.code, error: failInfo.message, live: { file, title: liveTitle, artist: liveArtist } });
-      }
-      const liveInfo = {
-        file,
-        title: (deck && deck.title) || liveTitle || '',
-        artist: (deck && deck.artist) || liveArtist || '',
-        deckIndex: rem.deckIndex
-      };
-      const audioId = done.result.audioId || staged.audioId;
-      const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
-      let persisted = { project: null, binding: null };
-      try {
-        persisted = persistTrackRecognition({
-          file,
-          title: liveInfo.title || done.result.title || trackFileName(file),
-          artist: liveInfo.artist || '',
-          audioId,
-          timeline,
-          durationMs: Number(timeline.durationMs) || 0,
-          cost,
-          cached: !!(done.cached || done.result.cached),
-          source: 'live',
-          sha256: done.result.sha256 || ''
-        });
-      } catch (e) { console.error('[live] 歌曲绑定保存失败：', e.message); }
-      let acct = null;
-      try { acct = await cloudAccountSummary(0); } catch {}
-      return json(res, 200, {
-        ok: true,
-        ...done.result,
-        timeline, audioId,
-        audioUrl: `/api/audio/${audioId}`,
-        subtitlesUrl: `/api/subtitles/${audioId}`,
-        cached: !!(done.cached || done.result.cached),
-        projectId: (persisted.project && persisted.project.id) || done.result.projectId || '',
-        binding: persisted.binding || undefined,
-        ...(cost ? { credits: { cost, ...(acct && acct.credits != null ? { balance: Number(acct.credits) || 0 } : {}) } } : {}),
-        ...(acct ? { account: acct } : {}),
-        live: liveInfo
-      });
-    } catch (e) {
-      return json(res, e.status || 400, { ok: false, code: e.code || null, error: e.message });
-    }
-  }
   /* ---------- 局部补识别：切出选中片段走统一识别任务，再把结果合并回原时间轴 ---------- */
   if (req.method === 'POST' && (p === '/api/recognition/partial' || p === '/api/recognize/partial')) {
     let tmpDir = '';
@@ -4839,17 +4773,21 @@ async function handle(req, res, settings) {
       });
       if (!fs.existsSync(slice) || !fs.statSync(slice).size) return json(res, 400, { ok: false, error: '截取音频失败，原歌词已保留' });
       const label = `${item.name || audioId}#${Math.round(startMs / 1000)}-${Math.round(endMs / 1000)}`;
-      const task = await managedRecognition().enqueue({ audioPath: slice, name: label, language: 'zh' });
-      const raw = await waitForRawRecognitionTask(task.id);
-      if (!raw || !['ready', 'needs_review'].includes(raw.status) || !raw.result) {
-        const msg = (raw && (raw.error || raw.message)) || '这一段补识别未完成，原歌词已保留';
-        return json(res, 400, { ok: false, code: (raw && (raw.errorCode || raw.code)) || 'recognition-failed', error: msg });
+      const out = await recognizeSource({ srcPath: slice, origName: label, ext: 'mp3', reuse: false, source: 'partial' });
+      if (!out || out.status !== 200 || !out.body || !out.body.ok) {
+        const body = (out && out.body) || {};
+        return json(res, out && out.status !== 200 ? out.status : 400, {
+          ok: false, code: body.code || 'recognition-failed', error: body.error || '这一段补识别未完成，原歌词已保留'
+        });
       }
-      let rel;
-      try { rel = normalizeServerTimeline(raw.result); } catch (e) {
-        return json(res, 400, { ok: false, code: e.code || 'recognition-not-normalized', error: '补识别结果时间轴无效，原歌词已保留' });
+      const rel = out.body.timeline;
+      if (!rel || !Array.isArray(rel.segments) || !rel.segments.length) {
+        return json(res, 400, { ok: false, error: '这一段没有识别出歌词，原歌词已保留' });
       }
-      if (!rel.segments.length) return json(res, 400, { ok: false, error: '这一段没有识别出歌词，原歌词已保留' });
+      const raw = {
+        cached: !!out.body.cached,
+        billed_minutes: Number(out.body.credits && out.body.credits.cost) || 0
+      };
       const wordsOf = (seg, tokens, offsetMs = 0) => (Array.isArray(seg.tokenIds) ? seg.tokenIds : [])
         .map(id => tokens[id]).filter(Boolean)
         .map(t => ({ text: t.text, start: (Number(t.startMs) + offsetMs) / 1000, end: (Number(t.endMs) + offsetMs) / 1000 }));
@@ -6106,55 +6044,18 @@ async function handle(req, res, settings) {
       });
     }
 
-    let result;
-    if (isCloudMode()) {
-      // 云端统一识别任务：与 /api/live/recognize 共用 worker 调度与计费，避免同步接口额外等待
-      const staged = stageLocalAudioForTask(file, path.basename(file));
-      let libSong = null;
-      try { libSong = library.list().find(x => x && x.path && path.resolve(x.path).toLowerCase() === file.toLowerCase()) || null; } catch {}
-      const asrUploadPath = await prepareAsrUploadAudio(file);
-      let done;
-      try {
-        const task = await managedRecognition().enqueue({
-          audioPath: asrUploadPath || staged.keepPath, audioId: staged.audioId, libraryId: libSong ? libSong.id : '',
-          name: path.basename(file), language: 'zh'
-        });
-        done = await waitForRecognitionTask(task.id);
-      } finally {
-        cleanupAsrUploadAudio(asrUploadPath);
-      }
-      const timeline = done && done.result && done.result.timeline;
-      if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
-        const failInfo = explainRecognitionFailure(done);
-        return json(res, 400, { ok: false, code: failInfo.code, error: failInfo.message, trackKey });
-      }
-      const audioId = done.result.audioId || staged.audioId;
-      const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
-      let acct = null;
-      try { acct = await cloudAccountSummary(0); } catch {}
-      result = {
-        ...done.result,
-        ok: true,
-        timeline,
-        audioId,
-        audioUrl: `/api/audio/${audioId}`,
-        subtitlesUrl: `/api/subtitles/${audioId}`,
-        cached: !!(done.cached || done.result.cached),
-        ...(cost ? { credits: { cost, ...(acct && acct.credits != null ? { balance: Number(acct.credits) || 0 } : {}) } } : {}),
-        ...(acct ? { account: acct } : {})
-      };
-    } else {
-      const out = await recognizeSource({
-        srcPath: file,
-        origName: path.basename(file),
-        ext,
-        reuse: body.reuse !== false,
-        source: body.source === 'auto' ? 'auto' : (target.source || 'track')
-      });
-      if (out.status !== 200) return json(res, out.status, { ...(out.body || {}), trackKey });
-      if (!out.body || !out.body.ok) return json(res, 200, { ...(out.body || { ok: false, error: '识别失败' }), trackKey });
-      result = out.body;
-    }
+    // 统一走本地同步识别入口：云端模式下它会调用云端同步识别并冻结/结算/缓存，
+    // 不再等待云端后台队列，避免服务端 worker 未启动时一直卡在识别中。
+    const out = await recognizeSource({
+      srcPath: file,
+      origName: path.basename(file),
+      ext,
+      reuse: body.reuse !== false,
+      source: body.source === 'auto' ? 'auto' : (target.source || 'track')
+    });
+    if (out.status !== 200) return json(res, out.status, { ...(out.body || {}), trackKey });
+    if (!out.body || !out.body.ok) return json(res, 200, { ...(out.body || { ok: false, error: '识别失败' }), trackKey });
+    const result = out.body;
     const finalTitle = title || result.title || trackFileName(file);
     let persisted;
     try {
@@ -6805,24 +6706,22 @@ async function handle(req, res, settings) {
           continue;
         }
         try {
-          const staged = stageLocalAudioForTask(song.path, song.name);
-          const task = await managedRecognition().enqueue({
-            audioPath: staged.keepPath, audioId: staged.audioId, libraryId: song.id,
-            name: song.name, language: 'zh'
+          const run = await runSyncRecognitionTask({
+            srcPath: song.path, name: song.name, language: 'zh', libraryId: song.id, source: 'library'
           });
-          const done = await waitForRecognitionTask(task.id);
+          const done = run.ok ? run.task : null;
           const timeline = done && done.result && done.result.timeline;
           if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) {
-            const msg = (done && (done.error || done.message)) || '识别未完成';
+            const msg = run.error || (done && (done.error || done.message)) || '识别未完成';
             try { library.update(song.id, { status: 'error', lastError: msg }); } catch {}
-            results.push({ id, ok: false, error: msg, code: (done && done.errorCode) || 'recognition-failed' });
+            results.push({ id, ok: false, error: msg, code: run.code || (done && done.errorCode) || 'recognition-failed' });
             continue;
           }
           const cost = Number(done.billed_minutes) || Number(done.result.credits && done.result.credits.cost) || 0;
           totalCost += cost;
           results.push({
             id, ok: true,
-            audioId: done.result.audioId || staged.audioId,
+            audioId: done.result.audioId || done.audioId,
             projectId: done.result.projectId || '',
             cost,
             cached: !!(done.cached || done.result.cached),
