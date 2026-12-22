@@ -213,14 +213,21 @@ jobs:
       - name: List build artifacts
         run: ls -lh release
 
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: yinshu-super-dj-mix-mac-${{ matrix.arch }}
-          path: |
-            release/*.dmg
-            release/*.zip
-            release/*.blockmap
-            release/latest-mac.yml
-          if-no-files-found: error
-          retention-days: 30
+      # 不上传 Artifacts（GitHub Actions 存储配额有限，单个包约 1.6GB 很快就满），
+      # 改为直接发布到本仓库 Release：不占 Artifacts 配额，且下载地址稳定可分享。
+      - name: Publish macOS packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ github.event.inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          TAG="v${VER}"
+          FILES="release/*.dmg release/*.zip release/*.blockmap release/latest-mac.yml"
+          # 已存在则补传（重复运行不会失败），不存在则创建
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "音术 Super DJ Mix ${VER}" --notes "macOS x64 安装包（${VER}）" --latest=false
+          fi
+          gh release upload "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --clobber
+          echo "已发布到 Release: $TAG"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)  \(.size)"'
