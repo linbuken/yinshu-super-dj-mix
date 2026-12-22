@@ -3270,6 +3270,66 @@ async function handle(req, res, settings) {
     });
   }
 
+  /**
+   * 读取最近的主进程日志（默认最后 2MB，按行裁剪避免截断半行），
+   * 供诊断包附带，便于用户「打完包就能看到最近的日志」。
+   * 已按规则脱敏：屏蔽 api key / token / 密码 / 绝对用户路径。
+   */
+  function readRecentLogs(maxBytes = 2 * 1024 * 1024) {
+    const logsDir = path.join(config.DATA_DIR, 'logs');
+    const mainLog = path.join(logsDir, 'main.log');
+    const out = [];
+    let info = { found: false, path: mainLog, bytes: 0, truncated: false };
+    try {
+      const st = fs.statSync(mainLog);
+      const size = st.size;
+      const start = Math.max(0, size - maxBytes);
+      info.found = true;
+      info.bytes = size;
+      info.truncated = start > 0;
+      const fd = fs.openSync(mainLog, 'r');
+      try {
+        const len = size - start;
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, start);
+        let text = buf.toString('utf8');
+        if (start > 0) text = text.slice(text.indexOf('\n') + 1); // 丢掉可能被截断的半行
+        text = redactLogText(text);
+        out.push({ name: 'logs/main.log', data: text });
+        // 最近一份切分日志（如 main.log.1）一并带上，方便对照上一轮启动
+        const rotated = path.join(logsDir, 'main.log.1');
+        try {
+          const rst = fs.statSync(rotated);
+          if (rst.size > 0) {
+            const rlen = Math.min(rst.size, 1024 * 1024);
+            const rfd = fs.openSync(rotated, 'r');
+            const rbuf = Buffer.alloc(rlen);
+            try { fs.readSync(rfd, rbuf, 0, rlen, Math.max(0, rst.size - rlen)); } finally { fs.closeSync(rfd); }
+            let rtext = rbuf.toString('utf8');
+            if (rst.size > rlen) rtext = rtext.slice(rtext.indexOf('\n') + 1);
+            out.push({ name: 'logs/main.log.1', data: redactLogText(rtext) });
+          }
+        } catch {}
+      } finally {
+        try { fs.closeSync(fd); } catch {}
+      }
+    } catch (e) {
+      info.error = e && e.code === 'ENOENT' ? '日志文件不存在（打包应用可能未写入日志）' : (e && e.message) || String(e);
+    }
+    out.push({ name: 'logs/README.txt', data: '最近主进程日志（main.log 末尾最多 2MB）\n路径：' + mainLog + '\n原文件大小：' + info.bytes + ' 字节' + (info.truncated ? '（已截取末尾部分）' : '') + '\n' + (info.error ? '读取问题：' + info.error + '\n' : '') });
+    return { info, files: out };
+  }
+
+  /** 日志脱敏：去掉密钥、token、密码与绝对用户路径 */
+  function redactLogText(text) {
+    return String(text || '')
+      .replace(/\b(sk-[A-Za-z0-9]{8,})\b/g, 'sk-***')
+      .replace(/((?:api[_-]?key|token|password|secret|authorization)["'\s:=]+)([^\s"',;]{6,})/gi, '$1***')
+      .replace(/\bBearer\s+[A-Za-z0-9._\-]{8,}/g, 'Bearer ***')
+      .replace(/\/Users\/[A-Za-z0-9._\-]+/g, '/Users/[user]')
+      .replace(/[A-Za-z]:\\\\Users\\\\[^\\\\\s]+/g, 'C:\\\\Users\\\\[user]');
+  }
+
   async function buildDiagnostics() {
     const cfg = config.readConfig();
     const ff = audio.locate(cfg.app);
@@ -3634,12 +3694,15 @@ async function handle(req, res, settings) {
     const d = await buildDiagnostics();
     let libraryList = [];
     try { libraryList = library.list(); } catch {}
+    // 最近的主进程日志：打包后用户能直接看到应用启动/读盘/识别任务的真实记录（已知脱敏，不含 Key）
+    const logTail = readRecentLogs(2 * 1024 * 1024);
     const files = [
-      { name: 'README.txt', data: '音术 Super DJ Mix 脱敏诊断包\n不含 API Key、音频文件或歌词正文。\n生成时间：' + d.generatedAt + '\n' },
+      { name: 'README.txt', data: '音术 Super DJ Mix 脱敏诊断包\n不含 API Key、音频文件或歌词正文。\n包含最近的主进程日志 logs/main.log（已按规则裁剪/脱敏）。\n生成时间：' + d.generatedAt + '\n' },
       { name: 'diagnostics.json', data: JSON.stringify(d, null, 2) },
       { name: 'projects.json', data: JSON.stringify(projects.list(), null, 2) },
       { name: 'library-summary.json', data: JSON.stringify(libraryList.map(x => ({ id: x.id, name: x.name, status: x.status, durationMs: x.durationMs })), null, 2) },
-      { name: 'config.redacted.json', data: JSON.stringify({ model: d.config.model, language: d.config.language, provider: d.config.provider, region: d.config.region, key: { configured: !!(d.config.key && d.config.key.configured), source: d.config.key && d.config.key.source } }, null, 2) }
+      { name: 'config.redacted.json', data: JSON.stringify({ model: d.config.model, language: d.config.language, provider: d.config.provider, region: d.config.region, key: { configured: !!(d.config.key && d.config.key.configured), source: d.config.key && d.config.key.source } }, null, 2) },
+      ...logTail.files
     ];
     const buf = zipStore(files);
     res.writeHead(200, {
