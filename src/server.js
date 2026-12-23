@@ -992,6 +992,55 @@ async function syncPricingFromCloud(force = false) {
 }
 let hostStateCache = { at: 0, key: '', data: null };
 let hostStateInflight = null;
+let pricingCloudPushSig = '';
+let pricingCloudPushAt = 0;
+let pricingCloudPushPromise = null;
+function pricingCloudPayload(p) {
+  const pr = p || readPricing();
+  return {
+    currency: pr.currency,
+    minPrice: pr.minPrice,
+    songPrice: pr.songPrice,
+    giftPrices: { ...(pr.giftPrices || {}) },
+    enabled: { gift: !pr.enabled || pr.enabled.gift !== false, song: !pr.enabled || pr.enabled.song !== false }
+  };
+}
+/** 把主播端定价同步到云端当前活动（观众端小程序从活动公开信息读取） */
+async function pushPricingToCloud(force = false) {
+  try {
+    const cfg = cloud.readConfig();
+    if (cfg.mode !== 'cloud' || !cloud.readSession()) {
+      return { ok: false, skipped: true, error: '请先登录云端账号后再同步定价' };
+    }
+    const p = readPricing();
+    const payload = pricingCloudPayload(p);
+    const sig = JSON.stringify(payload);
+    if (!force && sig === pricingCloudPushSig && Date.now() - pricingCloudPushAt < 60000) {
+      return { ok: true, pricing: p, unchanged: true };
+    }
+    if (pricingCloudPushPromise) return pricingCloudPushPromise;
+    pricingCloudPushPromise = (async () => {
+      try {
+        const d = await cloud.request('POST', 'yinshu/event/host/pricing', {
+          body: { pricing: payload },
+          timeoutMs: 5000
+        });
+        pricingCloudPushSig = sig;
+        pricingCloudPushAt = Date.now();
+        hostStateCache = { at: 0, key: '', data: null };
+        hostStateInflight = null;
+        return { ok: true, pricing: p, remote: (d && d.pricing) || payload };
+      } catch (e) {
+        return { ok: false, error: (e && e.message) || '同步定价到云端失败' };
+      } finally {
+        pricingCloudPushPromise = null;
+      }
+    })();
+    return pricingCloudPushPromise;
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || '同步定价到云端失败' };
+  }
+}
 const rechargeStatusCache = new Map();
 async function localPackages() {
   let list = [];
@@ -5384,16 +5433,30 @@ async function handle(req, res, settings) {
 
   /* ── 礼物 / 点歌定价 ── */
   if (req.method === 'GET' && p === '/api/interaction/pricing') {
-    return json(res, 200, { ok: true, pricing: await syncPricingFromCloud(url.searchParams.get('refresh') === '1') });
+    const pr = await syncPricingFromCloud(url.searchParams.get('refresh') === '1');
+    // 打开定价面板时把本地定价补推一次云端，避免旧活动/新活动缺少主播定价
+    const pushed = await pushPricingToCloud(false);
+    return json(res, 200, {
+      ok: true,
+      pricing: pr,
+      synced: !!pushed.ok,
+      syncWarning: pushed.ok ? '' : (pushed.error || '')
+    });
   }
   if (req.method === 'POST' && p === '/api/interaction/pricing') {
     try {
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
       await syncPricingFromCloud();
       const next = writePricing(body.pricing || body);
+      const pushed = await pushPricingToCloud(true);
       // 立即通知大屏重新拉取互动码：礼物/点歌都关闭时马上隐藏，开启时马上显示。
       try { sseBroadcast('interact-qr', { enabled: next.enabled }); } catch {}
-      return json(res, 200, { ok: true, pricing: next });
+      return json(res, 200, {
+        ok: true,
+        pricing: next,
+        synced: !!pushed.ok,
+        syncWarning: pushed.ok ? '' : (pushed.error || '')
+      });
     } catch (e) {
       return json(res, 400, { ok: false, error: e.message });
     }

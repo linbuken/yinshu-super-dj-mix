@@ -711,8 +711,14 @@
       pricing = d.pricing;
       applyPricingToUi();
       renderSelected();
-      if (fromSong) feedbackTo('soSettingsFeedback', '价格已保存', 'ok');
-      if (typeof toast === 'function') toast(fromSong ? '点歌价格已保存' : '礼物定价已保存');
+      if (d.synced === false) {
+        var warn = '已保存到本地，但未同步到微信小程序：' + (d.syncWarning || '请检查云端登录状态');
+        if (fromSong) feedbackTo('soSettingsFeedback', warn, 'err');
+        else if (typeof toast === 'function') toast(warn);
+        return;
+      }
+      if (fromSong) feedbackTo('soSettingsFeedback', '价格已保存，微信小程序端已同步', 'ok');
+      if (typeof toast === 'function') toast(fromSong ? '点歌价格已保存并同步' : '礼物定价已保存并同步');
     }).catch(function (e) {
       var msg = (e && e.message) || '保存失败';
       if (fromSong) feedbackTo('soSettingsFeedback', msg, 'err');
