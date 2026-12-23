@@ -3,6 +3,7 @@ name: Build macOS arm64 Package (Intel cross-build)
 on:
   push:
     tags:
+      - "v*"
       - "arm64c-*"
   workflow_dispatch:
 
