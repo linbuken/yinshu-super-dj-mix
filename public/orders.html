@@ -66,6 +66,7 @@
         <div class="withdrawQrLine">
           <img id="ordQrThumb" alt="收款二维码" class="withdrawQrThumb" hidden />
           <span id="ordWithdrawableText" class="pageHint">可提现 —</span>
+          <span id="ordQrStatus" class="qrStatus no">未上传</span>
           <button class="btn" id="ordQrBtn" type="button">上传收款二维码</button>
           <input type="file" id="ordQrFile" accept="image/png,image/jpeg,image/webp" style="display:none" />
         </div>
@@ -125,6 +126,9 @@
 <style>
 .withdrawQrLine { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .withdrawQrThumb { width: 44px; height: 44px; object-fit: contain; border-radius: 6px; border: 1px solid rgba(255,255,255,.18); background: #fff; cursor: pointer; }
+.qrStatus { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; line-height: 1.5; white-space: nowrap; }
+.qrStatus.ok { color: #86efac; background: rgba(34,197,94,.14); border: 1px solid rgba(34,197,94,.35); }
+.qrStatus.no { color: #fca5a5; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.3); }
 .withdrawMask { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .withdrawMask[hidden] { display: none; }
 .withdrawDialog { width: min(420px, 100%); background: #101827; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 20px; color: #e5e7eb; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
@@ -225,6 +229,10 @@
       if (qr) $('ordQrThumb').src = qr;
     }
     if ($('ordQrBtn')) $('ordQrBtn').textContent = qr ? '更换收款二维码' : '上传收款二维码';
+    if ($('ordQrStatus')) {
+      $('ordQrStatus').textContent = qr ? '已上传' : '未上传';
+      $('ordQrStatus').className = 'qrStatus ' + (qr ? 'ok' : 'no');
+    }
     var list = withdrawState.items || [];
     if ($('ordWithdrawMeta')) $('ordWithdrawMeta').textContent = '累计收入 ' + money(sum.income_total || 0) + ' · 已提现 ' + money(sum.paid_amount || 0) + ' · 待审核 ' + money(sum.pending_amount || 0);
     var box = $('ordWithdrawList');

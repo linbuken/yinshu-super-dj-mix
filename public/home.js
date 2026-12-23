@@ -7982,6 +7982,19 @@ function drawInvitePoster(code, rateText) {
   ctx.fillText('音术 Super DJ Mix  ·  快和我一起共用音术吧', 58, 916);
   try { img.src = canvas.toDataURL('image/png'); } catch {}
 }
+function downloadInvitePoster() {
+  const img = $('invitePosterImg');
+  const src = img && img.getAttribute('src');
+  if (!src) { toast('海报正在生成，请稍后再试'); return; }
+  const code = String(($('invitePromoCode') && $('invitePromoCode').textContent) || '').trim();
+  const a = document.createElement('a');
+  a.href = src;
+  a.download = '音术邀请海报' + (code && code !== '------' ? '-' + code : '') + '.png';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast('海报已开始下载');
+}
 async function openInvitePromo() {
   const modal = $('invitePromoModal');
   if (!modal) return;
@@ -8013,6 +8026,7 @@ async function openInvitePromo() {
   if ($('invitePromoModal')) $('invitePromoModal').addEventListener('click', e => { if (e.target === $('invitePromoModal')) $('invitePromoModal').hidden = true; });
   if ($('invitePromoCopy')) $('invitePromoCopy').addEventListener('click', () => copyInviteCode(($('invitePromoCode') && $('invitePromoCode').textContent) || ''));
   if ($('invitePromoRefresh')) $('invitePromoRefresh').addEventListener('click', openInvitePromo);
+  if ($('invitePosterDownload')) $('invitePosterDownload').addEventListener('click', downloadInvitePoster);
   if ($('invitePromoGo')) $('invitePromoGo').addEventListener('click', () => { const m = $('invitePromoModal'); if (m) m.hidden = true; openInvitePage(); });
   if ($('materialTrialClose')) $('materialTrialClose').addEventListener('click', closeMaterialTrial);
   if ($('materialTrialClose2')) $('materialTrialClose2').addEventListener('click', closeMaterialTrial);
