@@ -14,6 +14,11 @@
   .fbItem .fbTitle{font-size:12.5px;font-weight:650;color:var(--text,#e8ecf5);}
   .fbItem .fbBody{font-size:11.5px;color:var(--text-2,#c5cfdf);line-height:1.7;white-space:pre-wrap;word-break:break-word;}
   .fbItem .fbMeta{font-size:10.5px;color:var(--muted,#a3b1c9);}
+  .fbRewardNotice{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:11px 14px;border-radius:12px;border:1px solid rgba(255,193,94,.38);background:linear-gradient(90deg,rgba(255,193,94,.14),rgba(255,193,94,.04));font-size:12.5px;line-height:1.6;color:var(--text,#e8ecf5);}
+  .fbRewardNotice b{color:#ffd48a;font-weight:700;margin-right:4px;}
+  .fbRewardNotice small{color:var(--muted,#a3b1c9);font-size:12px;}
+  .fbRewardIcon{font-size:19px;line-height:1;flex:none;}
+  html[data-theme="light"] .fbRewardNotice b{color:#b45309;}
   @media(max-width:900px){.fbLayout{grid-template-columns:1fr;}}
 </style>
 <script src="/ui.js?v=20261226a" defer></script>
@@ -55,6 +60,11 @@
         <a class="btn" href="/logs.html">导出诊断包</a>
       </div>
     </header>
+
+    <div class="fbRewardNotice" role="note">
+      <span class="fbRewardIcon" aria-hidden="true">🎁</span>
+      <div><b>建议奖励</b>好的建议被采纳后，将随机获得 <b>100–1000 积分</b>奖励，积分将发放到当前登录账号。</div>
+    </div>
 
     <div class="fbLayout">
       <section class="pageCard">
