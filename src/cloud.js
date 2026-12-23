@@ -12,6 +12,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+let APP_VERSION = '0.0.0';
+try { APP_VERSION = String(require('../package.json').version || APP_VERSION); } catch (e) { /* 保持默认值 */ }
+
 class CloudError extends Error {
   constructor(message, code, data, httpStatus) {
     super(message || '云端请求失败');
@@ -149,7 +152,7 @@ function makeCloud(dataDir, opts = {}) {
     const headers = {
       Accept: 'application/json',
       'X-Yinshu-Device': cfg.deviceUuid,
-      'X-Yinshu-App-Version': '0.1.0'
+      'X-Yinshu-App-Version': APP_VERSION
     };
     if (token) headers.Authorization = `Bearer ${token}`;
     let body;
@@ -364,7 +367,7 @@ function makeCloud(dataDir, opts = {}) {
     const headers = {
       Accept: 'application/json',
       'X-Yinshu-Device': cfg.deviceUuid,
-      'X-Yinshu-App-Version': '0.1.0',
+      'X-Yinshu-App-Version': APP_VERSION,
       Authorization: `Bearer ${token}`
     };
     const timeoutMs = Number(options.timeoutMs) || 180000;

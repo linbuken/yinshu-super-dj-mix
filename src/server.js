@@ -4204,6 +4204,15 @@ async function handle(req, res, settings) {
       return [];
     }
   }
+  /** 从云端同步素材库（登录/注册/刷新后调用一次）：剔除已下架的云端自定义素材并回写拥有权益 */
+  async function syncMaterialsFromCloud() {
+    if (!cloudReady()) return { synced: false, removed: [] };
+    const d = await cloud.request('GET', 'yinshu/material/index');
+    const rows = Array.isArray(d.list) ? d.list : [];
+    const r = materials.syncCloud(rows);
+    for (const x of r.removed || []) dropMaterialJob(String(x.id));
+    return { synced: true, removed: r.removed || [], total: rows.length };
+  }
   async function cloudDevicesSummary(currentId) {
     const d = await cloud.request('GET', 'yinshu/device/index');
     const rows = Array.isArray(d.list) ? d.list : [];
@@ -6623,7 +6632,9 @@ async function handle(req, res, settings) {
         const body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8') || '{}');
         const r = await cloud.login(body.username, body.password);
         const st = await cloud.getStatus(true);
-        return json(res, 200, { ok: true, cloud: publicCloudStatus(st), account: r.account });
+        let materialsSync = null;
+        try { materialsSync = await syncMaterialsFromCloud(); } catch (e) { /* 素材同步失败不阻塞登录 */ }
+        return json(res, 200, { ok: true, cloud: publicCloudStatus(st), account: r.account, materialsSync });
       } catch (e) { return cloudError(res, e); }
     }
 
@@ -6654,9 +6665,11 @@ async function handle(req, res, settings) {
         const body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8') || '{}');
         const r = await cloud.register(body);
         const st = await cloud.getStatus(true);
+        let materialsSync = null;
+        try { materialsSync = await syncMaterialsFromCloud(); } catch (e) { /* 素材同步失败不阻塞注册 */ }
         return json(res, 200, {
           ok: true, cloud: publicCloudStatus(st), account: r.account,
-          invite_code: r.invite_code || '', register_type: r.register_type || ''
+          invite_code: r.invite_code || '', register_type: r.register_type || '', materialsSync
         });
       } catch (e) {
         const data = e && e.data && typeof e.data === 'object' ? e.data : {};
@@ -6690,7 +6703,9 @@ async function handle(req, res, settings) {
       try {
         if (!cloud.readSession()) return json(res, 401, { ok: false, error: '尚未登录云端账号', code: 401 });
         const st = await cloud.getStatus(true);
-        return json(res, 200, { ok: true, cloud: publicCloudStatus(st) });
+        let materialsSync = null;
+        try { materialsSync = await syncMaterialsFromCloud(); } catch (e) { /* 素材同步失败不阻塞刷新 */ }
+        return json(res, 200, { ok: true, cloud: publicCloudStatus(st), materialsSync });
       } catch (e) { return cloudError(res, e); }
     }
 
@@ -7057,12 +7072,10 @@ async function handle(req, res, settings) {
     if (cloudReady()) {
       try {
         const pkg = (castStore.PACKAGES || []).find(x => x.id === String(body.packageId || '')) || null;
+        // 金额 / 积分 / 天数由云端套餐定价，这里只传套餐编号与设备名
         const orderRes = await cloud.request('POST', 'yinshu/order/cast', { body: {
-          code: String(body.packageId || 'cast-default'),
-          name: String(body.packageName || (pkg && pkg.name) || body.packageId || '投屏授权'),
-          amount: Number(body.amount) || 0,
-          credits: Number(body.credits || (pkg && pkg.credits) || 0),
-          days: Number(body.days || (pkg && pkg.days) || 30)
+          code: String(body.packageId || 'cast-30'),
+          name: String(body.packageName || (pkg && pkg.name) || body.packageId || '投屏授权')
         } });
         try { await cloud.fetchAccount(); } catch (e2) {}
         return json(res, 200, { ok: true, source: 'cloud', license: null, charged: { cost: pkg ? pkg.credits : 0, balance: (cloud.status().account || {}).credits || 0 }, order: orderRes.order, ...(await cloudCastSummary(String(body.deviceId || ''))) });
@@ -8252,7 +8265,9 @@ async function handle(req, res, settings) {
         const d = await cloud.request('GET', 'yinshu/material/index');
         const cloudRows = Array.isArray(d.list) ? d.list : [];
         const cloudMap = new Map(cloudRows.map(x => [String(x.code || x.id), x]));
-        if (cloudRows.length) materials.applyCloudOwned(cloudRows.filter(x => x.owned).map(x => String(x.code || x.id)));
+        // 云端列表是素材库的唯一真源：已下架的云端素材从本地缓存/已购中剔除，避免下架后仍显示
+        const syncRes = materials.syncCloud(cloudRows);
+        for (const x of syncRes.removed || []) dropMaterialJob(String(x.id));
         const local = materials.list({ owned: false, zone });
         const seen = new Set();
         let merged = local.map(m => {

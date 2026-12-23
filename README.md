@@ -1,12 +1,12 @@
 # 音术 Super DJ Mix · 本地工作台
 
-一个**本地运行的歌词识别 / 排轴 / 现场大屏 / 导出工具**。当前版本 **0.1.17**：语音识别走云端账户，歌词缓存、现场联动、Serato/rekordbox 曲库定位与预识别队列都在本机保存；桌面端由 Electron 打包为 Windows / macOS 安装包。
+一个**本地运行的歌词识别 / 排轴 / 现场大屏 / 导出工具**。当前版本 **0.1.18**：语音识别走云端账户，歌词缓存、现场联动、Serato/rekordbox 曲库定位与预识别队列都在本机保存；桌面端由 Electron 打包为 Windows / macOS 安装包。
 
-> 文档中的历史章节仍保留早期调试版描述；以本节与 `FEATURES.md` 末尾「当前版本新增能力（0.1.17）」为准。
+> 文档中的历史章节仍保留早期调试版描述；以本节与 `FEATURES.md` 末尾「当前版本新增能力」为准。
 
 ---
 
-## 当前版本（0.1.17）关键能力
+## 当前版本（0.1.18）关键能力
 
 - **现场健康中心**：首页顶栏「现场健康」或 `Alt+H`，统一查看读盘软件联动、最小化/权限告警、预识别队列、识别分段耗时、缓存占用与容量；支持清理识别缓存。
 - **预识别队列持久化**：队列写入 `data/prep-queue.json`，重启后恢复；B 盘预先准备歌曲，切歌命中缓存。
@@ -22,7 +22,7 @@
 ## 一、怎么跑
 
 ```powershell
-cd D:\tools\lyriclab
+cd D:\phpstudy_pro\WWW\bendi.com\lyriclab
 node src/server.js          # 本地服务，默认 http://127.0.0.1:10850
 npm run desktop             # Electron 桌面端（可打包前本地调试）
 npm test                    # 单元与接口回归测试
@@ -68,6 +68,7 @@ http://127.0.0.1:10850
 - 识别失败、缓存命中不扣积分；真实计费与额度以云端账户返回为准。
 
 > 当前默认识别链路不再使用 `src/mock-asr.js`，而是由本地服务转发到云端识别账户。
+> 服务端异步识别任务（`asr/tasks`，含在线链接与上传音频）依赖 `php think asr:worker` 常驻；部署脚本见 `tasks/yinshu_asr_worker.sh`（Linux/宝塔）与 `tasks/yinshu_asr_worker.bat`（Windows）。
 
 ---
 
@@ -99,7 +100,7 @@ http://127.0.0.1:10850
 ## 四、目录结构
 
 ```
-D:\tools\lyriclab\
+D:\phpstudy_pro\WWW\bendi.com\lyriclab\
 ├─ src\
 │  ├─ server.js     本地 HTTP 服务（127.0.0.1 + Host 校验 + 会话 Token）
 │  ├─ account.js    调试账号 / 积分 / 流水（本地 JSON）

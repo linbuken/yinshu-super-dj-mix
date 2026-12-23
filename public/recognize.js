@@ -372,8 +372,10 @@
         if (!polled.ok) throw new Error(polled.error || '暂时无法查询识别状态');
         task = polled.task;
       }
-      const data = ['ready', 'needs_review'].includes(task.status) && task.result ? task.result : { ok: false, error: task.error || task.message || '识别未完成' };
-      if (!data.ok) throw new Error(data.error || '识别未完成');
+      const data = ['ready', 'needs_review'].includes(task.status) && task.result
+        ? { ...task.result, ok: true }
+        : { ok: false, error: task.error || task.message || '识别未完成' };
+      if (!data.ok || !data.timeline || !Array.isArray(data.timeline.segments)) throw new Error(data.error || '识别未完成');
       const segs = (data.timeline && data.timeline.segments) || [];
       const savedToLibrary = data.savedToLibrary === true;
       if ($('recStatus')) $('recStatus').textContent = '识别完成' + (savedToLibrary ? '，已自动保存到曲库' : '') + (data.cached ? '（命中缓存，不扣积分）' : '');

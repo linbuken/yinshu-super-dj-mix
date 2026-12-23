@@ -67,11 +67,14 @@ function createRecognitionService(options = {}) {
       throw Object.assign(err(e && e.message || '识别请求未完成', code), { status: e && e.httpStatus || 502 });
     }
   }
-  async function enqueue({ audioPath, audioId, libraryId, name, language, url, clientKey }) {
+  async function enqueue({ audioPath, audioId, libraryId, name, language, url, clientKey, requeue }) {
     assertLogin();
     const key = clientKey || idempotency();
-    const known = Object.entries(tracks).find(([id, info]) => info && info.clientKey === key);
-    if (known) return get(known[0]);
+    // requeue=true 时绕过本地同键短路：用同一 clientKey 重新 POST，由服务端把可重试的失败任务重新入队
+    if (!requeue) {
+      const known = Object.entries(tracks).find(([id, info]) => info && info.clientKey === key);
+      if (known) return get(known[0]);
+    }
     const result = await remote(async () => {
       if (audioPath) {
         const data = await client.uploadFile('yinshu/asr/tasks', audioPath, { field: 'file', filename: name || 'audio', mime: 'audio/mpeg',
@@ -95,7 +98,7 @@ function createRecognitionService(options = {}) {
   /** 仅轮询原 id；失败后使用同一个 clientKey 重发才会被后端按幂等键认作同一任务。 */
   async function retry(id) {
     const old = jobs.get(id); if (!old) throw err('未找到原任务，请先查询原任务', 'job-not-found', 404);
-    return enqueue({ audioPath: old.audioPath, audioId: old.audioId, libraryId: old.libraryId, name: old.name, language: old.language, url: old.url });
+    return enqueue({ audioPath: old.audioPath, audioId: old.audioId, libraryId: old.libraryId, name: old.name, language: old.language, url: old.url, clientKey: old.clientKey, requeue: true });
   }
   return { enqueue, get, retry, _records: jobs };
 }

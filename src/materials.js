@@ -414,6 +414,54 @@ function makeStore(dataDir, publicDir) {
     return { kind: 'catalog', id, title: cat.title, requiresRepurchase: cat.price > 0 };
   }
 
+  /**
+   * 云端素材同步（登录后 / 素材列表刷新时调用）：
+   *  - owned 权益以云端为准（默认商城素材只保留云端明确拥有的编码）
+   *  - 云端已下架（云端列表里不存在）的 cloud 来源本地素材：从自定义目录、已购、排序中移除并删除本地文件
+   *  - 本地自建上传素材（source !== 'cloud'）保留
+   * 返回 { owned, removed, total }
+   */
+  function syncCloud(rows) {
+    const listRows = Array.isArray(rows) ? rows : [];
+    const cloudMap = new Map();
+    for (const r of listRows) {
+      const code = String((r && (r.code || r.id)) || '').trim();
+      if (code) cloudMap.set(code, r);
+    }
+    const ownedCodes = new Set();
+    for (const [code, r] of cloudMap) {
+      const price = Number(r.price_credits != null ? r.price_credits : r.price) || 0;
+      if (r.owned || price <= 0) ownedCodes.add(code);
+    }
+    const custom = readCustom();
+    const removed = [];
+    const kept = [];
+    for (const item of custom) {
+      const id = String((item && item.id) || '');
+      if (item && item.source === 'cloud' && !cloudMap.has(id)) {
+        removed.push({ id, title: item.title || id });
+        for (const name of [item.file, item.thumb, item.proxyFile].filter(Boolean)) {
+          try { fs.unlinkSync(path.join(DIR, name)); } catch {}
+        }
+        continue;
+      }
+      kept.push(item);
+    }
+    if (removed.length) writeCustom(kept);
+    const s = readState();
+    const localUploadIds = kept.filter(x => x && x.source !== 'cloud').map(x => x.id);
+    s.owned = Array.from(new Set([
+      ...Array.from(ownedCodes).filter(id => CATALOG.some(m => m.id === id)),
+      ...localUploadIds
+    ]));
+    if (removed.length) {
+      const removedIds = new Set(removed.map(x => String(x.id)));
+      s.order = (s.order || []).filter(id => !removedIds.has(String(id)));
+    }
+    writeState(s);
+    return { owned: s.owned, removed, total: cloudMap.size };
+  }
+
   /** 云端模式下同步已购素材编码（本地仅作下载/缓存权限，不作为权益来源） */
   function applyCloudOwned(ownedCodes) {
     if (!Array.isArray(ownedCodes)) return;
@@ -445,7 +493,7 @@ function makeStore(dataDir, publicDir) {
     return clean;
   }
 
-  return { CATALOG, FILE, CATALOG_FILE, DIR, list, find, fileOf, fileStamp, purchase, addUploaded, addCloudLocal, remove, reorder, applyCloudOwned, setLocalVariant, clearLocalVariant };
+  return { CATALOG, FILE, CATALOG_FILE, DIR, list, find, fileOf, fileStamp, purchase, addUploaded, addCloudLocal, remove, reorder, applyCloudOwned, syncCloud, setLocalVariant, clearLocalVariant };
 }
 
 module.exports = { makeStore, CATALOG };
