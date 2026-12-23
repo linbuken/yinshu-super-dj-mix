@@ -237,7 +237,30 @@ function blankDeck(id) {
     display_title: null,
     artist_line: null,
     master: null,
-    upfader: null
+    upfader: null,
+    transport: null,
+    transportSource: ''
+  };
+}
+
+function isPlayPauseControl(n) {
+  if (!n || n.role !== 'AXButton') return false;
+  const title = String(n.title || '').trim();
+  const desc = String(n.description || '').trim();
+  const id = String(n.identifier || '').trim();
+  const hay = [title, desc, id].filter(Boolean).join(' ');
+  if (/播放\s*[\/／]?\s*暂停|play\s*[\/／]?\s*pause|playpause|play_pause|playback.?toggle/i.test(hay)) return true;
+  return /^(play|pause|播放|暂停)$/i.test(title) || /^(play|pause|播放|暂停)$/i.test(desc);
+}
+
+function transportRecord(n) {
+  if (!n) return null;
+  return {
+    name: String(n.title || '').trim(),
+    description: String(n.description || '').trim(),
+    identifier: String(n.identifier || '').trim(),
+    value: String(n.value == null ? '' : n.value).trim(),
+    valuePresent: !!n.valuePresent
   };
 }
 
@@ -446,14 +469,26 @@ function decksFromGeometry(all, wf, count) {
     const neighbors = texts.filter(it => sameDeck(it.frame) && it.node.value !== item.node.value);
     applyNeighborFields(neighbors, item.frame, out);
     const controls = all.filter(n => n.role === 'AXButton' && n.frame && sameDeck(n.frame));
-    const controlDefs = [['master', ['master']], ['playing', ['播放／暂停', 'play/pause']]];
-    for (const [field, labels] of controlDefs) {
-      const values = controls
-        .filter(n => labels.includes(String(n.title || '').toLowerCase()) && n.valuePresent)
-        .map(n => String(n.value || '').toLowerCase());
-      if (values.length === 1) {
-        if (['1', 'true', 'on'].includes(values[0])) out[field] = true;
-        else if (['0', 'false', 'off'].includes(values[0])) out[field] = false;
+    const masterValues = controls
+      .filter(n => String(n.title || '').trim().toLowerCase() === 'master' && n.valuePresent)
+      .map(n => String(n.value || '').toLowerCase());
+    if (masterValues.length === 1) {
+      if (['1', 'true', 'on'].includes(masterValues[0])) out.master = true;
+      else if (['0', 'false', 'off'].includes(masterValues[0])) out.master = false;
+    }
+    // 播放/暂停按钮：兼容不同语言、半角斜杠、AutomationId 与 HelpText；
+    // 同时保留原始控制信息，供桥接层做失效判定与诊断。
+    const transportControls = controls.filter(isPlayPauseControl);
+    const chosenTransport = transportControls.find(n => n.valuePresent)
+      || transportControls[0]
+      || null;
+    if (chosenTransport) {
+      out.transport = transportRecord(chosenTransport);
+      out.transportSource = 'button';
+      if (chosenTransport.valuePresent) {
+        const v = String(chosenTransport.value || '').toLowerCase();
+        if (['1', 'true', 'on'].includes(v)) out.playing = true;
+        else if (['0', 'false', 'off'].includes(v)) out.playing = false;
       }
     }
     decks[slot] = out;

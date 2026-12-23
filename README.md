@@ -1,17 +1,32 @@
 # 音术 Super DJ Mix · 本地工作台
 
-一个**本地运行的歌词识别 / 排轴 / 大屏 / 导出工具**，界面复刻「泛娱词动」的首页与制作台。
-当前为**调试版**：不需要阿里云 Key，账号、积分、识别结果全部本地 Mock，打开即用。
+一个**本地运行的歌词识别 / 排轴 / 现场大屏 / 导出工具**。当前版本 **0.1.17**：语音识别走云端账户，歌词缓存、现场联动、Serato/rekordbox 曲库定位与预识别队列都在本机保存；桌面端由 Electron 打包为 Windows / macOS 安装包。
+
+> 文档中的历史章节仍保留早期调试版描述；以本节与 `FEATURES.md` 末尾「当前版本新增能力（0.1.17）」为准。
+
+---
+
+## 当前版本（0.1.17）关键能力
+
+- **现场健康中心**：首页顶栏「现场健康」或 `Alt+H`，统一查看读盘软件联动、最小化/权限告警、预识别队列、识别分段耗时、缓存占用与容量；支持清理识别缓存。
+- **预识别队列持久化**：队列写入 `data/prep-queue.json`，重启后恢复；B 盘预先准备歌曲，切歌命中缓存。
+- **Serato / rekordbox 曲库定位**：只读 `master.sqlite` / `master.db`，按标题/艺人/时长或路径找回音频，U 盘换盘符后按相对路径重定位。
+- **识别计时与缓存治理**：`/api/cache/stats` 返回命中率、分段耗时 p50/p95；缓存默认最多 300 条 / 256MB，按最久未用淘汰。
+- **曲库工具**：重复歌曲检测与合并索引、批量编辑、智能歌单（按筛选条件保存动态歌单）。
+- **热键 / MIDI / Stream Deck 中控**：首页顶栏「中控 / 热键」；内置「音术默认（Alt 全局）」与「rekordbox 风格键位」两套预设，支持逐项录制自定义并持久化到 `data/control-hotkeys.json`。rekordbox 风格参考 Performance 1 双 Deck 布局（Z/N 锁 Deck A/B、C/M 锁 C/D、Q 自动选盘、W/E 调偏移、A 重置、B 黑场），单键只在音术窗口内生效避免抢占 rekordbox；全局热键仅注册带修饰键的组合。支持 Web MIDI 与带 Key 的 HTTP 控制接口 `/api/control/action`。
+- **低置信度歌词校对助手**：首页顶栏「歌词校对」，按风险列出可疑句子，支持改词/改起止时间并同步重建逐字时间轴。
+- **点歌审核与队列治理**：点歌申请自动标注重复点歌、刷屏、广告/联系方式、屏蔽词、曲库未收录与超出上限，支持勾选批量接受/忽略、一键忽略高风险；治理配置持久化到 `data/request-governance.json`。
 
 ---
 
 ## 一、怎么跑
 
-```bat
+```powershell
 cd D:\tools\lyriclab
-npm run fetch-ffmpeg   :: 首次：下载 ffmpeg/ffprobe 到 bin/（约 120MB 下载 / 220MB 落盘）
-node src/doctor.js     :: 自检：确认 ffmpeg 来自 bin/、libx264 可用
-node src/server.js     :: 或用 npm start
+node src/server.js          # 本地服务，默认 http://127.0.0.1:10850
+npm run desktop             # Electron 桌面端（可打包前本地调试）
+npm test                    # 单元与接口回归测试
+npm run smoke               # 冒烟检查
 ```
 
 > ffmpeg 查找顺序：配置 → 环境变量 → `bin/` → `tools/ffmpeg/bin` → PATH。
@@ -28,33 +43,31 @@ node src/server.js     :: 或用 npm start
 - 支持音频时长：1 秒～10 分钟（可用 `LYRICLAB_SEPARATION_MAX_SECONDS` 调整上限）；CPU 推理耗时较长。
 - 结果缓存：数据目录 `separated/cache/`；同一首歌同一格式再次分离直接复用缓存。
 
-启动后浏览器打开终端里显示的地址，例如：
+启动后浏览器打开终端里显示的地址，默认：
 
 ```
-http://127.0.0.1:5313
+http://127.0.0.1:10850
 ```
 
-> 每次启动端口是随机的（只绑 `127.0.0.1`）。想固定端口，在 `data/config.json`
-> 里把 `app.port` 改成 8080 之类即可。
+> 端口可在启动日志或 `data/config.json` 中确认；桌面端与本机浏览器调试共用同一本地服务。早期版本曾使用随机端口 5313，该说明已过期。
 
 ---
 
-## 二、调试账号与积分
+## 二、账号与识别（历史 Mock 说明，已过期）
 
-不再需要填 API Key。启动后自动登录一个本地调试账号：
+> 当前版本已接入云端账户与真实语音识别（识别任务状态见 `src/recognition-service.js`）；下列本地 Mock 账号/积分仅保留为离线开发或测试时的历史说明，不再代表默认运行方式。未登录云端时识别接口会明确提示「请先登录云端账号后再识别」。
+
+早期调试版曾自动登录一个本地调试账号：
 
 ```
 夜场小王子 · ID FY20260086 · PRO 年卡
 初始积分 1280 · 1 积分 = 1 分钟
 ```
 
-- 右上角显示头像 / 昵称 / 积分；点开可看账号详情、积分流水、模拟充值。
-- 识别成功按歌曲时长扣积分（向上取整到分钟）；**缓存命中、识别失败不扣**。
-- 积分不足会返回 402，前端自动打开充值弹层。
-- 账号数据保存在 `data/mock-account.json`，可随时「重置调试账号」恢复 1280 分。
-- 充值有 500 / 1200 / 3000 三档，纯本地模拟，不产生真实支付。
+- 历史 Mock 数据保存在 `data/mock-account.json`；真实账户状态由云端登录会话决定。
+- 识别失败、缓存命中不扣积分；真实计费与额度以云端账户返回为准。
 
-> 识别结果由 `src/mock-asr.js` 本地生成，不联网、不上传音频、不调用任何云端 ASR。
+> 当前默认识别链路不再使用 `src/mock-asr.js`，而是由本地服务转发到云端识别账户。
 
 ---
 
@@ -108,7 +121,9 @@ D:\tools\lyriclab\
 
 ---
 
-## 五、识别链路（Mock）
+## 五、识别链路（历史 Mock 说明，已过期）
+
+> 当前链路：本地探测时长/哈希 → 本地识别缓存 → 云端识别任务 → 时间轴对齐（`src/timeline.js`）→ 写入工程/曲库；失败与耗时记录在 `/api/cache/stats` 与 `/api/live/health`。以下 Mock 说明仅作历史参考。
 
 ```
 选文件
@@ -117,7 +132,7 @@ D:\tools\lyriclab\
   ↓ sha256(原始文件) → 命中 data/recognition-cache/ 则免费返回
   ↓ src/mock-asr.js 生成同结构时间轴 { start, end, text, words[] }
   ↓ 扣积分 + 写 mock-account.json 流水
-  ↓ 返回前端 + 落盘 out/result-*.json + 写入识别缓存
+  ↓ 返回前端 + 写入识别缓存（不再落盘 out/result-*.json）
 ```
 
 缓存键是 `sha256(原始音频) | 模型 | 语言`，索引在 `data/recognition-cache/index.json`。调试账号流水在 `data/mock-account.json`。

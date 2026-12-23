@@ -46,12 +46,12 @@ child.stdout.on('data', async x => {
     assert.equal(up.status, 200); const audio = await up.json();
     assert.match(audio.audioId, /^[a-f0-9-]{36}$/);
     r = await call('/api/recognition/tasks', 'POST', { audioPath: audio.audioId, language: 'zh', name: 'demo.mp3' });
-    assert.equal(r.code, 401); assert.equal(r.body.code, 'login-required');
-    assert.equal(r.body.task, undefined);
+    assert.equal(r.code, 401); assert.equal(r.body.code, 'cloud-login-required');
+    assert.equal(r.body.task && r.body.task.status, 'failed');
     r = await call('/api/recognition/tasks', 'POST', { audioPath: 'C:\\Windows\\win.ini' }); assert.equal(r.code, 400);
     assert.equal(r.body.code, 'unknown-audio');
     r = await call('/api/recognition/tasks', 'POST', { url: 'https://example.invalid/a.mp3', provider: 'tencent' }); assert.equal(r.code, 400);
-    r = await call('/api/live/recognize', 'POST', {}); assert.equal(r.code, 401); assert.equal(r.body.code, 'login-required');
+    r = await call('/api/live/recognize', 'POST', {}); assert.equal(r.code, 401); assert.equal(r.body.code, 'cloud-login-required');
     r = await call('/api/library/batch-recognize', 'POST', { ids: [] }); assert.equal(r.code, 401); assert.equal(r.body.code, 'cloud-login-required');
     assert.deepEqual(r.body.results, []);
     r = await call('/api/recognition/partial', 'POST', {}); assert.equal(r.code, 401); assert.equal(r.body.code, 'login-required');

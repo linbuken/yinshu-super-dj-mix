@@ -643,8 +643,7 @@ function render(r) {
   el.resSummary.textContent = `${n} 行歌词 · ${fmtMsAsClock(durMs)}`;
   el.resMeta.textContent =
     (r.cached ? '命中缓存（未重复扣费）' : '识别完成') +
-    (timeline ? ` · ${timeline.tokenCount} 个字词` : '') +
-    (r.savedTo ? ' · 已存 out/' : '');
+    (timeline ? ` · ${timeline.tokenCount} 个字词` : '');
   el.resultHead.hidden = false;
 
   const editBar = document.getElementById('editBar');
@@ -1282,7 +1281,8 @@ function tick() {
   updateClock(ms);
   updateScrub(ms);
   updateHandles();
-  stageState(false);
+  // 只在编辑页本地音频真正播放时持续广播进度；暂停/后台常驻广播会把大屏的现场播放覆盖成暂停
+  if (hasAudio && !el.audio.paused) stageState(false);
 
   // 二分查找当前句
   const seg = segAt(ms);
@@ -1447,10 +1447,16 @@ let stageBC = null;
 try { stageBC = new BroadcastChannel('lyriclab-stage'); } catch {}
 let stageLastPush = 0;
 
-function stageTimeline() {
+function stagePreviewTitle() {
+  return (lastResult && lastResult.source && lastResult.source.name) || '';
+}
+
+function stageTimeline(forceForEdit) {
   if (!stageBC || !timeline) return;
-  const title = (lastResult && lastResult.source && lastResult.source.name) || '';
-  stageBC.postMessage({ type: 'timeline', timeline, title, audioId: currentAudioId, projectId: currentProjectId });
+  const title = stagePreviewTitle();
+  const msg = { type: 'timeline', preview: true, timeline, title, audioId: currentAudioId, projectId: currentProjectId };
+  if (forceForEdit) msg.source = 'lyric-edit';
+  stageBC.postMessage(msg);
 }
 
 function stageState(force) {
@@ -1461,9 +1467,14 @@ function stageState(force) {
   const hasAudio = el.audio && el.audio.src;
   stageBC.postMessage({
     type: 'state',
+    source: 'preview',
+    preview: true,
     playing: !!(hasAudio && !el.audio.paused),
     currentTimeMs: hasAudio ? el.audio.currentTime * 1000 : 0,
-    rate: (el.audio && el.audio.playbackRate) || 1
+    rate: (el.audio && el.audio.playbackRate) || 1,
+    title: stagePreviewTitle(),
+    audioId: currentAudioId,
+    projectId: currentProjectId
   });
 }
 
@@ -1476,7 +1487,7 @@ if (stageBC) {
       // 大屏现场改词后回写编辑页，避免两边歌词不一致
       timeline = e.data.timeline;
       renderLines();
-      stageTimeline();
+      stageTimeline(true);
       tick();
     }
   };
@@ -2007,7 +2018,7 @@ document.getElementById('btnImport').addEventListener('click', async () => {
     msg.textContent = '';
     document.getElementById('impAudio').value = '';
     document.getElementById('impLyrics').value = '';
-    toast(`导入成功：${r.lineCount} 行（${r.format.toUpperCase()}），未消耗识别额度`, 'ok');
+    toast(`导入成功：${r.lineCount} 行（${r.format.toUpperCase()}），不扣除积分`, 'ok');
     loadProjects();
     updateTextBtns();
   } catch (e) {
@@ -2092,7 +2103,7 @@ document.getElementById('btnAss').addEventListener('click', () => timeline && do
 
 /* ---------- 启动 ---------- */
 loadStatus();
-setInterval(loadStatus, 15000);
+setInterval(() => { if (!document.hidden) loadStatus(); }, 15000);
 loadProjects();
 loadExportHistory();
 updateTextBtns();
@@ -2518,6 +2529,7 @@ if (el.audio) {
 }
 let tlLastDuration = -1;
 setInterval(() => {
+  if (document.hidden) return;
   const d = tlDuration();
   if (d !== tlLastDuration) { tlLastDuration = d; renderTl(); }
 }, 500);
@@ -2708,7 +2720,7 @@ document.getElementById('liveFollowClose').addEventListener('click', () => {
   liveFollowDismissed = liveFollowKey;
   document.getElementById('liveFollow').hidden = true;
 });
-setInterval(pollLiveFollow, 4000);
+setInterval(() => { if (!document.hidden) pollLiveFollow(); }, 4000);
 setTimeout(pollLiveFollow, 1200);
 
 // 识别历史 / 工程链接：/studio.html?project=<id> 直接打开

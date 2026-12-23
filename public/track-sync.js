@@ -187,6 +187,7 @@
                 <b data-ts="title">等待现场歌曲…</b>
                 <button type="button" class="tsNoFileHint" data-ts="nofilehint" hidden title="点击查看解决方法">⚠ 没找到这首歌的音频文件 · 查看解决方法</button>
                 <button type="button" class="tsHowBtn" data-ts="howto" hidden title="查看 Serato / rekordbox 连接与配置方法">连接方法</button>
+                <span class="tsLiveWarn" data-ts="livewarn" hidden></span>
               </div>
             </div>
           </div>
@@ -255,11 +256,21 @@
     });
   }
 
+  function liveWarningText(s) {
+    if (!s || !s.running) return '';
+    if (s.minimized) return s.windowEmptyTip || s.probeReason || 'rekordbox 窗口已最小化，无法实时读取曲目；请恢复窗口，恢复后会自动继续同步';
+    if (s.windowEmpty) return s.windowEmptyTip || 'rekordbox 窗口未就绪，暂时无法读取曲目';
+    if (s.permissionHint) return s.permissionTip || '未读到 rekordbox 曲目：请在系统设置中允许本软件读取读盘软件界面';
+    return '';
+  }
+
   function updateView() {
     const track = state.track;
     const binding = state.binding;
     const screenTrack = state.screenTrack;
     const live = state.live;
+    const liveStatus = state.liveStatus || live || null;
+    const liveWarn = liveWarningText(liveStatus);
     const manual = state.manual;
     const recognized = !!(binding && binding.timelineReady);
     const screenKeyMatch = !!(screenTrack && screenTrack.active && track && (
@@ -291,9 +302,10 @@
       title = [live.artist, live.title].filter(Boolean).join(' - ') || live.title || '现场曲目';
       meta = live.file ? '已取到文件路径' : '读盘软件暂未提供文件路径';
     }
-    if (!track && live && live.running) {
+    if (liveWarn) meta = track ? (liveWarn + ' · ' + meta) : liveWarn;
+    else if (!track && live && live.running) {
       if (live.windowEmpty) meta = live.windowEmptyTip;
-    else if (live.permissionHint) meta = live.permissionTip || '未读到 rekordbox 曲目：请在系统设置中允许本软件读取读盘软件界面';
+      else if (live.permissionHint) meta = live.permissionTip || '未读到读盘软件曲目：请在系统设置中允许本软件读取读盘软件界面';
       else if (live.scanError) meta = '正在重新检测读盘软件，请稍候…';
       else if (live.probeStatus === 'pending') meta = '正在读取 rekordbox 曲目…';
     }
@@ -325,6 +337,19 @@
       // 「等待现场歌曲」时在标题后展示「连接方法」；读取到歌曲或连接成功后自动隐藏
       const howBtn = q('howto');
       if (howBtn) howBtn.hidden = !waitingSong;
+
+      // rekordbox 最小化 / 窗口为空 / 权限不足：即使保留了上一首曲名，也必须明确提示无法实时同步
+      const warnEl = q('livewarn');
+      if (warnEl) {
+        warnEl.hidden = !liveWarn;
+        if (liveWarn) {
+          warnEl.textContent = '⚠ ' + liveWarn;
+          warnEl.title = liveWarn;
+        } else {
+          warnEl.textContent = '';
+          warnEl.removeAttribute('title');
+        }
+      }
 
       const recogErr = currentRecogError();
       const recognizing = isRecognizingCurrent();
@@ -417,6 +442,7 @@
 
   function applyState(data) {
     state.live = data.live || null;
+    state.liveStatus = data.liveStatus || null;
     state.manual = data.manual || null;
     state.track = data.track || null;
     state.binding = data.binding || null;
@@ -642,17 +668,20 @@
 
   async function actionScreen() {
     const b = state.binding;
+    const t = state.track || {};
     if (!b || !b.timelineReady) { setMsg('当前歌曲还没有识别歌词，请先点击「识别当前歌曲」', 'warn'); return; }
     await withBusy('screen', async () => {
       const style = bridgeStyle();
+      // 只提交当前曲目身份（文件/曲库 ID/trackKey），由服务端重新解析同源的歌词工程与音频；
+      // 不再直接信任旧 binding 里的 audioId/projectId，避免把上一首歌的歌词写到大屏。
       const data = await tsApi('/api/screen/track', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          trackKey: b.trackKey,
-          title: b.title || (state.track && state.track.title) || '',
-          artist: b.artist || (state.track && state.track.artist) || '',
-          audioId: b.audioId || '',
-          projectId: b.projectId || '',
+          trackKey: t.trackKey || b.trackKey || '',
+          songId: t.songId || '',
+          file: t.file || b.path || '',
+          title: t.title || b.title || '',
+          artist: t.artist || b.artist || '',
           styleName: style.styleName || b.styleName || '',
           styleKey: style.styleKey || b.styleKey || '',
           materialId: bridgeMaterialId() || b.materialId || ''
@@ -709,7 +738,7 @@
       setMsg(text, data.rejected && data.rejected.length && !data.count ? 'warn' : 'ok');
       if (target === 'serato') {
         // .crate 只是导出物，Serato 4/5 以 SQLite 为准；不要把「文件写成功」说成「已写回曲库」。
-        if (typeof toast === 'function') toast('已生成 crate 文件；是否生效以 Serato 曲库为准');
+        if (typeof toast === 'function') toast('已导出 .crate 文件；这不是写入 Serato SQLite 曲库，是否显示以重启后 Serato 实际导入为准');
       } else if (typeof toast === 'function') {
         toast(text.length > 60 ? text.slice(0, 60) + '…' : text);
       }
@@ -757,12 +786,12 @@
   /** 写回选项：Serato 只在连 Serato 时出现，Rekordbox XML 只在连 rekordbox 时出现，M3U8 始终可选 */
   function writeTargetOptions(src) {
     const opts = [];
-    if (src === 'serato') opts.push({ v: 'serato', label: 'Serato crate' });
-    else if (src === 'rekordbox') opts.push({ v: 'rekordbox', label: 'Rekordbox XML' });
+    if (src === 'serato') opts.push({ v: 'serato', label: 'Serato crate 文件（仅导出）' });
+    else if (src === 'rekordbox') opts.push({ v: 'rekordbox', label: 'Rekordbox XML（导出）' });
     else {
       // 没连上任何软件时把两种都列出来，让用户可手动选
-      opts.push({ v: 'serato', label: 'Serato crate' });
-      opts.push({ v: 'rekordbox', label: 'Rekordbox XML' });
+      opts.push({ v: 'serato', label: 'Serato crate 文件（仅导出）' });
+      opts.push({ v: 'rekordbox', label: 'Rekordbox XML（导出）' });
     }
     opts.push({ v: 'm3u8', label: 'M3U8 播放列表' });
     return opts;
@@ -897,19 +926,21 @@
           </div>
           <button type="button" class="tsHowX" data-how="close" aria-label="关闭">×</button>
         </div>
-        <p class="tsHowLead">请先打开读盘软件并正在播放歌曲。音术 Super DJ Mix 会自动检测运行中的软件并读取当前曲目；切换软件时请先完全退出旧软件，避免残留上一首歌曲。</p>
+        <p class="tsHowLead">请先打开读盘软件并加载歌曲。音术 Super DJ Mix 会自动检测运行中的软件并读取当前曲目；<b>新版 Serato 通常会自动连接，无需手动激活</b>，只有 4.x 等旧版本需要到 External Control 里激活 <b>YINSHU</b>。</p>
         <div class="tsHowStatus">
           <span class="tsHowStat" data-how-stat="serato">Serato：检测中…</span>
           <span class="tsHowStat" data-how-stat="rekordbox">rekordbox：检测中…</span>
         </div>
+        <div class="tsHowReason" data-how-reason="serato"></div>
         <div class="tsHowGrid">
           <section class="tsHowCard">
-            <div class="tsHowCardHead"><b>Serato DJ Pro</b><span class="tsHowTag">Serato</span></div>
+            <div class="tsHowCardHead"><b>Serato DJ Pro</b><span class="tsHowTag">External Control</span></div>
             <ol>
               <li>打开 <b>Serato DJ Pro</b>，进入 <b>Performance</b> 模式。</li>
-              <li>将歌曲加载到 Deck A 或 B，并<b>点击播放</b>；暂停或空盘时不会显示曲目。</li>
-              <li>回到音术 Super DJ Mix，点击顶部 <b>Serato</b> 按钮重新检测；连接成功后会自动读取曲名、歌手与播放进度。</li>
-              <li>不要最小化 Serato 窗口。macOS 首次使用请在「系统设置 → 隐私与安全性 → 辅助功能」中允许音术 Super DJ Mix，并在「自动化」中允许控制 System Events。</li>
+              <li>在 Serato 打开 <b>设置 → 扩展包 → External Control</b>（旧版本为外部控制 / Remote 相关入口）。</li>
+              <li>新版 Serato DJ Pro（5.x）会自动连接并显示 YINSHU，<b>不需要手动激活</b>；只有旧版本才需要到 <b>设置 → 扩展包 → External Control</b> 里找到 <b>YINSHU</b> 并点<b>“激活”</b>。</li>
+              <li>将歌曲加载到 Deck 并播放；已装盘但暂停时也会显示曲目，歌词保持暂停位置。</li>
+              <li>如果超过 2 秒仍未连接：确认本机已打开 Serato 且只开了一个音术，回到这里点<b>“连接 / 重连 Serato”</b>；若旧版本列表显示一串编号而不是 YINSHU，也点重连后重新激活。</li>
             </ol>
           </section>
           <section class="tsHowCard">
@@ -924,18 +955,35 @@
         </div>
         <div class="tsHowTips">
           <b>还是没有读取到歌曲？</b>
-          <span>① 确认歌曲正在播放而不是暂停；② 关闭旧读盘软件后重新打开当前软件，再点顶部对应软件按钮；③ 也可直接在「当前歌曲」下拉框选择歌曲库中的歌曲手动同步。</span>
+          <span>① 顶部显示“等待激活”且超过 2 秒未自动连接时，先点“连接 / 重连 Serato”；旧版 Serato 再到 External Control 里激活 YINSHU；② 已连接但仍无曲目时，播放或切换一下 Deck；③ 也可直接在「当前歌曲」下拉框选择歌曲库中的歌曲手动同步。</span>
         </div>
         <div class="tsHowActions">
+          <button type="button" class="tsBtn" data-how="serato-reconnect">连接 / 重连 Serato</button>
+          <button type="button" class="tsBtn" data-how="serato-stop">停止 Serato 跟随</button>
           <button type="button" class="tsBtn" data-how="refresh">重新检测</button>
           <button type="button" class="tsBtn primary" data-how="close">我知道了</button>
         </div>
       </div>`;
     document.body.appendChild(div);
     howModal = div;
-    div.addEventListener('click', e => {
+    div.addEventListener('click', async e => {
       if (e.target === div || e.target.closest('[data-how="close"]')) { closeConnectHelp(); return; }
-      if (e.target.closest('[data-how="refresh"]')) refreshConnectHelpStatus(true);
+      if (e.target.closest('[data-how="refresh"]')) { refreshConnectHelpStatus(true); return; }
+      if (e.target.closest('[data-how="serato-reconnect"]')) {
+        setHowStat('serato', 'Serato：正在重启连接与广播…', 'warn');
+        try {
+          const r = await fetch('/api/serato/reconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok && d && d.error && typeof toast === 'function') toast(d.error);
+        } catch (e) {}
+        await refreshConnectHelpStatus(true);
+        return;
+      }
+      if (e.target.closest('[data-how="serato-stop"]')) {
+        try { await fetch('/api/serato/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) {}
+        await refreshConnectHelpStatus(true);
+        return;
+      }
     });
     if (!window.__tsHowKeyBound) {
       window.__tsHowKeyBound = true;
@@ -968,15 +1016,31 @@
       const d = await r.json();
       const s = (d && d.serato) || {};
       const k = (d && d.rekordbox) || {};
-      if (s.connected) setHowStat('serato', 'Serato：运行中 · 已连接', 'ok');
+      const sc = s.connection || {};
+      if (s.connected) setHowStat('serato', 'Serato：已连接', 'ok');
+      else if (sc.phase === 'waiting-activate') setHowStat('serato', 'Serato：运行中 · 等待自动连接（旧版需在 External Control 激活 YINSHU）', 'warn');
+      else if (sc.phase === 'stopped') setHowStat('serato', 'Serato：已停止跟随', '');
+      else if (sc.phase === 'failed') setHowStat('serato', 'Serato：连接异常', 'warn');
+      else if (sc.phase === 'reconnecting') setHowStat('serato', 'Serato：连接中断，等待重连', 'warn');
+      else if (sc.phase === 'connecting') setHowStat('serato', 'Serato：正在启动连接…', 'warn');
       else if (s.running) setHowStat('serato', 'Serato：运行中 · 等待播放歌曲', 'warn');
       else setHowStat('serato', 'Serato：未运行', '');
       if (k.connected) setHowStat('rekordbox', 'rekordbox：运行中 · 已连接', 'ok');
-      else if (k.running) setHowStat('rekordbox', 'rekordbox：运行中 · 等待播放歌曲', 'warn');
+      else if (k.running) setHowStat('rekordbox', 'rekordbox：运行中 · 等待读取歌曲', 'warn');
       else setHowStat('rekordbox', 'rekordbox：未运行', '');
+      const reasonEl = howModal.querySelector('[data-how-reason="serato"]');
+      if (reasonEl) {
+        if (s.connected) reasonEl.textContent = '';
+        else {
+          const hint = sc.reason || (s.running ? '如果刚打开 Serato，请稍候 1–2 秒再点“重新检测”。' : '');
+          reasonEl.textContent = hint ? ('Serato 下一步：' + hint) : '';
+        }
+      }
     } catch (e) {
       setHowStat('serato', 'Serato：检测失败，请重试', '');
       setHowStat('rekordbox', 'rekordbox：检测失败，请重试', '');
+      const reasonEl = howModal.querySelector('[data-how-reason="serato"]');
+      if (reasonEl) reasonEl.textContent = '';
     }
   }
 

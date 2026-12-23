@@ -42,7 +42,8 @@ function buildTimeline(raw, opts = {}) {
       const text = String(ln.text == null ? '' : ln.text);
       let start = toMs(ln.start);
       let end = toMs(ln.end);
-      return { i, text, start, end, words: Array.isArray(ln.words) ? ln.words : [] };
+      const rawConf = Number(ln.confidence != null ? ln.confidence : (ln.score != null ? ln.score : NaN));
+      return { i, text, start, end, words: Array.isArray(ln.words) ? ln.words : [], ...(Number.isFinite(rawConf) ? { confidence: rawConf } : {}) };
     })
     .filter(s => s.text.trim() !== '')
     .sort((a, b) => a.start - b.start || a.i - b.i);
@@ -114,7 +115,8 @@ function buildTimeline(raw, opts = {}) {
       durationMs: dur,
       text: s.text,
       tokenIds: lineTokens,
-      charCount: Array.from(s.text).length
+      charCount: Array.from(s.text).length,
+      ...(Number.isFinite(s.confidence) ? { confidence: s.confidence } : {})
     });
   });
 

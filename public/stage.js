@@ -7,6 +7,7 @@
  */
 const $ = id => document.getElementById(id);
 const bc = new BroadcastChannel('lyriclab-stage');
+const stageInstanceId = 'stage-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
 
 const STORE_KEY = 'lyriclab.stage.settings';
 const PRESET_KEY = 'lyriclab.stage.presets';
@@ -14,6 +15,8 @@ const DATA_URL = { s2t: '/data/s2t.json', t2s: '/data/t2s.json' };
 
 let settings = loadSettings();
 const pageQuery = new URLSearchParams(location.search);
+const stageEmbed = pageQuery.get('embed') === '1';
+if (stageEmbed) document.documentElement.classList.add('stage-embed');
 if (pageQuery.get('portrait') === '1') settings.portrait.enabled = true;
 if (pageQuery.get('green') === '1') settings.portrait.green = true;
 if (pageQuery.get('caption')) settings.portrait.caption = pageQuery.get('caption');
@@ -69,12 +72,33 @@ function applySettings() {
 /* ---------- 顶部滚条 ---------- */
 
 let liveTracks = { current: null, next: null };
+let stageDeckPrepSig = '';
+let stageDeckPrepDecks = [];
+let stageDeckPrepSeq = 0;
 let currentBrightness = 100;
 let tickerSig = '';
 let screenMode = 'contain';
 try { screenMode = localStorage.getItem('lyriclab.stage.screenMode') === 'cover' ? 'cover' : 'contain'; } catch {}
 let lyricOffsetMs = 0;
-let lagEcoStage = false;
+let lagEcoStage = false;      // 手动防卡顿（首页按钮 / 大屏控制）
+let remoteAutoLean = false;   // 首页自动检测同步过来的防卡顿
+let localAutoLean = false;    // 大屏自身检测（帧率 / 长帧 / 内存）
+let localAutoReason = '';
+let leanMode = false;
+let leanReason = '';
+let lastLeanReportAt = 0;
+let stagePerfGuard = (window.PerfGuard && typeof window.PerfGuard.createGuard === 'function')
+  ? window.PerfGuard.createGuard() : null;
+let stagePerfObserver = null;
+try {
+  if (stagePerfGuard && window.PerformanceObserver && PerformanceObserver.supportedEntryTypes
+      && PerformanceObserver.supportedEntryTypes.indexOf('longtask') >= 0) {
+    stagePerfObserver = new PerformanceObserver(list => {
+      for (const e of list.getEntries()) stagePerfGuard.recordLongTask(e.duration);
+    });
+    stagePerfObserver.observe({ entryTypes: ['longtask'] });
+  }
+} catch (e) {}
 let streamMode = null;
 let streamAccentCanvas = null;
 let liveLyricCanvas = null;
@@ -275,22 +299,83 @@ function scheduleSseReconnect(delay) {
 
 function applyLivePayload(d) {
   if (!d) return;
-  // 1) 播放位置（serato 优先，其次 rekordbox 的计时推算）
+  lastLiveEventAt = Date.now();
+  // 1) 播放位置：严格按服务端 activeSource 选源，避免双软件同时运行时用错播放头
   const s = d.serato || {};
+  const rbState = d.rekordbox || {};
+  let activeSrc = String(d.activeSource || '').toLowerCase();
+  let activeState = rbState;
   let deck = null;
-  if (s.connected && s.deck && s.deck.ready) deck = s.deck;
-  if (!deck) {
-    const rb = d.rekordbox || null;
-    if (rb && rb.connected && rb.deck && rb.deck.ready && Number.isFinite(Number(rb.deck.position))) deck = rb.deck;
+  if (window.LivePlayhead && LivePlayhead.pickActiveState) {
+    const picked = LivePlayhead.pickActiveState(d);
+    activeSrc = picked.source || activeSrc;
+    activeState = picked.state || rbState;
+    deck = activeState && activeState.connected && activeState.deck && activeState.deck.ready ? activeState.deck : null;
+  } else {
+    if (activeSrc === 'rekordbox' || (!activeSrc && rbState.connected && !s.connected)) activeState = rbState;
+    else activeState = s;
+    if (activeState.connected && activeState.deck && activeState.deck.ready) deck = activeState.deck;
+    if (!deck) {
+      const rb = d.rekordbox || null;
+      if (rb && rb.connected && rb.deck && rb.deck.ready && Number.isFinite(Number(rb.deck.position))) { activeState = rb; deck = rb.deck; }
+    }
   }
+  const usingRekordbox = activeSrc === 'rekordbox' || (!activeSrc && rbState.connected && !s.connected);
+  const rbMinimized = !!(usingRekordbox && (rbState.minimized || (rbState.running && rbState.windowEmpty && /最小化/.test(String(rbState.windowEmptyTip || rbState.probeReason || '')))));
+  const rbMinimizedTip = rbMinimized
+    ? (rbState.windowEmptyTip || rbState.probeReason || 'rekordbox 窗口已最小化，无法实时读取曲目；请恢复窗口，恢复后会自动继续同步')
+    : '';
+  const warnEl = $('liveWarn');
+  if (warnEl) {
+    warnEl.hidden = !rbMinimizedTip;
+    warnEl.textContent = rbMinimizedTip ? ('⚠ ' + rbMinimizedTip) : '';
+  }
+  const live = window.StageTrackMatch ? StageTrackMatch.liveTrackFromPayload(d) : null;
+  const shown = title ? { title, artist: (lastServerTrack && lastServerTrack.artist) || '' } : null;
+  const matched = !!(shown && live && StageTrackMatch.matchesShown(live, shown));
   if (deck) {
-    const rate = Number(deck.rate) || 0;
-    const playing = Math.abs(rate) > 0.001;
-    applyState({ playing, currentTimeMs: (Number(deck.position) || 0) * 1000, rate: playing ? rate : 1 });
-    dirty = true;
+    // 记录最新的现场有效状态：在此窗口内，编辑页/首页的本地预览广播不能覆盖现场时钟
+    liveControlAt = Date.now();
+    if (!screenTrackApplied && serverTrackActive()) ensureServerScreenApplied();
+    const ph = window.LivePlayhead && LivePlayhead.resolveLivePlayhead
+      ? LivePlayhead.resolveLivePlayhead(activeState, { sentAt: Number(d.serverNow) || Date.now(), now: Date.now() })
+      : (() => {
+          const rate = Number(deck.rate) || 0;
+          const rbPlayState = String(rbState.playState || deck.playState || '');
+          const clockFresh = String(rbState.clockFreshness || deck.clockFreshness || '');
+          const clockStale = !!(rbState.clockStale || deck.clockStale || clockFresh === 'stale');
+          const playing = !clockStale && (rbPlayState ? rbPlayState === 'playing' : Math.abs(rate) > 0.001);
+          const rawPos = Number(deck.position) || 0;
+          const dur = Number(deck.duration) || 0;
+          const posSec = dur > 0 ? Math.min(Math.max(0, rawPos), dur) : Math.max(0, rawPos);
+          return { playing, playState: rbPlayState, clockStale, rate: playing ? (Math.abs(rate) > 0.001 ? rate : 1) : 1, positionMs: posSec * 1000 };
+        })();
+    const playing = !!ph.playing;
+    const clockStale = !!ph.clockStale || ph.playState === 'stale';
+    const rbPlayState = ph.playState;
+    if (!shown || matched) {
+      // 最小化期间仍按最后一次速度外推当前曲目，恢复窗口后探针会用真实位置校准；
+      // 但状态必须明确提示“已最小化”，不能伪装成正常实时同步。
+      // 现场流使用更小的硬对齐阈值（80ms），保证大屏与首页预览落在同一句歌词上。
+      applyState({ playing, currentTimeMs: ph.positionMs, rate: playing ? ph.rate : 1 }, { hardSeekMs: 80 });
+      dirty = true;
+      if (rbMinimizedTip) setStatus(true, playing, '已连接 · rekordbox 已最小化，请恢复窗口同步');
+      else if (clockStale) setStatus(true, false, '已连接 · 同步暂缓，正在重新读取 rekordbox');
+      else setStatus(true, playing, '');
+    } else if (rbMinimizedTip) {
+      setStatus(true, undefined, '已连接 · rekordbox 已最小化，请恢复窗口同步');
+    } else {
+      // 现场曲目与屏幕曲目不一致：绝不把新歌的进度/暂停态套到旧歌词上，
+      // 但必须立刻停住旧歌词时钟，否则会表现为“读盘软件已暂停，歌词仍在播放”。
+      applyState({ playing: false, currentTimeMs: nowMs(), rate: 1 });
+      setStatus(true, false, '已连接 · 切歌同步中');
+      dirty = true;
+    }
+  } else if (rbMinimizedTip) {
+    setStatus(true, undefined, '已连接 · rekordbox 已最小化，请恢复窗口同步');
   }
   // 2) A/B 盘曲名与按钮状态
-  const remote = s.remote;
+  const remote = (activeState && activeState.remote) || s.remote;
   const remoteOn = !!(remote && remote.connected);
   const decks = (remoteOn && Array.isArray(remote.decks) ? remote.decks : []).filter(x => x && x.valid && x.title);
   const cur = remoteOn ? (decks.find(x => remote.deck && x.title === remote.deck.title && x.artist === remote.deck.artist) || decks[0] || null) : null;
@@ -303,8 +388,48 @@ function applyLivePayload(d) {
     b.classList.toggle('on', !!(remoteOn && idx === 1));
     a.disabled = !remoteOn;
     b.disabled = !remoteOn;
+    if (!remoteOn) { a.title = '盘 A'; b.title = '盘 B'; }
+  }
+  if (remoteOn && remote && Array.isArray(remote.decks)) ensureStageDeckPrep(remote.decks, 'serato');
+  else if (usingRekordbox && rbState.connected && Array.isArray(rbState.decks)) {
+    ensureStageDeckPrep(rbState.decks.map(d => d ? { ...d, index: d.deckIndex, valid: !!(d.title || d.artist) } : null), 'rekordbox');
   }
   if (settings.ticker.enabled) applyTicker();
+}
+
+function applyStageDeckTitles() {
+  const a = $('btnDeckA'), b = $('btnDeckB');
+  const list = [a, b];
+  for (let i = 0; i < 2; i++) {
+    const btn = list[i];
+    if (!btn) continue;
+    const p = stageDeckPrepDecks.find(x => x && Number(x.index) === i);
+    if (p && p.valid) {
+      const msg = (p.preparation && p.preparation.message) || '';
+      btn.title = `${p.label || 'AB'[i]} 盘：${p.title || '未命名'}${p.artist ? ' - ' + p.artist : ''}${msg ? ' · ' + msg : ''}`;
+      btn.dataset.prep = (p.preparation && p.preparation.status) || '';
+    } else {
+      btn.title = '盘 ' + 'AB'[i];
+      btn.dataset.prep = '';
+    }
+  }
+}
+
+function ensureStageDeckPrep(decks, source) {
+  const src = source === 'rekordbox' ? 'rekordbox' : 'serato';
+  const sig = src + '|' + decks.slice(0, 4).map(d => d && d.valid ? [d.file || '', d.title || '', d.artist || ''].join('\u0001') : '').join('\u0002');
+  if (!decks.some(d => d && d.valid)) { stageDeckPrepSig = ''; stageDeckPrepDecks = []; applyStageDeckTitles(); return; }
+  if (sig === stageDeckPrepSig) return;
+  stageDeckPrepSig = sig;
+  const seq = ++stageDeckPrepSeq;
+  fetch('/api/decks/prepare?source=' + encodeURIComponent(src), { cache: 'no-store' })
+    .then(r => (r && r.ok ? r.json() : null))
+    .then(j => {
+      if (seq !== stageDeckPrepSeq || !j || !j.ok) return;
+      stageDeckPrepDecks = Array.isArray(j.decks) ? j.decks : [];
+      applyStageDeckTitles();
+    })
+    .catch(() => {});
 }
 
 function connectEvents() {
@@ -357,21 +482,7 @@ async function pollLiveTracks() {
   if (sseOk) return; // SSE 正常时不需要轮询
   try {
     const d = await fetchLiveShared(1500);
-    const remote = d && d.serato && d.serato.remote;
-    const remoteOn = !!(remote && remote.connected);
-    const decks = (remoteOn && Array.isArray(remote.decks) ? remote.decks : []).filter(x => x && x.valid && x.title);
-    const cur = remoteOn ? (decks.find(x => remote.deck && x.title === remote.deck.title && x.artist === remote.deck.artist) || decks[0] || null) : null;
-    const next = remoteOn ? (decks.find(x => x !== cur && x.title !== (cur && cur.title)) || null) : null;
-    liveTracks = { current: cur, next };
-    const idx = remote && (remote.deckIndex === 1 ? 1 : 0);
-    const a = $('btnDeckA'), b = $('btnDeckB');
-    if (a && b) {
-      a.classList.toggle('on', !!(remoteOn && idx === 0));
-      b.classList.toggle('on', !!(remoteOn && idx === 1));
-      a.disabled = !remoteOn;
-      b.disabled = !remoteOn;
-    }
-    if (settings.ticker.enabled) applyTicker();
+    if (d) applyLivePayload(d);
   } catch {}
 }
 pollLiveTracks();
@@ -713,8 +824,8 @@ function conv(text) {
 const clock = StageClock.create();
 const nowMs = () => clock.now(performance.now());
 
-function applyState(m) {
-  clock.update(m, performance.now());
+function applyState(m, opts) {
+  clock.update(m, performance.now(), opts || null);
   state.playing = m.playing === true;
 }
 
@@ -800,8 +911,21 @@ function resize() {
 
 const bgMedia = new Map();
 
+const STAGE_MATERIAL_QUALITY_KEY = 'yinshu.material.quality.v1';
+function stageMaterialQuality(id) {
+  try {
+    const map = JSON.parse(localStorage.getItem(STAGE_MATERIAL_QUALITY_KEY) || '{}');
+    return map && map[String(id || '')] === '1080' ? '1080' : 'original';
+  } catch { return 'original'; }
+}
+function stageMaterialFileUrl(id, inline = true) {
+  const key = String(id || '').trim();
+  if (!key) return '';
+  const base = `/api/materials/${encodeURIComponent(key)}/file?inline=1`;
+  return stageMaterialQuality(key) === '1080' ? base + '&quality=1080' : base;
+}
 function bgMediaUrl(item) {
-  return `/api/materials/${encodeURIComponent(item.materialId)}/file?inline=1`;
+  return stageMaterialFileUrl(item.materialId, true);
 }
 
 function ensureBgMedia(item) {
@@ -1063,7 +1187,7 @@ function warmupSrc(idOrUrl) {
   const v = String(idOrUrl || '').trim();
   if (!v) return '';
   if (/^(https?:|\/)/i.test(v)) return v;
-  return '/api/materials/' + encodeURIComponent(v) + '/file?inline=1';
+  return stageMaterialFileUrl(v, true);
 }
 function syncWarmupVideo(url) {
   const v = $('warmupVideo');
@@ -1169,6 +1293,75 @@ function drawStageOverlays() {
   if (drew) { /* drawn into stageCanvas above background, below lyrics */ }
 }
 
+/* ---------- 防卡顿极简歌词模式 ---------- */
+
+function pauseStageMediaForLean() {
+  try { pauseOtherBgVideo(null); } catch (e) {}
+  for (const id of ['warmupVideo', 'stageLogoVideo']) {
+    const v = $(id);
+    if (v) { try { v.pause(); } catch (e) {} }
+  }
+}
+
+function updateLeanMode(force) {
+  // 防卡顿极简歌词只作用于首页嵌入预览（?embed=1）；独立大屏始终保留全部现场元素。
+  const wantLean = !!(lagEcoStage || remoteAutoLean || localAutoLean);
+  const next = stageEmbed && wantLean;
+  const reason = next ? (lagEcoStage ? 'manual' : (localAutoLean ? (localAutoReason || 'auto') : (remoteAutoLean ? 'auto' : ''))) : '';
+  if (!force && next === leanMode && reason === leanReason) return;
+  const prev = leanMode;
+  leanMode = next;
+  leanReason = reason;
+  document.body.classList.toggle('lean-mode', leanMode);
+  try { document.body.dataset.leanReason = reason || ''; } catch (e) {}
+  if (leanMode) {
+    pauseStageMediaForLean();
+    try { if (stageGiftLayer && typeof stageGiftLayer.stop === 'function') stageGiftLayer.stop(); } catch (e) {}
+    stageGiftPlayingId = '';
+    lastGiftState = null;
+    dirty = true;
+  } else if (prev) {
+    try { applyLogo(); applyQr(); applyTicker(); } catch (e) {}
+    if (lastGiftState) {
+      const gs = lastGiftState;
+      lastGiftState = null;
+      try { applyGiftState(gs); } catch (e) {}
+    }
+    dirty = true;
+  }
+}
+
+function reportStageLean(force) {
+  if (!stageEmbed) return;
+  const now = performance.now();
+  if (!force && now - lastLeanReportAt < 2500) return;
+  lastLeanReportAt = now;
+  try {
+    bc.postMessage({
+      type: 'lean-state',
+      id: stageInstanceId,
+      autoLean: !!localAutoLean,
+      reason: localAutoLean ? (localAutoReason || 'lag') : ''
+    });
+  } catch (e) {}
+}
+
+function sampleStagePerf(nowPf) {
+  // 只让预览嵌入页参与自动防卡顿；独立大屏不因自身性能采样进入极简模式。
+  if (!stageEmbed || !stagePerfGuard) return;
+  if (document.hidden) { try { stagePerfGuard.suspend(); } catch (e) {} return; }
+  try {
+    const heap = window.PerfGuard && typeof window.PerfGuard.readHeap === 'function' ? window.PerfGuard.readHeap() : null;
+    const res = stagePerfGuard.sample(nowPf, heap);
+    if (res && res.changed) {
+      localAutoLean = !!res.lean;
+      localAutoReason = res.lean ? (res.changedReason || res.reason || 'lag') : '';
+      updateLeanMode();
+      reportStageLean(true);
+    }
+  } catch (e) {}
+}
+
 function draw(t) {
   resize();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1183,7 +1376,9 @@ function draw(t) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
       return;
     }
-    if (bgMode === 'green_full') {
+    if (leanMode) {
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+    } else if (bgMode === 'green_full') {
       ctx.fillStyle = '#00ff00'; ctx.fillRect(0, 0, cw, ch);
     } else if (crop916) {
       ctx.fillStyle = isGreen916 ? '#00ff00' : '#000000'; ctx.fillRect(0, 0, cw, ch);
@@ -1224,13 +1419,13 @@ function draw(t) {
     }
     return;
   }
-  const green = !!(settings.portrait.enabled && settings.portrait.green);
+  const green = !leanMode && !!(settings.portrait.enabled && settings.portrait.green);
   ctx.fillStyle = green ? '#00ff00' : '#000';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   if (settings.blackout) return;
-  if (!green) drawBackground(t);
-  drawStageOverlays();
+  if (!green && !leanMode) drawBackground(t);
+  if (!leanMode) drawStageOverlays();
   if (!timeline || !timeline.segments || !timeline.segments.length) return;
   if (settings.hideLyrics) return;
 
@@ -1238,7 +1433,7 @@ function draw(t) {
     ? { ...settings, layout: settings.portrait.caption || 'standard' }
     : settings;
   const tLyrMs = t - lyricOffsetMs;
-  if (hasLiveTemplate() && paintLiveTemplate(tLyrMs)) {
+  if (!leanMode && hasLiveTemplate() && paintLiveTemplate(tLyrMs)) {
     if (window.RenderCore && typeof RenderCore.drawTitleCard === 'function') {
       try { RenderCore.drawTitleCard(ctx, style, canvas.width, canvas.height, tLyrMs); } catch (e) {}
     }
@@ -1251,7 +1446,7 @@ function draw(t) {
     height: canvas.height,
     background: { type: 'none' },
     convert: conv
-  }, tLyrMs);
+  }, tLyrMs, { lean: leanMode });
 }
 
 let lastEcoFrameAt = 0;
@@ -1268,18 +1463,20 @@ function playingNow() {
 
 function frame() {
   const nowPf = performance.now();
-  // 防卡顿（lagEco）：限到 ~30fps 渲染（每帧 draw 是全屏重绘，1080p/4K 下最省 CPU 的开关）
-  if (lagEcoStage && nowPf - lastEcoFrameAt < 30) { requestAnimationFrame(frame); return; }
+  sampleStagePerf(nowPf);
+  reportStageLean(false);
+  // 防卡顿（仅首页预览）：限到 ~30fps 渲染并隐藏非歌词功能；大屏不降级
+  if (stageEmbed && (lagEcoStage || leanMode) && nowPf - lastEcoFrameAt < 30) { requestAnimationFrame(frame); return; }
   lastEcoFrameAt = nowPf;
   const t = clock.step(nowPf);
   const b = settings.background;
-  const videoBg = b && b.enabled && b.items.some(x => x.kind === 'video');
-  const movingGradient = settings.gradient && settings.gradient.enabled && settings.gradient.sweep === 'follow';
+  const videoBg = !leanMode && b && b.enabled && b.items.some(x => x.kind === 'video');
+  const movingGradient = !leanMode && settings.gradient && settings.gradient.enabled && settings.gradient.sweep === 'follow';
   const streamMoving = !!(streamMode && streamMode.enabled);
   // 只要画面里还有动态内容（视频/动效/叠加层）就每帧重绘；静态画面才靠 dirty 省电。
   // 之前用 Math.abs(t - lastT) > 0.5 当兜底，实际 t 是毫秒，等于每帧都画，
   // 但和 videoBg 判定并存时会因 dirty 抖动产生跳帧感 —— 这里显式统一。
-  const needFrame = dirty || videoBg || movingGradient || streamMoving || overlayNeedsFrame() || playingNow();
+  const needFrame = dirty || videoBg || movingGradient || streamMoving || (!leanMode && overlayNeedsFrame()) || playingNow();
   if (needFrame) {
     draw(t);
     lastT = t;
@@ -1292,14 +1489,17 @@ function frame() {
 
 let connected = false;
 let statusPlaying = false;
-function setStatus(on, playing) {
+let statusModeText = '';
+function setStatus(on, playing, modeText) {
   connected = !!on;
   if (typeof playing === 'boolean') statusPlaying = playing;
+  if (modeText !== undefined) statusModeText = String(modeText || '');
+  if (!connected) statusModeText = '';
   const dot = $('dot'), txt = $('statusText');
   if (!dot || !txt) return;
   dot.classList.toggle('live', connected);
   txt.textContent = connected
-    ? (statusPlaying ? '已连接 · 播放中' : '已连接 · 已暂停')
+    ? (statusModeText || (statusPlaying ? '已连接 · 播放中' : '已连接 · 已暂停'))
     : '等待编辑页连接…';
 }
 
@@ -1308,6 +1508,12 @@ function setStatus(on, playing) {
 bc.onmessage = e => {
   const m = e.data || {};
   if (m.type === 'timeline') {
+    // 现场 SSE 有效期内、或服务端已有上屏曲目时，禁止编辑页/首页的预览时间轴覆盖大屏
+    const isLyricEditReply = m.source === 'lyric-edit';
+    const allowTimeline = (isLyricEditReply && window.StageControlPriority)
+      ? (!serverTrackActive() || StageControlPriority.previewMatchesServer(m, lastServerTrack))
+      : canAcceptBcTimeline(m);
+    if (!allowTimeline) return;
     timelineRevision++;
     screenTrackApplied = false;
     const has = !!(m.timeline && m.timeline.segments && m.timeline.segments.length);
@@ -1320,7 +1526,7 @@ bc.onmessage = e => {
       $('titleText').textContent = title ? '· ' + title : '';
       applyTicker();
       $('waiting').hidden = true;
-      setStatus(true, state.playing);
+      setStatus(true, state.playing, '');
       dirty = true;
     } else if (serverTrackActive()) {
       // 编辑页清空本地预览时，若服务端仍绑定着大屏曲目，则恢复服务端曲目，避免误清屏
@@ -1339,6 +1545,8 @@ bc.onmessage = e => {
       dirty = true;
     }
   } else if (m.type === 'state') {
+    // 现场播放中，编辑页常驻广播的 paused 状态不能把大屏时钟改成暂停
+    if (!canAcceptBcState(m)) return;
     applyState(m);
     setStatus(connected || !!timeline, state.playing);
     dirty = true;
@@ -1364,6 +1572,7 @@ bc.onmessage = e => {
     }
     if (typeof m.brightness === 'number') {
       currentBrightness = Math.max(0, Math.min(100, m.brightness));
+      syncQuickControls();
       dirty = true;
     }
     if (m.screenMode === 'contain' || m.screenMode === 'cover') {
@@ -1374,7 +1583,15 @@ bc.onmessage = e => {
       dirty = true;
     }
     if (typeof m.offsetMs === 'number') { lyricOffsetMs = m.offsetMs; dirty = true; }
-    if (typeof m.lagEco === 'boolean') { lagEcoStage = m.lagEco; dirty = true; }
+    if (typeof m.lagEco === 'boolean') { if (stageEmbed) { lagEcoStage = m.lagEco; updateLeanMode(); dirty = true; } }
+    if (typeof m.autoLean === 'boolean') { if (stageEmbed) { remoteAutoLean = m.autoLean; updateLeanMode(); dirty = true; } }
+    if (m.resetAuto && stageEmbed) {
+      localAutoLean = false;
+      localAutoReason = '';
+      try { stagePerfGuard && stagePerfGuard.reset(performance.now()); } catch (e) {}
+      if (leanMode && !lagEcoStage && !remoteAutoLean) updateLeanMode();
+      reportStageLean(true);
+    }
     dirty = true;
   } else if (m.type === 'welcome') {
     overlayWelcome = { show: !!m.show, text: m.text || '', settings: m.settings || null, startedAt: Number(m.startedAt) || 0, repeat: !!m.repeat };
@@ -1461,6 +1678,7 @@ function applyWelcomeOverlay(data) {
 let stageGiftLayer = null;
 let stageGiftPlayingId = '';
 let stagePreloadedGiftId = '';
+let lastGiftState = null;
 let lastSongRequestSig = '';
 try {
   if (window.YinshuGift) {
@@ -1478,6 +1696,8 @@ try {
 
 function applyGiftState(gs) {
   if (!gs || !stageGiftLayer) return;
+  lastGiftState = gs;
+  if (leanMode) return; // 极简歌词模式暂停礼物动画，退出后由下一次实时推送恢复
   const q = Array.isArray(gs.queue) ? gs.queue : [];
   if (!q.length) return;
   if (stageGiftPlayingId) {
@@ -1532,9 +1752,43 @@ let screenTrackApplied = false;
 let timelineRevision = 0;
 let lastServerTrack = null;
 let bcPreviewActive = false;
+let liveControlAt = 0;
+let lastLiveEventAt = 0;
+let restoringServerTrack = false;
+
+function liveControlFresh() {
+  if (window.StageControlPriority) return StageControlPriority.isLiveFresh(liveControlAt, Date.now());
+  return liveControlAt > 0 && Date.now() - liveControlAt <= 2500;
+}
+
+function bcContext() {
+  return {
+    liveFresh: liveControlFresh(),
+    serverActive: serverTrackActive(),
+    serverTrack: lastServerTrack
+  };
+}
+
+function canAcceptBcTimeline(m) {
+  if (window.StageControlPriority) return StageControlPriority.canAcceptPreviewTimeline(m, bcContext());
+  return !liveControlFresh();
+}
+
+function canAcceptBcState(m) {
+  if (window.StageControlPriority) return StageControlPriority.canAcceptPreviewState(m, bcContext());
+  return !liveControlFresh();
+}
 
 function serverTrackActive() {
   return !!(lastServerTrack && lastServerTrack.active !== false && (lastServerTrack.audioId || lastServerTrack.projectId));
+}
+
+function ensureServerScreenApplied() {
+  if (restoringServerTrack || screenTrackApplied || !serverTrackActive()) return;
+  restoringServerTrack = true;
+  Promise.resolve(applyScreenTrackFromServer(lastServerTrack, true)).finally(() => {
+    restoringServerTrack = false;
+  });
 }
 
 async function applyScreenTrackFromServer(tr, force) {
@@ -1602,7 +1856,7 @@ async function applyScreenTrackFromServer(tr, force) {
     applyTicker();
     const waiting = $('waiting');
     if (waiting) waiting.hidden = true;
-    setStatus(true, state.playing);
+    setStatus(true, state.playing, '');
     dirty = true;
   }
 }
@@ -1627,6 +1881,7 @@ function applyScreen(s) {
   }
   if (typeof s.brightness === 'number') {
     currentBrightness = Math.max(0, Math.min(100, s.brightness));
+    syncQuickControls();
     dirty = true;
   }
   const wall = $('blessingWall'), list = $('bwList');
@@ -1669,22 +1924,54 @@ function screenSignature(s) {
 
 let playheadSyncing = false;
 async function syncLivePlayhead() {
-  if (sseOk || playheadSyncing || document.hidden) return;
+  // SSE 暂停后服务端不会继续推送不变的 live 状态；超过 2 秒没有新的 live 事件时，
+  // 即使 SSE 连接仍在线，也用 /api/live 低频校准一次，避免暂停态丢失或预览广播反超。
+  const liveEventFresh = lastLiveEventAt > 0 && (Date.now() - lastLiveEventAt) <= 2000;
+  if ((sseOk && liveEventFresh) || playheadSyncing || document.hidden) return;
   playheadSyncing = true;
   try {
     const data = await fetchLiveShared(1500);
-    const s = data && data.serato ? data.serato : {};
-    let deck = null;
-    if (s.connected && s.deck && s.deck.ready) deck = s.deck;
-    // rekordbox：没有 OSC 位置流，但 UIA 探针的计时文本能换算成 position
+    let activeState = data && data.serato ? data.serato : {};
+    let deck = activeState && activeState.connected && activeState.deck && activeState.deck.ready ? activeState.deck : null;
+    if (window.LivePlayhead && LivePlayhead.pickActiveState) {
+      const picked = LivePlayhead.pickActiveState(data);
+      activeState = picked.state || {};
+      deck = activeState && activeState.connected && activeState.deck && activeState.deck.ready ? activeState.deck : null;
+    }
     if (!deck) {
       const rb = data && data.rekordbox ? data.rekordbox : null;
-      if (rb && rb.connected && rb.deck && rb.deck.ready && Number.isFinite(Number(rb.deck.position))) deck = rb.deck;
+      if (rb && rb.connected && rb.deck && rb.deck.ready && Number.isFinite(Number(rb.deck.position))) { activeState = rb; deck = rb.deck; }
     }
     if (!deck) return;
-    const rate = Number(deck.rate) || 0;
-    const playing = Math.abs(rate) > 0.001;
-    applyState({ playing, currentTimeMs: (Number(deck.position) || 0) * 1000, rate: playing ? rate : 1 });
+    const live = window.StageTrackMatch ? StageTrackMatch.liveTrackFromPayload(data) : null;
+    const shown = title ? { title, artist: (lastServerTrack && lastServerTrack.artist) || '' } : null;
+    const matched = !!(shown && live && StageTrackMatch.matchesShown(live, shown));
+    liveControlAt = Date.now();
+    if (shown && live && !matched) {
+      applyState({ playing: false, currentTimeMs: nowMs(), rate: 1 });
+      setStatus(true, false, '已连接 · 切歌同步中');
+      dirty = true;
+      return;
+    }
+    const ph = window.LivePlayhead && LivePlayhead.resolveLivePlayhead
+      ? LivePlayhead.resolveLivePlayhead(activeState, { sentAt: Number(data && data.serverNow) || Date.now(), now: Date.now() })
+      : (() => {
+          const rate = Number(deck.rate) || 0;
+          const rbPlayState = String(deck.playState || (data && data.rekordbox && data.rekordbox.playState) || '');
+          const clockFresh = String(deck.clockFreshness || (data && data.rekordbox && data.rekordbox.clockFreshness) || '');
+          const clockStale = !!(deck.clockStale || clockFresh === 'stale');
+          const playing = !clockStale && (rbPlayState ? rbPlayState === 'playing' : Math.abs(rate) > 0.001);
+          const rawPos = Number(deck.position) || 0;
+          const dur = Number(deck.duration) || 0;
+          const posSec = dur > 0 ? Math.min(Math.max(0, rawPos), dur) : Math.max(0, rawPos);
+          return { playing, playState: rbPlayState, clockStale, rate: playing ? (Math.abs(rate) > 0.001 ? rate : 1) : 1, positionMs: posSec * 1000 };
+        })();
+    const playing = !!ph.playing;
+    const clockStale = !!ph.clockStale || ph.playState === 'stale';
+    applyState({ playing, currentTimeMs: ph.positionMs, rate: playing ? ph.rate : 1 }, { hardSeekMs: 80 });
+    setStatus(true, playing, clockStale
+      ? '已连接 · 同步暂缓，正在重新读取 rekordbox'
+      : (playing ? '' : undefined));
     dirty = true;
   } catch {} finally {
     playheadSyncing = false;
@@ -1708,8 +1995,8 @@ async function pollScreen(force) {
 pollScreen();
 pollLiveTracks();
 connectEvents();
-// SSE 断线时的兜底轮询：缩短到 1 秒，保证即便流断开也能尽快同步歌词（大屏被遮挡/后台也继续）
-setInterval(() => { pollScreen(); }, 1000);
+// SSE 断线/暂停静默时的兜底轮询：1 秒检查一次，SSE 正常且 live 新鲜时内部会自动跳过
+setInterval(() => { pollScreen(); syncLivePlayhead(); }, 1000);
 // SSE 看门狗：服务端每 3 秒发 ping；超过 12 秒没有任何事件视为半开连接，主动重建
 setInterval(() => {
   const now = Date.now();
@@ -2163,6 +2450,7 @@ function syncPanel() {
       ? (settings.logo.kind === 'video' ? '已上传视频' : '已上传图片')
       : '素材丢失，请重新上传')
     : '未上传';
+  try { syncQuickControls(); } catch (e) {}
 }
 
 function bindPanel() {
@@ -2540,11 +2828,15 @@ function bindPanel() {
   });
 
   $('stReset').addEventListener('click', () => {
+    // 只重置歌词样式，保留主控制里设置的背景 / 标题卡 / 竖屏 / 滚条 / 二维码 / Logo
     settings = StageStyle.normalizeSettings({
-      fontLatin: settings.fontLatin, fontCjk: settings.fontCjk
+      fontLatin: settings.fontLatin, fontCjk: settings.fontCjk,
+      background: settings.background, titleCard: settings.titleCard,
+      portrait: settings.portrait, ticker: settings.ticker,
+      qr: settings.qr, logo: settings.logo
     });
     applySettings(); saveSettings(); syncPanel(); dirty = true;
-    setPresetStatus('');
+    setPresetStatus('歌词样式已恢复默认');
   });
 }
 
@@ -2576,6 +2868,113 @@ function wakeControls() {
 document.addEventListener('mousemove', wakeControls);
 document.addEventListener('touchstart', wakeControls, { passive: true });
 wakeControls();
+
+/* ---------- 大屏操作提示与快捷控制（Logo / 亮度） ---------- */
+
+let stageToastEl = null;
+let stageToastTimer = null;
+function showStageToast(text, ms) {
+  if (!text) return;
+  if (!stageToastEl) {
+    stageToastEl = document.createElement('div');
+    stageToastEl.className = 'stageToast';
+    stageToastEl.setAttribute('role', 'status');
+    document.body.appendChild(stageToastEl);
+  }
+  stageToastEl.textContent = text;
+  stageToastEl.classList.add('show');
+  clearTimeout(stageToastTimer);
+  stageToastTimer = setTimeout(() => {
+    if (stageToastEl) stageToastEl.classList.remove('show');
+  }, Math.max(1200, Number(ms) || 2600));
+}
+
+function syncQuickControls() {
+  const logoHasImage = !!(settings.logo && settings.logo.imageId && assetMeta(settings.logo.imageId));
+  const logoOn = !!(settings.logo && settings.logo.enabled && logoHasImage);
+  const bLogo = $('btnLogo');
+  if (bLogo) {
+    bLogo.textContent = logoOn ? 'Logo · 开' : 'Logo · 关';
+    bLogo.classList.toggle('on', logoOn);
+    bLogo.setAttribute('aria-pressed', logoOn ? 'true' : 'false');
+    bLogo.title = logoOn ? '点击隐藏 Logo（显示时可在画面中拖动位置）' : '点击显示 Logo（需先在主控制上传）';
+  }
+  const lSize = $('qLogoSize'), lSizeVal = $('qLogoSizeVal');
+  if (lSize && settings.logo) {
+    lSize.value = settings.logo.size;
+    if (lSizeVal) lSizeVal.textContent = Math.round(Number(settings.logo.size) || 0) + '%';
+  }
+  const lOpacity = $('qLogoOpacity'), lOpacityVal = $('qLogoOpacityVal');
+  if (lOpacity && settings.logo) {
+    lOpacity.value = settings.logo.opacity;
+    if (lOpacityVal) lOpacityVal.textContent = Math.round(Number(settings.logo.opacity) || 0) + '%';
+  }
+  const br = $('qBrightness'), brVal = $('qBrightnessVal');
+  if (br) {
+    const n = Math.max(20, Math.min(100, Math.round(Number(currentBrightness) || 100)));
+    br.value = n;
+    if (brVal) brVal.textContent = n + '%';
+  }
+}
+
+function setQuickLogo(patch) {
+  settings = StageStyle.normalizeSettings({
+    ...settings,
+    logo: { ...settings.logo, ...patch }
+  });
+  applySettings();
+  saveSettings();
+  syncQuickControls();
+  // 同步隐藏面板中的同名字段，避免再次打开样式面板时显示旧值
+  if (patch.size !== undefined) {
+    if ($('stLogoSize')) $('stLogoSize').value = settings.logo.size;
+    if ($('vLogoSize')) $('vLogoSize').textContent = Math.round(settings.logo.size) + '%';
+  }
+  if (patch.opacity !== undefined) {
+    if ($('stLogoOpacity')) $('stLogoOpacity').value = settings.logo.opacity;
+    if ($('vLogoOpacity')) $('vLogoOpacity').textContent = Math.round(settings.logo.opacity) + '%';
+  }
+  if (patch.enabled !== undefined) {
+    if ($('stLogoOn')) $('stLogoOn').checked = settings.logo.enabled;
+  }
+}
+
+let quickBrightnessPushTimer = null;
+function setStageBrightnessFromQuick(n) {
+  currentBrightness = Math.max(20, Math.min(100, Number(n) || 100));
+  syncQuickControls();
+  dirty = true;
+  clearTimeout(quickBrightnessPushTimer);
+  quickBrightnessPushTimer = setTimeout(() => {
+    pushScreen({ brightness: currentBrightness });
+  }, 180);
+  try { bc.postMessage({ type: 'brightness', brightness: currentBrightness }); } catch {}
+}
+
+function bindQuickControls() {
+  const bLogo = $('btnLogo');
+  if (bLogo) bLogo.addEventListener('click', () => {
+    const hasImage = !!(settings.logo && settings.logo.imageId && assetMeta(settings.logo.imageId));
+    if (settings.logo && settings.logo.enabled && hasImage) {
+      setQuickLogo({ enabled: false });
+      showStageToast('Logo 已隐藏');
+      return;
+    }
+    if (!hasImage) {
+      showStageToast('请先在「主控制 → 二维码 / Logo」上传 Logo，再回到大屏开启');
+      return;
+    }
+    setQuickLogo({ enabled: true });
+    showStageToast('Logo 已显示，可在画面中拖动调整位置', 2200);
+  });
+  const lSize = $('qLogoSize');
+  if (lSize) lSize.addEventListener('input', e => setQuickLogo({ size: Number(e.target.value) }));
+  const lOpacity = $('qLogoOpacity');
+  if (lOpacity) lOpacity.addEventListener('input', e => setQuickLogo({ opacity: Number(e.target.value) }));
+  const br = $('qBrightness');
+  if (br) br.addEventListener('input', e => setStageBrightnessFromQuick(e.target.value));
+  syncQuickControls();
+}
 
 /* ---------- 大屏控制面板总开关：暖场 / 祝福 / 相册 / 礼物 / 点歌 ---------- */
 
@@ -2649,10 +3048,13 @@ async function onStageDjToggle() {
     await syncControlSwitches();
     const next = !djShowState;
     if (next && !djProfileCache) await loadDjProfile();
+    if (next && !djProfileCache) {
+      showStageToast('请先在「主控制 → DJ 形象」保存形象资料，再回到大屏开启');
+      return;
+    }
     await postStageScreen({ djShow: next });
     setDjShow(next);
     try { stageBC && stageBC.postMessage({ type: 'dj-show', on: next }); } catch {}
-    if (next && !djProfileCache && typeof window.yinshuToast === 'function') window.yinshuToast('请先在「DJ 形象」页面保存形象资料');
   } finally { ctlBusy = false; }
 }
 async function syncControlSwitches() {
@@ -2710,9 +3112,20 @@ async function onStageBlessToggle() {
   try {
     await syncControlSwitches();
     const b = ctlScreen && ctlScreen.blessing;
-    if (b && b.show && b.mode !== 'album') await postStageScreen({ blessing: { action: 'hide' } });
-    else if (b && b.mode === 'album') await postStageScreen({ blessing: { action: 'show-custom', mode: 'custom', text: b.text || (b.settings && b.settings.text) || '', settings: b.settings || undefined, photos: b.photos || [], photoSettings: b.photoSettings || undefined } });
-    else await postStageScreen({ blessing: { action: 'show-custom', mode: 'custom', text: (b && (b.text || (b.settings && b.settings.text))) || '祝福现场', settings: (b && b.settings) || undefined, photos: (b && b.photos) || [], photoSettings: (b && b.photoSettings) || undefined } });
+    if (b && b.show) {
+      await postStageScreen({ blessing: { action: 'hide' } });
+    } else {
+      const customText = String((b && (b.text || (b.settings && b.settings.text))) || '').trim();
+      const hasPhotos = !!(b && Array.isArray(b.photos) && b.photos.length);
+      if (customText) {
+        await postStageScreen({ blessing: { action: 'show-custom', mode: 'custom', text: customText, settings: (b && b.settings) || undefined, photos: (b && b.photos) || [], photoSettings: (b && b.photoSettings) || undefined } });
+      } else if (hasPhotos) {
+        await postStageScreen({ blessing: { action: 'show-album', mode: 'album', photos: b.photos, photoSettings: b.photoSettings || undefined, settings: b.settings || undefined, startedAt: Date.now() } });
+      } else {
+        showStageToast('请先在「主控制 → 大屏互动 → 大屏与祝福 / 祝福相册」设置祝福内容或照片');
+        return;
+      }
+    }
     try { stageBC && stageBC.postMessage({ type: 'control-changed' }); } catch {}
   } finally { ctlBusy = false; }
 }
@@ -2723,7 +3136,7 @@ async function onStageAlbumToggle() {
     const b = ctlScreen && ctlScreen.blessing;
     if (b && b.show && b.mode === 'album') await postStageScreen({ blessing: { action: 'hide' } });
     else if (b && b.photos && b.photos.length) await postStageScreen({ blessing: { action: 'show-album', mode: 'album', photos: b.photos, photoSettings: b.photoSettings || undefined, settings: b.settings || undefined, startedAt: Date.now() } });
-    else if (typeof window.yinshuToast === 'function') window.yinshuToast('请先在大屏互动 → 祝福相册中添加照片');
+    else showStageToast('请先在「主控制 → 大屏互动 → 祝福相册」添加照片，再回到大屏开启');
     try { stageBC && stageBC.postMessage({ type: 'control-changed' }); } catch {}
   } finally { ctlBusy = false; }
 }
@@ -2734,7 +3147,11 @@ async function onStageInteractToggle(kind) {
     const cur = (ctlPricing && ctlPricing.enabled) || { gift: true, song: true };
     const next = { gift: !!cur.gift, song: !!cur.song };
     next[kind] = !next[kind];
-    await postStagePricing({ enabled: next });
+    const r = await postStagePricing({ enabled: next });
+    if (!r || !r.ok) {
+      showStageToast('请先在「主控制 → 大屏互动 → 礼物点歌」完成现场互动配置');
+      return;
+    }
     if (kind === 'gift') loadMpQr();
     try { stageBC && stageBC.postMessage({ type: 'interact-toggle', enabled: next }); } catch {}
   } finally { ctlBusy = false; }
@@ -2789,10 +3206,15 @@ document.addEventListener('keydown', e => {
 
 applyStreamStageClasses();
 applySettings();
+updateLeanMode(true);
+window.addEventListener('pagehide', () => {
+  try { bc.postMessage({ type: 'lean-state', id: stageInstanceId, autoLean: false, reason: '' }); } catch (e) {}
+});
 ensureFontLoaded(settings.fontCjk);
 buildPanelOptions();
 syncPanel();
 bindPanel();
+bindQuickControls();
 bindLogoDrag();
 window.addEventListener('resize', () => { applyQr(); applyLogo(); });
 if (new URLSearchParams(location.search).get('panel') === '1') {
@@ -2816,6 +3238,7 @@ loadDjProfile();
 syncControlSwitches();
 /* 大屏映射到其他显示器时自动隐藏操作板；主屏显示操作板 */
 (async function detectExternalDisplay() {
+  if (stageEmbed) return;
   try {
     let decided = false;
     if (window.getScreenDetails) {
@@ -2862,6 +3285,20 @@ window.addEventListener('resize', () => { dirty = true; applyTicker(); });
 
 // 其他窗口改了同一份设置（比如从调试页）时即时同步
 window.addEventListener('storage', e => {
+  if (e.key === STAGE_MATERIAL_QUALITY_KEY) {
+    for (const rec of bgMedia.values()) {
+      if (rec && rec.kind === 'video' && rec.el) {
+        try { rec.el.pause(); rec.el.removeAttribute('src'); rec.el.load(); } catch {}
+      }
+    }
+    bgMedia.clear();
+    lastBgRec = null;
+    lastBgKey = '';
+    warmupVideoUrl = '';
+    warmupVideoReady = false;
+    dirty = true;
+    return;
+  }
   if (e.key === 'yinshu.live.style.v1') {
     streamMode = loadStreamFromStyleState();
     applyStreamStageClasses();

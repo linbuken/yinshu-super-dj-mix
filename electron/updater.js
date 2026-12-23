@@ -28,9 +28,11 @@ function normalizeBaseUrl(v) {
   return s;
 }
 
-function platformKey() {
-  if (process.platform === 'win32') return 'win';
-  if (process.platform === 'darwin') return 'mac';
+function platformKey(platform, arch) {
+  const p = platform || process.platform;
+  const a = arch || process.arch;
+  if (p === 'win32') return 'win';
+  if (p === 'darwin') return a === 'arm64' ? 'mac-arm64' : 'mac-x64';
   return 'linux';
 }
 
@@ -70,8 +72,8 @@ function safeFileName(raw, version) {
   name = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
   if (!name) {
     const plat = platformKey();
-    name = plat === 'mac'
-      ? ('YinshuSuperDJMix-' + (version || 'latest') + '-mac.dmg')
+    name = plat === 'mac-arm64' || plat === 'mac-x64'
+      ? ('YinshuSuperDJMix-' + (version || 'latest') + '-' + plat + '.dmg')
       : ('YinshuSuperDJMix-Setup-' + (version || 'latest') + '.exe');
   }
   if (name.length > 120) {

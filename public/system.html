@@ -148,7 +148,7 @@
         ['数据时间', SP.fmtTime(dg.generatedAt)]
       ]);
       if ($('sysAccount')) $('sysAccount').innerHTML = kv([
-        ['登录状态', acc.loggedIn ? (acc.mock ? '本地账号' : '已登录') : '未登录'],
+        ['登录状态', acc.loggedIn ? '已登录' : '未登录'],
         ['账号 ID', acc.id || '—'],
         ['昵称', acc.nickname || '—'],
         ['套餐', (acc.plan && acc.plan.name) || '—'],

@@ -20,6 +20,39 @@ function makeStore(dataDir) {
 
   const file = id => path.join(DIR, id + '.json');
   const safeId = id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
+  const AUDIO_PATHS = path.join(ROOT, 'audio-paths.json');
+  let audioPaths = {};
+  try {
+    const j = JSON.parse(fs.readFileSync(AUDIO_PATHS, 'utf8'));
+    if (j && j.version === 1 && j.entries && typeof j.entries === 'object') audioPaths = j.entries;
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.warn('[project] 音频路径映射读取失败：', e.message);
+  }
+  function saveAudioPaths() {
+    try {
+      const tmp = AUDIO_PATHS + '.' + crypto.randomUUID().slice(0, 8) + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries: audioPaths }, null, 0), 'utf8');
+      fs.renameSync(tmp, AUDIO_PATHS);
+    } catch (e) { console.warn('[project] 音频路径映射写入失败：', e.message); }
+  }
+  function rememberAudio(audioId, filePath) {
+    if (!safeId(audioId) || !filePath) return;
+    let abs;
+    try { abs = path.resolve(String(filePath)); } catch { return; }
+    audioPaths[audioId] = { path: abs, at: Date.now() };
+    saveAudioPaths();
+  }
+  function forgetAudio(audioId) {
+    if (!audioId || !audioPaths[audioId]) return;
+    delete audioPaths[audioId];
+    saveAudioPaths();
+  }
+  function managedAudio(filePath) {
+    try {
+      const rel = path.relative(path.resolve(AUDIO_DIR), path.resolve(String(filePath || '')));
+      return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+    } catch { return false; }
+  }
 
   /** 背景时间轴片段：只保留位置/源裁剪等纯数据，素材文件另行校验 */
   function normalizeClips(input) {
@@ -45,9 +78,18 @@ function makeStore(dataDir) {
     return out;
   }
 
-  /** 找到该 audioId 对应的音频文件（音频文件名 = audioId + 扩展名） */
+  /**
+   * 找到该 audioId 对应的音频文件：
+   *  - 优先用 audio-paths.json 里记录的原文件路径（识别时直接引用，不再整首复制到 data/audio）；
+   *  - 原文件不在了再回退旧的 data/audio/<audioId>.<ext> 副本（兼容历史数据/上传文件）。
+   */
   function findAudio(audioId) {
-    if (!safeId(audioId) || !fs.existsSync(AUDIO_DIR)) return null;
+    if (!safeId(audioId)) return null;
+    const mapped = audioPaths[audioId] && audioPaths[audioId].path;
+    if (mapped) {
+      try { if (fs.statSync(mapped).isFile()) return mapped; } catch {}
+    }
+    if (!fs.existsSync(AUDIO_DIR)) return null;
     const hit = fs.readdirSync(AUDIO_DIR).find(f => f.startsWith(audioId + '.'));
     return hit ? path.join(AUDIO_DIR, hit) : null;
   }
@@ -130,19 +172,27 @@ function makeStore(dataDir) {
     return p;
   }
 
-  /** 删除工程；purgeAudio=true 时一并删除本地音频 */
+  /** 删除工程；purgeAudio=true 时只清理 data/audio 里我们自己的副本，绝不删除用户的原音频 */
   function remove(id, purgeAudio) {
     if (!safeId(id)) return false;
     const p = load(id);
     try { fs.unlinkSync(file(id)); } catch {}
     if (purgeAudio && p && p.audioId) {
-      const f = findAudio(p.audioId);
-      if (f) fs.unlink(f, () => {});
+      const mapped = audioPaths[p.audioId] && audioPaths[p.audioId].path;
+      if (mapped && managedAudio(mapped)) { try { fs.unlinkSync(mapped); } catch {} }
+      try {
+        if (fs.existsSync(AUDIO_DIR)) {
+          for (const f of fs.readdirSync(AUDIO_DIR)) {
+            if (f.startsWith(p.audioId + '.')) { try { fs.unlinkSync(path.join(AUDIO_DIR, f)); } catch {} }
+          }
+        }
+      } catch {}
+      forgetAudio(p.audioId);
     }
     return true;
   }
 
-  return { DIR, AUDIO_DIR, list, load, save, remove, findAudio, safeId, SCHEMA };
+  return { DIR, AUDIO_DIR, list, load, save, remove, findAudio, rememberAudio, forgetAudio, managedAudio, safeId, SCHEMA };
 }
 
 module.exports = { makeStore, SCHEMA };

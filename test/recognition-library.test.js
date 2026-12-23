@@ -27,7 +27,10 @@ async function main() {
     return p;
   });
 
-  let seq = 0, posts = 0;
+  let seq = 0, posts = 0, recognizeCalls = 0;
+  let holdArrived = 0;
+  let holdEnabled = false;
+  const holdRelease = [];
   const tasks = new Map();
   const timeline = () => ({
     segments: [
@@ -48,6 +51,20 @@ async function main() {
     res.end(JSON.stringify(code === 200 ? { code: 200, msg: 'ok', data } : { code, msg: data?.error || 'error', data }));
   }
   async function handleFake(req, res) {
+    if (req.method === 'POST' && req.url === '/api/yinshu/asr/recognize') {
+      posts++; recognizeCalls++;
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const rawBody = Buffer.concat(chunks).toString('latin1');
+      // 测试通过 holdEnabled 打开挂起开关，占满并发槽，验证本地命中不被 busy 拦下
+      if (holdEnabled) {
+        holdArrived++;
+        await new Promise(resolve => holdRelease.push(resolve));
+      }
+      const partial = recognizeCalls >= 2;
+      return reply(res, 200, partial
+        ? { lines: [{ text: '补识别一句', start: 0.1, end: 0.5 }, { text: '补识别二句', start: 0.6, end: 1.1 }], duration: 1.2, model: 'fake-asr', task_id: 'fake-partial' }
+        : { lines: [{ text: '第一句', start: 0.3, end: 1.2 }, { text: '第二句', start: 1.6, end: 2.8 }], duration: 3, model: 'fake-asr', task_id: 'fake-full' });
+    }
     if (req.method === 'POST' && req.url === '/api/yinshu/asr/tasks') {
       posts++;
       const chunks = []; for await (const c of req) chunks.push(c);
@@ -68,6 +85,10 @@ async function main() {
     }
     if (req.url.includes('/api/yinshu/account/index')) return reply(res, 200, { account: { nickname: '隔离测试账号', credits: 50 }, userinfo: { id: 99, aid: 1 } });
     if (req.url.includes('/api/yinshu/config/index')) return reply(res, 200, { config: {}, packages: [] });
+    if (req.method === 'POST' && /\/api\/yinshu\/credit\/(freeze|settle|unfreeze)$/.test(req.url)) {
+      for await (const _ of req) { /* drain */ }
+      return reply(res, 200, { balance: 49, charged: 1 });
+    }
     return reply(res, 404, { error: 'unexpected backend request ' + req.url });
   }
   const cloud = http.createServer(handleFake);
@@ -106,18 +127,15 @@ async function main() {
       const byName = n => lib.find(s => s.path === path.join(music, n));
       const one = byName('第一首.wav'), two = byName('第二首.wav'), three = byName('第三首.wav');
 
-      // 1) 新入口：POST /api/recognition/tasks { libraryId } → 轮询 → 写回原曲库条目
+      // 1) 新入口：POST /api/recognition/tasks { libraryId } → 同步完成并写回原曲库条目
       r = await call('/api/recognition/tasks', 'POST', { libraryId: one.id, name: one.name, language: 'zh' });
       assert.equal(r.body.ok, true, JSON.stringify(r.body));
       const taskId = r.body.task.id;
       assert.equal(r.body.task.libraryId, one.id);
       assert.match(r.body.task.audioId, /^[a-f0-9-]{36}$/);
-      r = await call('/api/recognition/tasks/' + taskId, 'GET');
-      assert.equal(r.body.task.status, 'running');
-      r = await call('/api/recognition/tasks/' + taskId, 'GET');
       assert.equal(r.body.task.status, 'ready', JSON.stringify(r.body));
       assert.equal(r.body.task.result.timeline.segments.length, 2);
-      assert.equal(posts, 1, '轮询不得重复上传');
+      assert.equal(posts, 1, '识别只上传一次');
       lib = (await call('/api/library', 'GET')).body.songs || [];
       assert.equal(lib.length, 3, '曲库识别不能多出一首重复歌曲');
       const oneAfter = lib.find(s => s.id === one.id);
@@ -127,7 +145,10 @@ async function main() {
       assert.equal(r.body.ok, true, JSON.stringify(r.body));
       assert.equal(r.body.timeline.segments[0].text, '第一句');
       const audioId = oneAfter.audioId;
-      assert.ok(fs.existsSync(path.join(DATA, 'audio', audioId + '.wav')), '音频应落到 data/audio 供播放');
+      assert.ok(fs.existsSync(one.path), '原音频文件应保留供播放');
+      const audioMap = JSON.parse(fs.readFileSync(path.join(DATA, 'audio-paths.json'), 'utf8'));
+      assert.ok(audioMap.entries[audioId] && path.resolve(audioMap.entries[audioId].path) === path.resolve(one.path), '曲库识别应引用原文件并记住路径');
+      assert.ok(!fs.existsSync(path.join(DATA, 'audio', audioId + '.wav')), '不再把整首音频复制到 data/audio');
       const audioRes = await fetch(api + '/api/audio/' + audioId, { headers: { Range: 'bytes=0-3' } });
       assert.equal(audioRes.status, 206);
 
@@ -136,7 +157,8 @@ async function main() {
       assert.equal(r.code, 200, JSON.stringify(r.body));
       assert.equal(r.body.ok, true, JSON.stringify(r.body));
       assert.equal(r.body.results[0].ok, true);
-      assert.equal(r.body.results[0].cost, 1);
+      assert.equal(r.body.results[0].cached, true, '同一内容音频应命中识别缓存');
+      assert.equal(r.body.results[0].cost, 0, '缓存命中不扣积分');
       lib = (await call('/api/library', 'GET')).body.songs || [];
       assert.equal(lib.length, 3);
       assert.equal(lib.find(s => s.id === two.id).status, 'recognized');
@@ -150,7 +172,56 @@ async function main() {
       assert.ok(r.body.binding && r.body.binding.trackKey, '现场识别应写入歌曲绑定');
       lib = (await call('/api/library', 'GET')).body.songs || [];
       assert.equal(lib.find(s => s.id === three.id).status, 'recognized');
-      assert.equal(posts, 3);
+      assert.equal(posts, 1, '相同内容命中缓存，不再上传 ASR');
+
+      // 3.1) 已识别歌曲再次请求：直接命中本地绑定，不查远程、不占识别队列
+      const makeWav = (file, freq) => {
+        const n = 8000 * 3 + 2000, wav = Buffer.alloc(44 + n * 2);
+        wav.write('RIFF'); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+        wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
+        wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 2, 40);
+        for (let i = 0; i < n; i++) wav.writeInt16LE(Math.round(Math.sin(2 * Math.PI * freq * i / 8000) * 5000), 44 + i * 2);
+        fs.writeFileSync(file, wav);
+        return file;
+      };
+      const localTrack = makeWav(path.join(music, 'local-first.wav'), 990);
+      r = await call('/api/live/recognize', 'POST', { file: localTrack, title: '本地优先测试', artist: '测试歌手' });
+      assert.equal(r.code, 200, JSON.stringify(r.body));
+      assert.equal(r.body.ok, true, JSON.stringify(r.body));
+      assert.ok(r.body.binding && r.body.binding.trackKey, '首次识别应写入本地绑定');
+      const postsAfterFirst = posts;
+      r = await call('/api/live/recognize', 'POST', { file: localTrack, title: '本地优先测试', artist: '测试歌手' });
+      assert.equal(r.code, 200, JSON.stringify(r.body));
+      assert.equal(r.body.ok, true, JSON.stringify(r.body));
+      assert.equal(r.body.cached, true, JSON.stringify(r.body));
+      assert.equal(r.body.local, true, '已绑定歌曲应走本地查询');
+      assert.equal(r.body.timeline.segments.length, 2);
+      assert.equal(posts, postsAfterFirst, '本地命中不得再次请求远程识别');
+
+      // 3.2) 两个未知曲目占满并发槽时，已识别的歌曲仍应本地秒回，不能返回 busy
+      const holdA = makeWav(path.join(music, 'hold-a.wav'), 660);
+      const holdB = makeWav(path.join(music, 'hold-b.wav'), 770);
+      const postsBeforeHold = posts;
+      holdEnabled = true;
+      const holdReqs = [
+        call('/api/live/recognize', 'POST', { file: holdA, title: 'hold-a', artist: '测试' }),
+        call('/api/live/recognize', 'POST', { file: holdB, title: 'hold-b', artist: '测试' })
+      ];
+      for (let i = 0; i < 80 && holdArrived < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
+      holdEnabled = false;
+      assert.equal(holdArrived, 2, '两个未知曲目应已到达远程识别并占满并发槽');
+      assert.equal(posts, postsBeforeHold + 2);
+      const postsWhileBusy = posts;
+      r = await call('/api/live/recognize', 'POST', { file: localTrack, title: '本地优先测试', artist: '测试歌手' });
+      assert.equal(r.code, 200, JSON.stringify(r.body));
+      assert.equal(r.body.ok, true, JSON.stringify(r.body));
+      assert.equal(r.body.local, true, '并发占满时本地命中不能被 busy 拦截');
+      assert.equal(r.body.cached, true);
+      assert.equal(posts, postsWhileBusy, '并发占满时本地命中也不应触发远程识别');
+      holdRelease.splice(0).forEach(fn => fn());
+      const holdResults = await Promise.all(holdReqs);
+      for (const h of holdResults) assert.equal(h.body.ok, true, JSON.stringify(h.body));
+      assert.equal(posts, postsBeforeHold + 2, '只有两个未知曲目走远程识别');
 
       // 4) 局部补识别：真实 ffmpeg 切片 + 统一任务，合并回原时间轴并保存工程
       r = await call('/api/recognition/partial', 'POST', { audioId: audioId, startMs: 1500, endMs: 2900 });
@@ -187,7 +258,7 @@ async function main() {
       assert.equal(r.code, 200, JSON.stringify(r.body));
       assert.equal(r.body.ok, true, JSON.stringify(r.body));
       assert.equal(r.body.timeline.segments.length, 3);
-      assert.ok(posts >= 7, '所有入口都应走统一任务上传');
+      assert.ok(posts >= 3, '首次完整识别与两次局部补识别均应走统一识别上传');
 
       console.log('recognition-library OK');
       exitCode = 0; finish();

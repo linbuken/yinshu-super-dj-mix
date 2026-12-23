@@ -51,12 +51,13 @@ function usage() {
   --token <token>          管理端登录令牌，或设置 YINSHU_ADMIN_TOKEN
   --base <url>             云端地址，默认 https://cs.vduola.cn
   --aid <n>                租户 ID，默认 20
-  --platform <win|mac>     目标平台，默认 win（mac 默认读取 release/YinshuSuperDJMix-<version>-mac-arm64.dmg）
+  --platform <win|mac-arm64|mac-x64>
+                           目标平台，默认 win；macOS 必须明确指定 Apple Silicon (mac-arm64) 或 Intel (mac-x64)
   --min-version <x.y.z>    低于该版本强制更新
   --force                  强制所有低于新版本的客户端更新
   --notes <text>           更新说明
   --notes-file <file>      从文件读取更新说明
-  --exe <file>             指定安装包文件（Windows 默认 release/YinshuSuperDJMix-Setup-<version>.exe，macOS 默认 YinshuSuperDJMix-<version>-mac-arm64.dmg）
+  --exe <file>             指定安装包文件（默认按平台读取 release/ 下对应安装包，macOS 默认取 .dmg）
   --blockmap <file>        指定差异包（Windows 默认 release/YinshuSuperDJMix-Setup-<version>.exe.blockmap）`);
 }
 
@@ -146,18 +147,23 @@ async function main() {
     process.exit(1);
   }
   cfg.base = String(cfg.base).replace(/\/+$/, '');
-  if (cfg.platform !== 'win' && cfg.platform !== 'mac') {
-    console.error('无效的 --platform：仅支持 win 或 mac');
+  if (!['win', 'mac-arm64', 'mac-x64'].includes(cfg.platform)) {
+    console.error('无效的 --platform：仅支持 win、mac-arm64（Apple Silicon）或 mac-x64（Intel）');
     process.exit(1);
   }
   if (!cfg.exe) {
-    if (cfg.platform === 'mac') {
-      const arm = path.resolve('release', `YinshuSuperDJMix-${cfg.version}-mac-arm64.dmg`);
-      const x64 = path.resolve('release', `YinshuSuperDJMix-${cfg.version}-mac-x64.dmg`);
-      cfg.exe = fs.existsSync(arm) ? arm : x64;
+    if (cfg.platform === 'mac-arm64' || cfg.platform === 'mac-x64') {
+      const arch = cfg.platform === 'mac-arm64' ? 'arm64' : 'x64';
+      const dmg = path.resolve('release', `YinshuSuperDJMix-${cfg.version}-mac-${arch}.dmg`);
+      const zip = path.resolve('release', `YinshuSuperDJMix-${cfg.version}-mac-${arch}.zip`);
+      cfg.exe = fs.existsSync(dmg) ? dmg : zip;
     } else {
       cfg.exe = path.resolve('release', `YinshuSuperDJMix-Setup-${cfg.version}.exe`);
     }
+  }
+  if (cfg.platform !== 'win' && cfg.exe && !/\.(dmg|zip)$/i.test(cfg.exe)) {
+    console.error('macOS 安装包仅支持 .dmg 或 .zip：' + cfg.exe);
+    process.exit(1);
   }
   if (!cfg.blockmap && cfg.platform === 'win' && fs.existsSync(cfg.exe + '.blockmap')) cfg.blockmap = cfg.exe + '.blockmap';
   if (cfg.notesFile) cfg.notes = fs.readFileSync(cfg.notesFile, 'utf8');

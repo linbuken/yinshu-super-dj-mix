@@ -269,6 +269,23 @@ html[data-theme="light"] .tsBtn.primary { color: #fff; }
   flex: 0 1 auto;
   min-width: 0;
 }
+.tsLiveWarn {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, .55);
+  background: rgba(251, 191, 36, .14);
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tsLiveWarn[hidden] { display: none !important; }
 .tsHowBtn {
   appearance: none;
   flex: 0 0 auto;
@@ -367,6 +384,9 @@ html[data-theme="light"] .tsHowBox { background: var(--surface, #ffffff); color:
 }
 html[data-theme="light"] .tsHowLead { color: var(--text-2, #44506a); }
 .tsHowStatus { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tsHowReason { margin: -4px 0 12px; font-size: 12.5px; line-height: 1.65; color: var(--gold, #fbbf24); }
+.tsHowReason:empty { display: none; }
+html[data-theme="light"] .tsHowReason { color: #9a6700; }
 .tsHowStat {
   display: inline-flex;
   align-items: center;

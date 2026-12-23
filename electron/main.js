@@ -8,7 +8,7 @@
  * - 支持 --smoke 自检模式：启动服务、校验 /api/status 与 /live.html 后退出，用于打包验收
  */
 
-const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, systemPreferences } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, systemPreferences, globalShortcut } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -209,7 +209,6 @@ function createMainWindow(port) {
       preload: PRELOAD,
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false,
       spellcheck: false
     }
   });
@@ -218,6 +217,8 @@ function createMainWindow(port) {
   const origin = `http://127.0.0.1:${port}`;
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(origin + '/')) {
+      let isStage = false;
+      try { isStage = /^\/stage(?:\.html)?\/?$/.test(new URL(url).pathname); } catch {}
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -231,7 +232,8 @@ function createMainWindow(port) {
             preload: PRELOAD,
             contextIsolation: true,
             nodeIntegration: false,
-            backgroundThrottling: false
+            // 只有大屏窗口需要被遮挡时继续满速渲染；主窗口/普通弹窗交给 Chromium 后台节流以降低内存和 CPU
+            backgroundThrottling: isStage ? false : true
           }
         }
       };
@@ -365,6 +367,58 @@ async function runSmoke(resultDir) {
   return out.ok ? 0 : 1;
 }
 
+let registeredShortcutKeys = [];
+const DEFAULT_SHORTCUTS = [
+  { accelerator: 'Alt+B', payload: { action: 'toggle_blackout' } },
+  { accelerator: 'Alt+1', payload: { action: 'deck_lock', index: 0 } },
+  { accelerator: 'Alt+2', payload: { action: 'deck_lock', index: 1 } },
+  { accelerator: 'Alt+3', payload: { action: 'deck_lock', index: 2 } },
+  { accelerator: 'Alt+4', payload: { action: 'deck_lock', index: 3 } },
+  { accelerator: 'Alt+0', payload: { action: 'deck_auto' } },
+  { accelerator: 'Alt+,', payload: { action: 'offset_adjust', deltaMs: -100 } },
+  { accelerator: 'Alt+.', payload: { action: 'offset_adjust', deltaMs: 100 } },
+  { accelerator: 'Alt+/', payload: { action: 'offset_reset' } },
+  { accelerator: 'Alt+H', payload: { action: 'toggle_health' } },
+  { accelerator: 'Alt+L', payload: { action: 'open_lyrics_review' } },
+  { accelerator: 'Alt+C', payload: { action: 'open_control' } }
+];
+
+function applyGlobalShortcuts(list) {
+  try {
+    if (SMOKE) return { ok: true, registered: [], failed: [] };
+    for (const accel of registeredShortcutKeys) { try { globalShortcut.unregister(accel); } catch (e) {} }
+    registeredShortcutKeys = [];
+    const items = Array.isArray(list) && list.length ? list : DEFAULT_SHORTCUTS;
+    const registered = [];
+    const failed = [];
+    for (const item of items) {
+      if (!item || !item.accelerator) continue;
+      const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
+      const accel = String(item.accelerator);
+      const ok = globalShortcut.register(accel, () => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.webContents.send('yinshu:shortcut', payload);
+          }
+        } catch (e) { log('shortcut dispatch failed: ' + (e && e.message || e)); }
+      });
+      if (ok) registered.push(accel);
+      else { failed.push(accel); log('global shortcut unavailable: ' + accel); }
+    }
+    registeredShortcutKeys = registered.slice();
+    log('global shortcuts registered: ' + registered.length + '/' + items.length + (failed.length ? ' failed=' + failed.join(',') : ''));
+    return { ok: true, registered, failed };
+  } catch (e) {
+    log('global shortcuts setup failed: ' + (e && e.message || e));
+    return { ok: false, error: (e && e.message) || String(e), registered: [], failed: [] };
+  }
+}
+
+function registerGlobalShortcuts() {
+  return applyGlobalShortcuts(DEFAULT_SHORTCUTS);
+}
+
 function shutdownAndExit(code) {
   try {
     if (httpServer) httpServer.close();
@@ -415,6 +469,7 @@ if (!gotLock) {
         });
       } catch (e) { log('permission handler setup failed: ' + (e && e.message || e)); }
       registerNativePicker();
+      ipcMain.handle('yinshu:shortcuts:apply', (_event, list) => applyGlobalShortcuts(list));
       prepareDataDir(paths.dataDir);
       updater = createUpdater({
         app,
@@ -455,6 +510,7 @@ if (!gotLock) {
         return;
       }
       createMainWindow(serverPort);
+      registerGlobalShortcuts();
       // 窗口创建后再延迟触发辅助功能授权引导，避免系统弹窗阻塞首屏显示
       promptAccessibilityOnce();
       updater.startAutoCheck();
@@ -478,6 +534,10 @@ if (!gotLock) {
 
   app.on('window-all-closed', () => {
     app.quit();
+  });
+
+  app.on('will-quit', () => {
+    try { globalShortcut.unregisterAll(); } catch (e) {}
   });
 
   app.on('before-quit', (event) => {

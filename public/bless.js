@@ -48,6 +48,7 @@ function render(screen) {
 }
 
 async function refresh() {
+  if (document.hidden) return;
   try {
     const r = await api('/api/screen');
     if (r.ok) render(r.screen);

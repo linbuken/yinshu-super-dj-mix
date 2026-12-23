@@ -18,6 +18,8 @@ const os = require('node:os');
 const QRCode = require('qrcode');
 const { execFile } = require('node:child_process');
 const { URL } = require('node:url');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const config = require('./config');
 const audio = require('./audio');
@@ -29,7 +31,9 @@ const lyricsParse = require('./lyrics-parse');
 const { makeStore } = require('./project');
 const { makeStore: makeAccountStore } = require('./account');
 const { makeStore: makeMaterialStore } = require('./materials');
+const materialMedia = require('./material-media');
 const { createBridge: createSeratoBridge } = require('./serato');
+const { describeSeratoConnection: describeSeratoConnectionBase } = require('./serato-connection');
 const { createBridge: createRekordboxBridge, probeInfo: rekordboxProbeInfo } = require('./rekordbox');
 const { isSystemNotice } = require('./rekordbox-mac');
 const { makeStore: makeLibraryStore } = require('./library');
@@ -42,6 +46,10 @@ const { mergeTimelines, toLrc } = require('./medley-lyrics');
 const { syncLiveLyrics } = require('./live-lyrics-bridge');
 const { makeScreen } = require('./screen');
 const { makeTrackBindings, keyForPath: trackKeyForPath, keyForTrack: trackKeyForTrack } = require('./track-bindings');
+const { makeLiveOffsets } = require('./live-offsets');
+const { createRekordboxLibrary } = require('./rekordbox-library');
+const { createSeratoLibrary } = require('./serato-library');
+const prepQueueStore = require('./prep-queue-store');
 const { makeFeedbackStore } = require('./feedback');
 const { makeDeviceStore } = require('./device');
 const { makeCastStore } = require('./cast');
@@ -57,6 +65,11 @@ const asrAdapter = require('./asr-adapter');
 const { createRecognitionService, normalizeServerTimeline } = require('./recognition-service');
 const { zipStore } = require('./zip');
 const { makeCache } = require('./cache');
+const { createRecognitionMetrics } = require('./recognition-metrics');
+const { buildHealthSnapshot } = require('./live-health');
+const { analyzeTimeline, applyEdits: applyLyricReviewEdits } = require('./lyrics-review');
+const { normalizeSettings: normalizeRequestGovernance, reviewRequests } = require('./request-governance');
+const hotkeys = require('./hotkeys');
 const { makeHistory } = require('./recognition-history');
 const auth = require('./auth');
 const encoders = require('./encoders');
@@ -107,55 +120,131 @@ function writeSupportInfo(patch) {  const cur = readSupportInfo();
   return next;
 }
 
-/* ── 礼物 / 点歌 定价（本地保存；云端 settings 不接受自定义字段，故在此落地） ── */
+/* ── 中控热键配置（本地持久化，支持默认 / rekordbox 风格 / 自定义） ── */
+const HOTKEYS_FILE = path.join(config.DATA_DIR, 'control-hotkeys.json');
+function readHotkeysConfig() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(HOTKEYS_FILE, 'utf8'));
+    return hotkeys.resolveConfig(raw);
+  } catch { return hotkeys.resolveConfig({ preset: 'rekordbox' }); }
+}
+function saveHotkeysConfig(patch) {
+  let next;
+  if (patch && patch.reset) {
+    next = hotkeys.resolveConfig({ preset: patch.preset || 'rekordbox' });
+  } else {
+    next = hotkeys.resolveConfig({ ...(patch || {}), updatedAt: Date.now() });
+  }
+  try {
+    fs.mkdirSync(path.dirname(HOTKEYS_FILE), { recursive: true });
+    const tmp = HOTKEYS_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    fs.renameSync(tmp, HOTKEYS_FILE);
+  } catch (e) { console.warn('[hotkeys] 保存失败:', e && e.message); }
+  return next;
+}
+
+/* ── 点歌审核与互动队列治理配置（本地持久化） ── */
+const REQUEST_GOVERNANCE_FILE = path.join(config.DATA_DIR, 'request-governance.json');
+function readRequestGovernance() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(REQUEST_GOVERNANCE_FILE, 'utf8'));
+    return normalizeRequestGovernance(raw);
+  } catch { return normalizeRequestGovernance({}); }
+}
+function saveRequestGovernance(patch) {
+  const next = normalizeRequestGovernance({ ...readRequestGovernance(), ...(patch && typeof patch === 'object' ? patch : {}) });
+  try {
+    fs.mkdirSync(path.dirname(REQUEST_GOVERNANCE_FILE), { recursive: true });
+    const tmp = REQUEST_GOVERNANCE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    fs.renameSync(tmp, REQUEST_GOVERNANCE_FILE);
+  } catch (e) { console.warn('[governance] 保存失败:', e && e.message); }
+  return next;
+}
+
+/* ── 礼物 / 点歌 定价（本地保存；平台分成比例由云端后台配置下发） ── */
 const PRICING_FILE = path.join(config.DATA_DIR, 'interaction-pricing.json');
+const MIN_INTERACTION_PRICE = 1;
 const DEFAULT_PRICING = {
   currency: '¥',
-  songPrice: 0,          // 单首点歌价格
-  giftPrices: {},        // { giftId: price }
-  revenueShare: 30,      // 平台抽成百分比（0-100），其余结算给 DJ
+  minPrice: MIN_INTERACTION_PRICE,
+  songPrice: MIN_INTERACTION_PRICE, // 单首点歌价格，最低 1 元
+  giftPrices: {},        // { giftId: price }，每款礼物最低 1 元
+  giftRevenueShare: 30,  // 礼物平台抽成百分比（0-100），其余结算给 DJ
+  songRevenueShare: 30,  // 点歌平台抽成百分比（0-100），其余结算给 DJ
+  revenueShare: 30,      // 兼容旧字段：等同 giftRevenueShare
   enabled: { gift: true, song: true }
 };
 function sanitizeCurrency(v) {
   const s = typeof v === 'string' ? v.trim().slice(0, 4) : '';
   return /^[^\d\s]{1,4}$/.test(s) ? s : DEFAULT_PRICING.currency;
 }
+function sanitizeShare(v, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(100, Math.max(0, Math.round(n * 100) / 100));
+}
+function persistPricing(next) {
+  const tmp = PRICING_FILE + '.tmp';
+  fs.mkdirSync(path.dirname(PRICING_FILE), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, PRICING_FILE);
+  return next;
+}
 function readPricing() {
   try {
     const j = JSON.parse(fs.readFileSync(PRICING_FILE, 'utf8'));
-    const out = { ...DEFAULT_PRICING, giftPrices: { ...(j.giftPrices || {}) }, enabled: { ...DEFAULT_PRICING.enabled, ...(j.enabled || {}) } };
-    out.songPrice = Math.max(0, Number(j.songPrice) || 0);
-    out.revenueShare = Math.min(100, Math.max(0, Number(j.revenueShare == null ? DEFAULT_PRICING.revenueShare : j.revenueShare)));
+    const giftShare = sanitizeShare(j.giftRevenueShare != null ? j.giftRevenueShare : j.revenueShare, DEFAULT_PRICING.giftRevenueShare);
+    const songShare = sanitizeShare(j.songRevenueShare != null ? j.songRevenueShare : j.revenueShare, giftShare);
+    const out = {
+      ...DEFAULT_PRICING,
+      giftPrices: {},
+      enabled: { ...DEFAULT_PRICING.enabled, ...(j.enabled || {}) },
+      giftRevenueShare: giftShare,
+      songRevenueShare: songShare,
+      revenueShare: giftShare
+    };
+    out.songPrice = Math.max(MIN_INTERACTION_PRICE, Number(j.songPrice) || 0);
     if (typeof j.currency === 'string') out.currency = sanitizeCurrency(j.currency);
     const gp = {};
     for (const [k, v] of Object.entries(j.giftPrices || {})) {
       const n = Number(v);
-      if (String(k) && Number.isFinite(n) && n >= 0) gp[String(k).slice(0, 60)] = Math.round(n * 100) / 100;
+      if (String(k) && Number.isFinite(n) && n > 0) gp[String(k).slice(0, 60)] = Math.max(MIN_INTERACTION_PRICE, Math.round(n * 100) / 100);
     }
     out.giftPrices = gp;
     return out;
-  } catch { return { ...DEFAULT_PRICING, giftPrices: {}, enabled: { ...DEFAULT_PRICING.enabled } }; }
+  } catch {
+    return {
+      ...DEFAULT_PRICING,
+      giftPrices: {},
+      enabled: { ...DEFAULT_PRICING.enabled }
+    };
+  }
 }
 function writePricing(patch) {
   const cur = readPricing();
   const next = { ...cur, giftPrices: { ...cur.giftPrices }, enabled: { ...cur.enabled } };
-  // 平台抽成与币种由后台配置固定，DJ 端保存定价时一律原样保留，不接受修改
-  if (patch && patch.songPrice != null) next.songPrice = Math.max(0, Number(patch.songPrice) || 0);
+  // 平台抽成与币种由后台配置下发，DJ 端保存定价时一律原样保留，不接受修改
+  if (patch && patch.songPrice != null) {
+    const n = Number(patch.songPrice);
+    if (!Number.isFinite(n) || n < MIN_INTERACTION_PRICE) throw new Error(`点歌价格不得低于 ${MIN_INTERACTION_PRICE} 元`);
+    next.songPrice = Math.round(n * 100) / 100;
+  }
   if (patch && patch.giftPrices && typeof patch.giftPrices === 'object') {
     next.giftPrices = {};
     for (const [k, v] of Object.entries(patch.giftPrices)) {
       const n = Number(v);
-      if (String(k) && Number.isFinite(n) && n >= 0) next.giftPrices[String(k).slice(0, 60)] = Math.round(n * 100) / 100;
+      if (!String(k)) continue;
+      if (!Number.isFinite(n) || n < MIN_INTERACTION_PRICE) throw new Error(`礼物价格不得低于 ${MIN_INTERACTION_PRICE} 元`);
+      next.giftPrices[String(k).slice(0, 60)] = Math.round(n * 100) / 100;
     }
   }
   if (patch && patch.enabled && typeof patch.enabled === 'object') {
     if (typeof patch.enabled.gift === 'boolean') next.enabled.gift = patch.enabled.gift;
     if (typeof patch.enabled.song === 'boolean') next.enabled.song = patch.enabled.song;
   }
-  const tmp = PRICING_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, PRICING_FILE);
-  return next;
+  return persistPricing(next);
 }
 
 /* ── 礼物 / 点歌 收入流水（本地记账：观众送礼/点歌 → 按抽成比例结算给 DJ） ── */
@@ -177,14 +266,18 @@ function appendInteractionIncome(entry) {
   return entry;
 }
 function summarizeIncome(items, pricing) {
-  const share = Number(pricing && pricing.revenueShare) || 0;
-  const rate = Math.min(1, Math.max(0, 1 - share / 100));
+  const giftShare = sanitizeShare(pricing && pricing.giftRevenueShare != null ? pricing.giftRevenueShare : pricing && pricing.revenueShare, DEFAULT_PRICING.giftRevenueShare);
+  const songShare = sanitizeShare(pricing && pricing.songRevenueShare != null ? pricing.songRevenueShare : giftShare, giftShare);
+  const giftRate = Math.min(1, Math.max(0, 1 - giftShare / 100));
+  const songRate = Math.min(1, Math.max(0, 1 - songShare / 100));
+  const rateFor = kind => (kind === 'song' ? songRate : giftRate);
   let gross = 0, giftGross = 0, songGross = 0, djTotal = 0, platformTotal = 0;
   let giftDj = 0, songDj = 0;
   let giftCount = 0, songCount = 0;
   for (const it of Array.isArray(items) ? items : []) {
     const amt = Math.max(0, Number(it.amount) || 0);
     gross += amt;
+    const rate = rateFor(it.kind);
     const dj = Math.round(amt * rate * 100) / 100;
     if (it.kind === 'song') { songGross += amt; songCount++; songDj += dj; } else { giftGross += amt; giftCount++; giftDj += dj; }
     djTotal += dj;
@@ -193,11 +286,13 @@ function summarizeIncome(items, pricing) {
   return {
     items: (Array.isArray(items) ? items : []).slice(-200).reverse().map(it => {
       const amt = Math.max(0, Number(it.amount) || 0);
+      const rate = rateFor(it.kind);
       const dj = Math.round(amt * rate * 100) / 100;
       return {
         ...it,
         djShare: dj,
-        platformShare: Math.round((amt - dj) * 100) / 100
+        platformShare: Math.round((amt - dj) * 100) / 100,
+        revenueSharePct: it.kind === 'song' ? songShare : giftShare
       };
     }),
     totals: {
@@ -209,7 +304,9 @@ function summarizeIncome(items, pricing) {
       songDjShare: Math.round(songDj * 100) / 100,
       djShare: Math.round(djTotal * 100) / 100,
       platformShare: Math.round(platformTotal * 100) / 100,
-      revenueSharePct: share
+      giftRevenueSharePct: giftShare,
+      songRevenueSharePct: songShare,
+      revenueSharePct: giftShare
     }
   };
 }
@@ -452,6 +549,20 @@ function clearStaleLiveScreen(prev) {
   } catch {}
 }
 
+/** 首次读到有效现场曲目时，清掉上次会话遗留在屏幕上的另一首歌，避免旧歌词配当前播放状态。 */
+function clearMismatchedScreenForLive(live) {
+  if (!live || !live.title || isGenericTrackTitle(live.title)) return;
+  let tr = null;
+  try { tr = screen.read().track; } catch { tr = null; }
+  if (!tr || tr.active === false) return;
+  if (tr.mode && tr.mode !== 'deck') return;
+  if (trackTitlesCompatible(live.title, tr.title)) return;
+  try {
+    const saved = screen.update({ track: null });
+    sseBroadcast('screen', saved);
+  } catch {}
+}
+
 /** 跟踪现场来源/曲目变化：退出或切换软件时清理旧上屏缓存与前端去重缓存 */
 function noteLivePresence(payload) {
   const active = resolveActiveLivePayload(payload);
@@ -460,7 +571,12 @@ function noteLivePresence(payload) {
     const prev = livePresence;
     const lost = !!prev.source && !next;
     const switched = !!prev.source && !!next && next.source !== prev.source;
-    if (lost || switched) clearStaleLiveScreen(prev);
+    const switchedTrack = !!(prev.source && next && prev.source === next.source && prev.key && next.key && prev.key !== next.key);
+    if (lost || switched || switchedTrack) clearStaleLiveScreen(prev);
+    // 服务刚启动时先读到空态、随后才连上软件：首个有效现场曲目同样要清掉上次会话遗留的旧屏曲目
+    if (next && (!prev.source || switched || switchedTrack)) clearMismatchedScreenForLive(next);
+  } else if (next) {
+    clearMismatchedScreenForLive(next);
   }
   livePresence = {
     initialized: true,
@@ -493,6 +609,10 @@ function cleanLiveArtist(title, artist) {
   return { artist: a, title: t };
 }
 
+function describeSeratoConnection(s, rem) {
+  return describeSeratoConnectionBase(s, rem, { autoDisabled: Date.now() < remoteAutoDisabledUntil });
+}
+
 /** 组装「现场状态」（serato + rekordbox），供 SSE 与 /api/live 共用 */
 function buildLivePayload() {
   const s = serato.refresh();
@@ -502,31 +622,98 @@ function buildLivePayload() {
   ensureSeratoRemote().catch(() => {});
   const rem = seratoRemote.snapshot();
   const merged = { ...s, remote: rem };
+  // Remote 配对成功才算真正连接；旧窗口标题/进程检测只用于判断“软件是否运行”。
+  merged.connected = !!rem.connected;
   if (rem.connected) {
+    // Remote 已连上时，曲名/进度/双盘状态全部以 Remote 为准，不能再沿用窗口标题的旧来源标记。
+    merged.decks = rem.decks || [];
+    merged.selection = rem.selection || null;
+    merged.videoMixer = rem.videoMixer || null;
     const active = rem.deck && (rem.deck.ready || rem.deck.title || rem.deck.artist || rem.deck.file) ? rem.deck : null;
     if (active) {
       const cleaned = cleanLiveArtist(active.title, active.artist);
-      Object.assign(merged, { title: cleaned.title, artist: cleaned.artist, file: active.file || '', deck: active, deckIndex: rem.deckIndex, selection: rem.selection, decks: rem.decks });
+      Object.assign(merged, {
+        title: cleaned.title, artist: cleaned.artist, file: active.file || '', deck: active,
+        deckIndex: rem.deckIndex, trackSource: 'serato-remote', mode: 'serato-remote'
+      });
+    } else {
+      // 已连接但双盘都没有装歌：清空曲目，避免残留窗口标题或上一场的旧歌。
+      Object.assign(merged, {
+        title: '', artist: '', file: '', deck: null, deckIndex: 0,
+        trackSource: 'serato-remote', mode: 'serato-remote'
+      });
     }
-    merged.connected = true;
-    merged.running = true;
   }
   if (!merged.connected) {
     // 断线后不返回旧曲名/旧 Deck，避免切换软件时旧数据被当成当前播放
-    Object.assign(merged, { title: '', artist: '', file: '', windowTitle: '', deck: null, decks: [], deckIndex: 0, trackSource: 'none' });
+    Object.assign(merged, { title: '', artist: '', file: '', windowTitle: '', deck: null, decks: [], deckIndex: 0, trackSource: 'none', mode: 'detect-only', selection: null, videoMixer: null });
   }
+  merged.running = !!(s.running || rem.connected);
+  merged.processRunning = !!s.running;
+  merged.connection = describeSeratoConnection(s, rem);
   const rbState = rekordbox.refresh();
   // rekordbox 试用/订阅提醒等系统提示不能当曲目透出（否则前端会拿它去匹配本地音频报 no-deck-file）
   if (rbState && (isSystemNotice(rbState.title) || isSystemNotice(rbState.artist))) {
     try { Object.assign(rbState, { title: '', artist: '', deck: null, decks: [], deckIndex: 0, trackSource: 'none' }); } catch {}
   }
-  merged.playing = !!(merged.deck && Number(merged.deck.rate) > 0.15);
-  rbState.playing = !!(rbState.deck && Number(rbState.deck.rate) > 0.15);
+  // 与前端 LivePlayhead / 目标软件统一口径：任何非零播放速率（含轻微负向/低速）都算在播。
+  merged.playing = !!(merged.connected && merged.deck && Math.abs(Number(merged.deck.rate) || 0) > 0.001);
+  if (merged.connected) {
+    merged.playState = merged.playing ? 'playing' : 'paused';
+    merged.clockFreshness = 'fresh';
+    merged.clockStale = false;
+  }
+  rbState.playing = rbState.playState
+    ? rbState.playState === 'playing'
+    : !!(rbState.playing && rbState.clockFreshness !== 'stale');
   const payload = { serato: merged, rekordbox: rbState };
   const activeHit = pickActiveLive(payload);
   payload.activeSource = activeHit ? activeHit.source : '';
   noteLivePresence(payload);
+  payload.serverNow = Date.now();
   return payload;
+}
+
+const APP_VERSION = (() => { try { return require('../package.json').version || ''; } catch { return ''; } })();
+
+/** 统一现场健康快照：现场状态 + 曲库 + 队列 + 缓存 + 云端 + 内存/运行时长 */
+function collectHealthSnapshot(existingPayload) {
+  const live = existingPayload || buildLivePayload();
+  const m = process.memoryUsage();
+  const mem = { rssMb: Math.round(m.rss / 1048576), heapUsedMb: Math.round(m.heapUsed / 1048576), heapTotalMb: Math.round(m.heapTotal / 1048576) };
+  const recs = [...prepQueue.records.values()];
+  const prep = {
+    pending: prepQueue.items.length, running: !!prepQueue.running, total: recs.length,
+    queued: recs.filter(r => r.status === 'queued').length,
+    recognizing: recs.filter(r => r.status === 'recognizing').length,
+    ready: recs.filter(r => r.status === 'ready').length,
+    failed: recs.filter(r => r.status === 'failed').length
+  };
+  let localTotal = 0;
+  try { localTotal = library.list().length; } catch {}
+  let cacheStats = null;
+  try { cacheStats = recognitionCache.stats(); } catch {}
+  let rbLib = {}; try { rbLib = rekordboxLibrary.status(); } catch {}
+  let srLib = {}; try { srLib = seratoLibrary.status(); } catch {}
+  let cloudInfo = {};
+  try {
+    const mode = cloud.readConfig().mode;
+    cloudInfo = { mode, required: mode === 'cloud', loggedIn: !!cloud.readSession() };
+  } catch { cloudInfo = {}; }
+  return buildHealthSnapshot({
+    live,
+    version: APP_VERSION,
+    uptimeSec: Math.round(process.uptime()),
+    memory: mem,
+    localLibrary: { total: localTotal },
+    rekordboxLibrary: rbLib,
+    seratoLibrary: srLib,
+    prepQueue: prep,
+    recognition: { active: recognizeActive, max: MAX_RECOGNIZE, metrics: recognitionMetrics.stats() },
+    cache: cacheStats,
+    cloud: cloudInfo,
+    now: Date.now()
+  });
 }
 
 function startSseLoops() {
@@ -546,15 +733,30 @@ function startSseLoops() {
       const rd = payload.rekordbox && payload.rekordbox.deck;
       const key = JSON.stringify({
         sc: payload.serato && payload.serato.connected,
+        srun: payload.serato && payload.serato.running,
         srem: !!(payload.serato && payload.serato.remote && payload.serato.remote.connected),
+        sphase: (payload.serato && payload.serato.connection && payload.serato.connection.phase) || '',
+        sreason: (payload.serato && payload.serato.connection && payload.serato.connection.reason) || '',
         st: payload.serato && payload.serato.title,
         sa: payload.serato && payload.serato.artist,
         sp: sd ? sd.position : null,
         sr: sd ? sd.rate : null,
+        sdr: sd ? !!sd.ready : false,
+        sdk: payload.serato && Number.isInteger(payload.serato.deckIndex) ? payload.serato.deckIndex : null,
+        ssm: (payload.serato && payload.serato.selection && payload.serato.selection.selectionMode) || '',
+        ssr: (payload.serato && payload.serato.selection && payload.serato.selection.reason) || '',
         rc: payload.rekordbox && payload.rekordbox.connected,
         rt: payload.rekordbox && payload.rekordbox.title,
         ra: payload.rekordbox && payload.rekordbox.artist,
         rp: rd ? rd.position : null,
+        rm: !!(payload.rekordbox && payload.rekordbox.minimized),
+        rwe: !!(payload.rekordbox && payload.rekordbox.windowEmpty),
+        rpr: (payload.rekordbox && payload.rekordbox.probeReason) || '',
+        rps: (payload.rekordbox && payload.rekordbox.probeStatus) || '',
+        rh: !!(payload.rekordbox && payload.rekordbox.holding),
+        rpst: (payload.rekordbox && payload.rekordbox.playState) || '',
+        rcf: (payload.rekordbox && payload.rekordbox.clockFreshness) || '',
+        rtp: payload.rekordbox && payload.rekordbox.deck ? payload.rekordbox.deck.transportPlaying : null,
         as: payload.activeSource || ''
       });
       if (key !== sseLastLiveKey) {
@@ -580,6 +782,8 @@ function stopSseLoopsIfIdle() {
 const MAX_UPLOAD = 300 * 1024 * 1024; // 300MB
 const MAX_RECOGNIZE = 2;              // 同时最多两个识别任务，避免打爆内存/带宽
 let recognizeActive = 0;
+// 同一首现场曲目正在识别时，后续请求直接复用同一个结果，避免重复提交远程任务触发 busy
+const liveRecognizeInflight = new Map();
 
 /** 服务端任务是 task id 的唯一真源；本地只持久化幂等键映射。 */
 let recognitionService = null;
@@ -651,6 +855,7 @@ function saveRemoteAutoState() {
 let remoteAutoDisabledUntil = loadRemoteAutoState();
 let remoteStarting = false;
 let remoteFailAt = 0;
+let lastSeratoReconnectAt = 0;
 const REMOTE_RETRY_MS = 15000;    // 启动失败冷却，避免频繁重试
 
 /** 检测到 Serato 在运行时，确保 RemoteServer + mDNS 广播已启动 */
@@ -740,8 +945,51 @@ const medleyStudio304 = require('./medley-studio304.cjs').createMedleyStudio304(
 });
 const screen = makeScreen(config.DATA_DIR);
 const trackBindings = makeTrackBindings(config.DATA_DIR);
+const liveOffsets = makeLiveOffsets(config.DATA_DIR);
+const rekordboxLibrary = createRekordboxLibrary();
+const seratoLibrary = createSeratoLibrary();
 const songbook = makeSongbook(config.DATA_DIR, projects, { library });
 const cloud = makeCloud(config.DATA_DIR);
+let pricingCloudSyncAt = 0;
+let pricingCloudSyncPromise = null;
+/** 从云端公开配置同步礼物 / 点歌平台分成比例（后台可配置，客户端只读缓存） */
+async function syncPricingFromCloud(force = false) {
+  try {
+    const cfg = cloud.readConfig();
+    if (!cfg.baseUrl) return readPricing();
+    if (!force && Date.now() - pricingCloudSyncAt < 15000) return readPricing();
+    if (pricingCloudSyncPromise) return pricingCloudSyncPromise;
+    pricingCloudSyncPromise = (async () => {
+      try {
+        const d = await cloud.request('GET', 'yinshu/config/index', {
+          token: null, needAid: false, query: { aid: cfg.aid || undefined }, timeoutMs: 5000
+        });
+        const c = (d && d.config) || {};
+        const cur = readPricing();
+        const gs = sanitizeShare(c.gift_revenue_share, cur.giftRevenueShare);
+        const ss = sanitizeShare(c.song_revenue_share, cur.songRevenueShare);
+        if (gs !== cur.giftRevenueShare || ss !== cur.songRevenueShare) {
+          const next = {
+            ...cur,
+            giftPrices: { ...cur.giftPrices },
+            enabled: { ...cur.enabled },
+            giftRevenueShare: gs,
+            songRevenueShare: ss,
+            revenueShare: gs
+          };
+          persistPricing(next);
+        }
+      } catch (e) {
+        // 云端不可达时继续使用本地缓存的比例
+      } finally {
+        pricingCloudSyncAt = Date.now();
+        pricingCloudSyncPromise = null;
+      }
+    })();
+    await pricingCloudSyncPromise;
+  } catch (e) { /* 保持本地定价 */ }
+  return readPricing();
+}
 let hostStateCache = { at: 0, key: '', data: null };
 let hostStateInflight = null;
 const rechargeStatusCache = new Map();
@@ -761,6 +1009,380 @@ const castStore = makeCastStore(config.DATA_DIR);
 const hls = makeHls(config.DATA_DIR, { ffmpeg: audio.locate(config.readConfig().app).ffmpeg });
 const setlist = makeSetlist(config.DATA_DIR);
 const referenceStore = lyricReference.makeReferenceStore(config.DATA_DIR);
+
+/* ── 云端素材下载到本地（P0：播放只读本地；P1：4K 兼容处理 + 可选 1080p）── */
+const MATERIAL_PART_DIR = path.join(config.DATA_DIR, 'material-parts');
+fs.mkdirSync(MATERIAL_PART_DIR, { recursive: true });
+const materialDownloadJobs = new Map();
+const materialDownloadQueue = [];
+let materialDownloadActive = 0;
+const MATERIAL_DOWNLOAD_CONCURRENCY = 2;
+const materialProxyJobs = new Map();
+const materialProxyQueue = [];
+let materialProxyActive = 0;
+
+function materialCloudReady() {
+  return cloud.readConfig().mode === 'cloud' && !!cloud.readSession();
+}
+function resolveCloudAssetUrl(u) {
+  const urlStr = String(u || '').trim();
+  if (!urlStr) return '';
+  if (/^https?:\/\//i.test(urlStr)) return urlStr;
+  const cfg = cloud.readConfig();
+  const base = String(cfg.baseUrl || 'https://cs.vduola.cn').replace(/\/+$/, '');
+  return urlStr.startsWith('/') ? base + urlStr : base + '/' + urlStr;
+}
+function cloudRowPrice(row) {
+  const p = row && row.price_credits != null ? row.price_credits : (row && row.price);
+  return Math.max(0, Number(p) || 0);
+}
+function cloudRowOwned(row) {
+  return !!(row && (row.owned || cloudRowPrice(row) <= 0));
+}
+function materialJobInfo(job) {
+  if (!job) return null;
+  return {
+    status: job.status,
+    progress: Number(job.progress) || 0,
+    received: Number(job.received) || 0,
+    total: Number(job.total) || 0,
+    stage: job.stage || '',
+    error: job.error || '',
+    startedAt: Number(job.startedAt) || 0,
+    finishedAt: Number(job.finishedAt) || 0
+  };
+}
+function materialJobFor(id) {
+  return materialDownloadJobs.get(id) || null;
+}
+function proxyJobFor(id) {
+  return materialProxyJobs.get(id) || null;
+}
+function dropMaterialJob(id) {
+  const dl = materialDownloadJobs.get(id);
+  if (dl) {
+    dl.cancelled = true;
+    try { dl.controller && dl.controller.abort(); } catch {}
+    materialDownloadJobs.delete(id);
+  }
+  const px = materialProxyJobs.get(id);
+  if (px) {
+    px.cancelled = true;
+    materialProxyJobs.delete(id);
+  }
+}
+function safeMaterialId(id) {
+  return String(id || '').replace(/[^a-z0-9._-]/gi, '_');
+}
+function materialPartPath(id) {
+  return path.join(MATERIAL_PART_DIR, safeMaterialId(id) + '.part');
+}
+function cloudAssetExt(row) {
+  const raw = String((row && (row.file_url || row.fileUrl || row.download_url || row.url)) || '').trim();
+  if (!raw) return '';
+  let p = raw.split('?')[0].split('#')[0];
+  try { p = new URL(raw, 'http://local').pathname; } catch {}
+  const ext = path.extname(p).toLowerCase();
+  return /^\.[a-z0-9]{2,5}$/.test(ext) ? ext : '';
+}
+function materialImageExt(row) {
+  const ext = cloudAssetExt(row);
+  return ['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif'].includes(ext) ? ext : '';
+}
+
+function enqueueMaterialDownload(id, row, opts = {}) {
+  const key = String(id || '').trim();
+  if (!key || !row) return null;
+  if (!opts.force && materials.fileOf(key)) {
+    const done = {
+      id: key, status: 'ready', progress: 100, received: 0, total: 0,
+      stage: '已在本地', error: '', startedAt: Date.now(), finishedAt: Date.now()
+    };
+    materialDownloadJobs.set(key, done);
+    return done;
+  }
+  const existing = materialDownloadJobs.get(key);
+  if (existing && (existing.status === 'downloading' || existing.status === 'queued')) return existing;
+  const job = {
+    id: key, status: 'queued', progress: 0, received: 0, total: 0,
+    stage: '排队下载', error: '', startedAt: Date.now(), finishedAt: 0,
+    controller: new AbortController(),
+    row: { ...row }, opts: { ...opts }
+  };
+  materialDownloadJobs.set(key, job);
+  materialDownloadQueue.push(key);
+  pumpMaterialDownloads();
+  return job;
+}
+
+function pumpMaterialDownloads() {
+  while (materialDownloadActive < MATERIAL_DOWNLOAD_CONCURRENCY && materialDownloadQueue.length) {
+    const id = materialDownloadQueue.shift();
+    const job = materialDownloadJobs.get(id);
+    if (!job || job.status !== 'queued') continue;
+    materialDownloadActive++;
+    job.status = 'downloading';
+    job.stage = '连接云端素材';
+    job.startedAt = Date.now();
+    runMaterialDownload(job)
+      .catch(e => {
+        job.status = 'error';
+        job.error = (e && e.message) || '下载失败';
+        job.stage = '下载失败';
+        job.finishedAt = Date.now();
+      })
+      .finally(() => {
+        materialDownloadActive = Math.max(0, materialDownloadActive - 1);
+        pumpMaterialDownloads();
+      });
+  }
+}
+
+async function downloadCloudFileToPart(url, partPath, job) {
+  let existing = 0;
+  try { existing = fs.statSync(partPath).size; } catch {}
+  const headers = {};
+  if (existing > 0) headers.Range = `bytes=${existing}-`;
+  const signal = job.controller && job.controller.signal;
+  let resp = await fetch(url, { headers, signal });
+  if (resp.status === 416 && existing > 0) {
+    // 本地断点文件已经失效或比云端文件更长，删掉重下
+    try { fs.unlinkSync(partPath); } catch {}
+    existing = 0;
+    resp = await fetch(url, { signal });
+  }
+  if (!resp.ok && resp.status !== 206) {
+    throw new Error('云端素材下载失败（HTTP ' + resp.status + '）');
+  }
+  if (!resp.body) throw new Error('云端未返回文件内容');
+  const append = resp.status === 206 && existing > 0;
+  if (!append) existing = 0;
+  let total = 0;
+  if (resp.status === 206) {
+    const m = /bytes\s+\d+-\d+\/(\d+)/i.exec(resp.headers.get('content-range') || '');
+    if (m) total = Number(m[1]) || 0;
+  }
+  if (!total) total = Number(resp.headers.get('content-length')) || 0;
+  job.received = existing;
+  job.total = total || Number(job.total) || 0;
+  job.progress = job.total ? Math.min(99, Math.floor(job.received / job.total * 100)) : 0;
+  job.stage = append ? '断点续传中' : '下载中';
+  const progress = new Transform({
+    transform(chunk, enc, cb) {
+      job.received += chunk.length;
+      if (job.total) job.progress = Math.min(99, Math.floor(job.received / job.total * 100));
+      cb(null, chunk);
+    }
+  });
+  await pipeline(Readable.fromWeb(resp.body), progress, fs.createWriteStream(partPath, { flags: append ? 'a' : 'w' }));
+  const got = fs.existsSync(partPath) ? fs.statSync(partPath).size : 0;
+  if (job.total && got < job.total) {
+    throw new Error('下载不完整，已保留断点（' + got + '/' + job.total + ' 字节）');
+  }
+  job.received = got;
+  job.total = got;
+  job.progress = 99;
+  return got;
+}
+
+async function runMaterialDownload(job) {
+  const id = job.id;
+  const row = job.row || {};
+  const safe = safeMaterialId(id);
+  const partPath = materialPartPath(id);
+  let tmpOut = '';
+  let createdFinal = '';
+  let createdThumb = '';
+  try {
+    const target = resolveCloudAssetUrl(row.file_url || row.fileUrl || row.download_url || row.url || '');
+    if (!target) throw new Error('云端素材缺少下载地址');
+    await downloadCloudFileToPart(target, partPath, job);
+    if (job.cancelled) throw new Error('下载已取消');
+    job.stage = '检查视频兼容性';
+
+    const ext = materialImageExt(row);
+    const old = materials.find(id);
+    const oldFile = old && old.custom ? old.file : '';
+    const oldThumb = old && old.custom ? old.thumb : '';
+
+    if (ext) {
+      // 图片素材无需转码
+      const outExt = ext === '.jpeg' ? '.jpg' : ext;
+      const finalName = safe + outExt;
+      const finalPath = path.join(materials.DIR, finalName);
+      fs.copyFileSync(partPath, finalPath);
+      try { fs.unlinkSync(partPath); } catch {}
+      if (oldFile && oldFile !== finalName) { try { fs.unlinkSync(path.join(materials.DIR, oldFile)); } catch {} }
+      materials.clearLocalVariant(id);
+      const item = materials.addCloudLocal({
+        id, title: row.title || id, seconds: Number(row.seconds) || 5,
+        width: Number(row.width) || 0, height: Number(row.height) || 0,
+        badge: '云端素材', zone: row.category || row.zone || 'cloud',
+        price: cloudRowPrice(row), style: row.style || '',
+        file: finalName, thumb: finalName
+      });
+      job.material = item;
+      job.status = 'ready';
+      job.progress = 100;
+      job.stage = '已下载到本地';
+      job.finishedAt = Date.now();
+      return;
+    }
+
+    const ff = audio.locate(config.readConfig().app);
+    if (!ff.ffmpeg || !ff.ffprobe) throw new Error('缺少 ffmpeg/ffprobe，无法完成素材兼容处理');
+    const assetExt = cloudAssetExt(row) || '.mp4';
+    tmpOut = path.join(materials.DIR, safe + '.out-' + Date.now() + '.mp4');
+    // 直接以断点文件作为输入，失败时保留 .part 供续传；成功后删除
+    const out = await materialMedia.normalizeToMp4(ff.ffmpeg, ff.ffprobe, partPath, tmpOut, {
+      ext: assetExt
+    });
+    if (job.cancelled) throw new Error('下载已取消');
+    const finalName = safe + '.mp4';
+    const finalPath = path.join(materials.DIR, finalName);
+    try { if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath); } catch {}
+    fs.renameSync(tmpOut, finalPath);
+    tmpOut = '';
+    createdFinal = finalPath;
+    try { fs.unlinkSync(partPath); } catch {}
+
+    job.stage = '生成缩略图';
+    const thumbName = safe + '.jpg';
+    const thumbPath = path.join(materials.DIR, thumbName);
+    let hasThumb = false;
+    try {
+      hasThumb = await materialMedia.makeThumb(ff.ffmpeg, finalPath, thumbPath);
+      if (hasThumb) createdThumb = thumbPath;
+    } catch { hasThumb = false; }
+
+    if (oldFile && oldFile !== finalName) { try { fs.unlinkSync(path.join(materials.DIR, oldFile)); } catch {} }
+    if (oldThumb && oldThumb !== thumbName && oldThumb !== (hasThumb ? thumbName : '')) {
+      try { fs.unlinkSync(path.join(materials.DIR, oldThumb)); } catch {}
+    }
+    if (job.cancelled) throw new Error('下载已取消');
+    materials.clearLocalVariant(id);
+    const item = materials.addCloudLocal({
+      id,
+      title: row.title || id,
+      seconds: out.duration || Number(row.seconds) || 1,
+      width: out.width || 0,
+      height: out.height || 0,
+      codec: 'h264',
+      fps: out.info && out.info.videoFps,
+      badge: '云端素材',
+      zone: row.category || row.zone || 'cloud',
+      price: cloudRowPrice(row),
+      style: row.style || '',
+      file: finalName,
+      thumb: hasThumb ? thumbName : '',
+      proxyFile: ''
+    });
+    job.material = item;
+    job.action = out.action;
+    job.reason = out.reason;
+    job.status = 'ready';
+    job.progress = 100;
+    job.stage = '已下载到本地';
+    job.finishedAt = Date.now();
+  } catch (e) {
+    job.status = 'error';
+    job.error = (e && e.message) || '下载失败';
+    job.stage = '下载失败';
+    job.finishedAt = Date.now();
+    if (tmpOut) { try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch {} }
+    if (job.cancelled) {
+      job.status = 'cancelled';
+      job.error = '已取消';
+      job.stage = '已取消';
+      if (createdFinal) { try { fs.unlinkSync(createdFinal); } catch {} }
+      if (createdThumb) { try { fs.unlinkSync(createdThumb); } catch {} }
+      try { if (fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch {}
+      return;
+    }
+    // .part 保留用于断点续传，不在这里删除
+  }
+}
+
+function enqueueMaterialProxy(id) {
+  const key = String(id || '').trim();
+  const existing = materialProxyJobs.get(key);
+  if (existing && (existing.status === 'generating' || existing.status === 'queued')) return existing;
+  const m = materials.find(key);
+  const src = materials.fileOf(key);
+  if (!m || !src) {
+    const e = new Error('请先把素材下载到本地');
+    e.code = 'not-local';
+    throw e;
+  }
+  const h = Number(m.height) || 0;
+  const w = Number(m.width) || 0;
+  if ((h > 0 && h <= 1080) && (w <= 1920)) {
+    const e = new Error('该素材已是 1080p 及以下，无需生成流畅版');
+    e.code = 'not-4k';
+    throw e;
+  }
+  if (materials.fileOf(key, { quality: '1080p' })) {
+    const done = { id: key, status: 'ready', progress: 100, stage: '已生成', error: '', startedAt: Date.now(), finishedAt: Date.now() };
+    materialProxyJobs.set(key, done);
+    return done;
+  }
+  const job = { id: key, status: 'queued', progress: 0, stage: '排队生成 1080p', error: '', startedAt: Date.now(), finishedAt: 0 };
+  materialProxyJobs.set(key, job);
+  materialProxyQueue.push(key);
+  pumpMaterialProxies();
+  return job;
+}
+
+function pumpMaterialProxies() {
+  if (materialProxyActive > 0) return;
+  while (materialProxyQueue.length) {
+    const id = materialProxyQueue.shift();
+    const job = materialProxyJobs.get(id);
+    if (!job || job.status !== 'queued') continue;
+    materialProxyActive++;
+    job.status = 'generating';
+    job.stage = '生成 1080p 流畅版';
+    job.startedAt = Date.now();
+    runMaterialProxy(job)
+      .catch(e => {
+        job.status = 'error';
+        job.error = (e && e.message) || '生成失败';
+        job.stage = '生成失败';
+        job.finishedAt = Date.now();
+      })
+      .finally(() => {
+        materialProxyActive = Math.max(0, materialProxyActive - 1);
+        pumpMaterialProxies();
+      });
+    break;
+  }
+}
+
+async function runMaterialProxy(job) {
+  const id = job.id;
+  const src = materials.fileOf(id);
+  if (!src) throw new Error('原素材文件缺失，无法生成流畅版');
+  const ff = audio.locate(config.readConfig().app);
+  if (!ff.ffmpeg || !ff.ffprobe) throw new Error('缺少 ffmpeg/ffprobe，无法生成 1080p');
+  const safe = safeMaterialId(id);
+  const finalName = safe + '-1080.mp4';
+  const finalPath = path.join(materials.DIR, finalName);
+  const tmpOut = path.join(materials.DIR, safe + '-1080.out-' + Date.now() + '.mp4');
+  try {
+    const out = await materialMedia.make1080Proxy(ff.ffmpeg, ff.ffprobe, src, tmpOut);
+    if (job.cancelled) throw new Error('已取消');
+    try { if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath); } catch {}
+    fs.renameSync(tmpOut, finalPath);
+    materials.setLocalVariant(id, '1080p', { file: finalName, width: out.width, height: out.height });
+    job.material = materials.list().find(x => x.id === id) || null;
+    job.status = 'ready';
+    job.progress = 100;
+    job.stage = '1080p 已就绪';
+    job.finishedAt = Date.now();
+  } finally {
+    try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch {}
+  }
+}
 
 /* ---------- 外接 U 盘 / 移动硬盘：默认自动检测 + 自动扫描进曲库 ---------- */
 const externalScanState = {
@@ -936,11 +1558,34 @@ const recognitionCache = makeCache(config.DATA_DIR, {
   audioExists: id => !!(projects.findAudio(id) || audioStore.has(id))
 });
 const recognitionHistory = makeHistory(config.DATA_DIR);
+const recognitionMetrics = createRecognitionMetrics();
 
 // 每次启动生成一次会话 Token：页面拿到 HttpOnly Cookie，重启后旧页面会 401 并自动刷新
 const SESSION_TOKEN = auth.newToken();
 // 手机祝福页专用 token：只允许看大屏状态/发祝福，不能调用主应用接口
 const GUEST_TOKEN = auth.newToken();
+
+// 外部控制桥（Stream Deck / 快捷脚本）专用 Key：只允许调用 /api/control/action，不能读取曲库或工程
+const CONTROL_KEY_FILE = path.join(config.DATA_DIR, 'control-key.json');
+let CONTROL_KEY = '';
+function loadControlKey() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(CONTROL_KEY_FILE, 'utf8'));
+    if (raw && typeof raw.key === 'string' && raw.key.length >= 16) return raw.key;
+  } catch {}
+  const key = crypto.randomBytes(18).toString('hex');
+  try {
+    fs.mkdirSync(path.dirname(CONTROL_KEY_FILE), { recursive: true });
+    fs.writeFileSync(CONTROL_KEY_FILE, JSON.stringify({ key, createdAt: Date.now() }, null, 2));
+  } catch (e) { console.warn('[control] 写入控制 Key 失败:', e && e.message); }
+  return key;
+}
+CONTROL_KEY = loadControlKey();
+function checkControlKey(req, url) {
+  const provided = String(req.headers['x-yinshu-control-key'] || url.searchParams.get('key') || '');
+  if (!provided || !CONTROL_KEY || provided.length !== CONTROL_KEY.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(CONTROL_KEY)); } catch { return false; }
+}
 
 /** 把工程里的音频重新登记到内存（服务重启后仍可播放/导出） */
 function dirBytes(dir) {
@@ -1157,6 +1802,55 @@ function findLibrarySongByTitle(title, durationMs, artist) {
   _librarySongMatchCache.set(cacheKey, { stamp, item: best });
   return best || null;
 }
+function isGenericTrackTitle(title) {
+  const prof = trackTitleProfile(title);
+  return !prof.full || prof.full.length < 2 || !prof.lead || prof.lead.length < 2
+    || /音术dj音乐学院|dj音乐学院|未知艺术家|unknownartist|unknown/.test(prof.lead);
+}
+function trackTitlesCompatible(a, b) {
+  const pa = trackTitleProfile(a);
+  const pb = trackTitleProfile(b);
+  const xs = [pa.full, pa.core, pa.lead].filter(x => x && x.length >= 2);
+  const ys = [pb.full, pb.core, pb.lead].filter(x => x && x.length >= 2);
+  for (const x of xs) {
+    for (const y of ys) {
+      if (x === y) return true;
+      if (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x))) return true;
+    }
+  }
+  return false;
+}
+/** 绑定必须真的属于当前曲目；对不上就丢弃，不能再拿当前 trackKey 强行包装。 */
+function bindingMatchesTarget(target, binding) {
+  if (!target || !binding) return false;
+  const targetFile = target.file || '';
+  const bindingPath = binding.path || '';
+  if (targetFile && bindingPath && !sameTrackPath(targetFile, bindingPath)) return false;
+  if (target.songId && binding.songId && target.songId !== binding.songId) {
+    if (!targetFile || !bindingPath || !sameTrackPath(targetFile, bindingPath)) return false;
+  }
+  if (targetFile) {
+    const song = findLibraryByPath(targetFile);
+    if (song && song.projectId && binding.projectId && song.projectId !== binding.projectId) return false;
+    if (binding.projectId) {
+      const p = projects.load(binding.projectId);
+      if (p && projectOwnedByOtherFile(p, targetFile)) return false;
+    }
+    if (!bindingPath) {
+      const comparableSong = song || (target.songId ? library.get(target.songId) : null);
+      if (comparableSong && comparableSong.projectId && binding.projectId && comparableSong.projectId !== binding.projectId) return false;
+      if (!comparableSong && target.title && binding.title && !trackTitlesCompatible(target.title, binding.title)) return false;
+    }
+  } else if (target.songId) {
+    const song = library.get(target.songId);
+    if (song && song.projectId && binding.projectId && song.projectId !== binding.projectId) return false;
+  }
+  return true;
+}
+function findBindingForProject(projectId) {
+  if (!projectId) return null;
+  return trackBindings.list().find(b => b && b.projectId === projectId) || null;
+}
 const _probeDurationCache = new Map();
 async function probeAudioDurationMs(file) {
   const abs = path.resolve(file);
@@ -1176,6 +1870,7 @@ async function probeAudioDurationMs(file) {
   return ms;
 }
 
+const _localAudioListCache = { at: 0, rootsKey: '', files: [] };
 function collectLocalAudioFiles(extraRoots = []) {
   const roots = new Set();
   const addRoot = r => {
@@ -1191,6 +1886,10 @@ function collectLocalAudioFiles(extraRoots = []) {
     for (const r of (Array.isArray(lib.roots) ? lib.roots : [])) addRoot(r);
   } catch {}
   for (const r of extraRoots) addRoot(r);
+  const rootsKey = [...roots].sort().join('|');
+  if (_localAudioListCache.files.length && _localAudioListCache.rootsKey === rootsKey && Date.now() - _localAudioListCache.at < 15000) {
+    return _localAudioListCache.files.map(f => ({ ...f }));
+  }
   const audioExt = new Set(['.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg', '.wma', '.aiff', '.ape']);
   const skipDirs = new Set(['node_modules', '.git', '$recycle.bin', 'system volume information', 'appdata', 'windows', 'program files', 'program files (x86)']);
   const out = [];
@@ -1221,6 +1920,11 @@ function collectLocalAudioFiles(extraRoots = []) {
     }
   };
   for (const r of roots) walk(r, 0);
+  if (out.length) {
+    _localAudioListCache.at = Date.now();
+    _localAudioListCache.rootsKey = rootsKey;
+    _localAudioListCache.files = out.map(f => ({ ...f }));
+  }
   return out;
 }
 
@@ -1235,12 +1939,51 @@ async function findLocalAudioByTrack({ title, artist, durationMs, extraFile } = 
   if (extraFile) {
     try { if (fs.statSync(extraFile).isFile()) return { file: path.resolve(extraFile), durationMs: Number(durationMs) || 0, reason: 'given' }; } catch {}
   }
+  // 优先查 rekordbox master.db / OneLibrary / XML：直接按原路径与 U 盘换盘符后的相对路径解析，
+  // 比扫描桌面/音乐目录更准，也避免“只识别到标题”就报 no-deck-file。
+  try {
+    const rbHit = rekordboxLibrary.lookup({ title, artist, durationMs });
+    if (rbHit && rbHit.exists && rbHit.resolvedFile) {
+      try {
+        const st = fs.statSync(rbHit.resolvedFile);
+        if (st.isFile() && st.size > 0 && st.size <= MAX_UPLOAD) {
+          return {
+            file: path.resolve(rbHit.resolvedFile),
+            durationMs: Number(rbHit.durationMs) || Number(durationMs) || 0,
+            reason: 'rekordbox-library',
+            libraryTitle: rbHit.title || '',
+            libraryArtist: rbHit.artist || '',
+            librarySource: rbHit.source || ''
+          };
+        }
+      } catch {}
+    }
+  } catch {}
+  // Serato 4/5 曲库：只读 master.sqlite，按 portable_id 相对路径在当前卷重定位；U 盘换盘符同样适用。
+  try {
+    const srHit = seratoLibrary.lookup({ title, artist, durationMs, file: extraFile });
+    if (srHit && srHit.exists && srHit.resolvedFile) {
+      try {
+        const st = fs.statSync(srHit.resolvedFile);
+        if (st.isFile() && st.size > 0 && st.size <= MAX_UPLOAD) {
+          return {
+            file: path.resolve(srHit.resolvedFile),
+            durationMs: Number(srHit.durationMs) || Number(durationMs) || 0,
+            reason: 'serato-library',
+            libraryTitle: srHit.title || '',
+            libraryArtist: srHit.artist || '',
+            librarySource: srHit.source || ''
+          };
+        }
+      } catch {}
+    }
+  } catch {}
   const dur = Math.max(0, Number(durationMs) || 0);
   const titleN = normTrackText(title || '');
   const artistN = normTrackText(artist || '');
   const genericTitle = !titleN || titleN.length < 2 || /音术dj音乐学院|dj音乐学院|未知艺术家|unknownartist|unknown/.test(titleN);
   const knownDur = new Map();
-  const files = collectLocalAudioFiles();
+  const files = collectLocalAudioFiles().map(f => ({ ...f }));
   // 曲库已扫描条目补齐音频标签（很多文件名是随机串，曲名/歌手只在 ID3 / M4A 标签里）
   const libByPath = new Map();
   try {
@@ -1387,7 +2130,8 @@ function getLiveTrackInfo(preferredSource) {
     let rb = {};
     try { rb = rekordbox.refresh() || {}; } catch { rb = {}; }
     const active = !!(rb.running && rb.connected);
-    const state = Object.assign({}, rb, { playing: !!(rb.playing || (rb.deck && Number(rb.deck.rate) > 0.15)) });
+    const playState = String(rb.playState || (rb.playing ? 'playing' : (rb.connected ? 'paused' : 'unknown')));
+    const state = Object.assign({}, rb, { playState, playing: playState === 'playing' });
     noteLiveActivity('rekordbox', state);
     if (!active || !(rb.title || rb.artist)) return { active, info: null, state };
     if (isSystemNotice(rb.title) || isSystemNotice(rb.artist)) {
@@ -1398,16 +2142,30 @@ function getLiveTrackInfo(preferredSource) {
       active: true,
       state,
       info: {
-        source: 'live', remote: false, connected: true, sourceApp: 'rekordbox',
+        source: 'live', remote: false, connected: true, sourceApp: 'rekordbox', running: !!rb.running,
         title: String(rb.title || '').trim(),
         artist: String(rb.artist || '').trim(),
         file: '',
         deckIndex: 0,
         position: Number(rb.deck && rb.deck.position) || 0,
         rate: Number(rb.deck && rb.deck.rate) || 0,
+        playState,
+        clockFreshness: rb.clockFreshness || '',
+        clockAgeMs: rb.clockAgeMs == null ? null : Number(rb.clockAgeMs),
+        positionObservedAt: Number(rb.clockObservedAt) || 0,
+        transportObservedAt: Number(rb.deck && rb.deck.transportAt) || 0,
         positionAt: Number(rb.deck && rb.deck.positionAt) || 0,
         durationMs: rb.deck && rb.deck.duration ? Math.round(Number(rb.deck.duration) * 1000) : 0,
-        ready: true
+        ready: true,
+        minimized: !!rb.minimized,
+        holding: !!rb.holding,
+        windowEmpty: !!rb.windowEmpty,
+        windowEmptyTip: rb.windowEmptyTip || '',
+        permissionHint: !!rb.permissionHint,
+        permissionTip: rb.permissionTip || '',
+        probeStatus: rb.probeStatus || '',
+        probeReason: rb.probeReason || '',
+        scanError: !!rb.scanError
       }
     };
   };
@@ -1420,23 +2178,32 @@ function getLiveTrackInfo(preferredSource) {
     if (rem.connected) {
       const deck = rem.deck && (rem.deck.ready || rem.deck.title || rem.deck.artist || rem.deck.file) ? rem.deck : null;
       if (deck) {
+        // 与 /api/live 使用同一套清洗规则：Serato 的 Title 常是「歌手 - 歌名」或带站点标签，
+        // 识别/匹配歌词前必须先拆出干净的 title/artist，否则 /api/track/current 会拿脏标题匹配不到工程。
+        const cleaned = cleanLiveArtist(deck.title, deck.artist);
+        const rate = Number(deck.rate) || 0;
+        const playing = Math.abs(rate) > 0.001;
         const state = {
-          running: true, connected: true, title: deck.title || '', artist: deck.artist || '',
-          deck, playing: Number(deck.rate) > 0.15
+          running: true, connected: true, title: cleaned.title, artist: cleaned.artist,
+          deck: { ...deck, title: cleaned.title, artist: cleaned.artist }, playing,
+          playState: playing ? 'playing' : 'paused', trackSource: 'serato-remote'
         };
         noteLiveActivity('serato', state);
-        if (deck.title || deck.artist || deck.file) {
+        if (cleaned.title || cleaned.artist || deck.file) {
           return {
             active: true,
             state,
             info: {
               source: 'live', remote: true, connected: true, sourceApp: 'serato',
-              title: String(deck.title || '').trim(),
-              artist: String(deck.artist || '').trim(),
+              trackSource: 'serato-remote',
+              title: cleaned.title || '',
+              artist: cleaned.artist || '',
               file: String(deck.file || '').trim(),
               deckIndex: Number.isInteger(rem.deckIndex) ? rem.deckIndex : 0,
               position: Number(deck.position) || 0,
-              rate: Number(deck.rate) || 0,
+              rate,
+              playing,
+              playState: playing ? 'playing' : 'paused',
               positionAt: Number(deck.positionAt) || 0,
               ready: !!deck.ready
             }
@@ -1444,12 +2211,17 @@ function getLiveTrackInfo(preferredSource) {
         }
         return { active, info: null, state };
       }
+      // 已连接但双盘都没有装歌：不返回任何窗口标题旧数据
+      return { active, info: null, state: { running: true, connected: true, title: '', artist: '', deck: null, playing: false, playState: 'paused', trackSource: 'serato-remote' } };
     }
     const deck = s.deck && typeof s.deck === 'object' ? s.deck : {};
     // 只有进程仍在运行且已连接时才返回窗口标题曲目；退出后 history 兜底已取消
     if (s.running && s.connected) {
-      const title = String(s.title || deck.title || '').trim();
-      const artist = String(s.artist || deck.artist || '').trim();
+      const rawTitle = String(s.title || deck.title || '').trim();
+      const rawArtist = String(s.artist || deck.artist || '').trim();
+      const cleaned = cleanLiveArtist(rawTitle, rawArtist);
+      const title = cleaned.title;
+      const artist = cleaned.artist;
       const file = String(deck.file || s.file || '').trim();
       const state = Object.assign({}, s, {
         title, artist,
@@ -1513,6 +2285,417 @@ function bindingWithReady(binding, key) {
     lineCount
   };
 }
+// 双盘预准备：只做本地曲库/已识别工程匹配，供切盘前预取歌词；不直接发起远程识别。
+function matchDeckPreparation(d, source = 'serato') {
+  const rawTitle = String((d && d.title) || '').trim();
+  const rawArtist = String((d && d.artist) || '').trim();
+  const cleaned = cleanLiveArtist(rawTitle, rawArtist);
+  let title = String(cleaned.title || rawTitle || '').trim();
+  let artist = String(cleaned.artist || '').trim();
+  let file = String((d && d.file) || '').trim();
+  let durationMs = Number(d && d.durationMs) || Math.round((Number(d && d.duration) || 0) * 1000);
+  let libraryNote = '';
+  let libraryMatched = null;
+  // 读盘软件只读到标题/歌手或文件路径失效：先查 rekordbox 曲库，再查 Serato master.sqlite 定位真实音频。
+  if (!file && (title || artist)) {
+    const lookupChain = source === 'rekordbox'
+      ? [{ kind: 'rekordbox', fn: () => rekordboxLibrary.lookup({ title, artist, durationMs }) }, { kind: 'serato', fn: () => seratoLibrary.lookup({ title, artist, durationMs }) }]
+      : [{ kind: 'serato', fn: () => seratoLibrary.lookup({ title, artist, durationMs }) }, { kind: 'rekordbox', fn: () => rekordboxLibrary.lookup({ title, artist, durationMs }) }];
+    for (const item of lookupChain) {
+      try {
+        const hit = item.fn();
+        if (!hit) continue;
+        libraryMatched = hit;
+        if (!title && hit.title) title = hit.title;
+        if (!artist && hit.artist) artist = hit.artist;
+        if (hit.durationMs && !durationMs) durationMs = hit.durationMs;
+        if (hit.exists && hit.resolvedFile) { file = path.resolve(hit.resolvedFile); libraryNote = ''; break; }
+        libraryNote = `${item.kind} 曲库有记录但音频文件不在线（${hit.fileName || path.basename(hit.path || '')}）`;
+      } catch {}
+    }
+  }
+  // 有路径但文件已经不在原位置（U 盘换盘符等）：同样交给曲库重定位
+  if (file) {
+    let fileOk = false;
+    try { fileOk = fs.statSync(file).isFile(); } catch {}
+    if (!fileOk) {
+      let recovered = '';
+      try { const h = seratoLibrary.lookup({ file, title, artist, durationMs }); if (h && h.exists && h.resolvedFile) recovered = h.resolvedFile; } catch {}
+      if (!recovered) { try { const h = rekordboxLibrary.lookup({ file, title, artist, durationMs }); if (h && h.exists && h.resolvedFile) recovered = h.resolvedFile; } catch {} }
+      if (recovered) { file = path.resolve(recovered); libraryNote = ''; }
+      // 未恢复时保留原路径，后续预识别仍会通过本地库/目录扫描重新定位，避免直接卡死在 missing-file
+    }
+  }
+  const base = { title, artist, file, durationMs };
+  if (!d || !d.valid || (!title && !file)) {
+    return { ...base, preparation: { status: 'empty', message: '空盘' } };
+  }
+  const trackKey = trackKeyForTrack({ file, title, artist });
+  const queueRec = prepQueueRecord(trackKey);
+  if (queueRec && queueRec.status === 'ready' && queueRec.projectId) {
+    const qp = projects.load(queueRec.projectId);
+    if (qp && qp.timeline && Array.isArray(qp.timeline.segments) && qp.timeline.segments.length) {
+      return {
+        ...base,
+        preparation: {
+          status: 'ready', trackKey,
+          projectId: qp.id, audioId: qp.audioId || queueRec.audioId || '',
+          name: qp.name || title, lineCount: qp.timeline.segments.length,
+          message: `歌词已就绪 · ${qp.timeline.segments.length} 句`
+        }
+      };
+    }
+  }
+  let binding = null;
+  if (file) {
+    const raw = (trackKey && trackBindings.get(trackKey)) || trackBindings.findByPath(file) || null;
+    if (raw) {
+      const bound = bindingWithReady(raw, raw.trackKey || trackKey);
+      const bp = bound && bound.projectId ? projects.load(bound.projectId) : null;
+      if (bound && (!bp || !projectOwnedByOtherFile(bp, file))) binding = bound;
+    }
+    if (!binding || !binding.timelineReady) {
+      const song = findLibraryByPath(file);
+      const sp = song && song.projectId ? projects.load(song.projectId) : null;
+      if (sp && sp.timeline && Array.isArray(sp.timeline.segments) && sp.timeline.segments.length && !projectOwnedByOtherFile(sp, file)) {
+        binding = {
+          trackKey, file, projectId: sp.id, audioId: sp.audioId || '',
+          title: sp.name || title, artist,
+          timelineReady: true, lineCount: sp.timeline.segments.length
+        };
+      }
+    }
+  }
+  if (!binding || !binding.timelineReady) {
+    const hit = matchProject(projects.list(), { title, artist, durationMs });
+    const hp = hit && hit.project ? (projects.load(hit.project.id) || hit.project) : null;
+    if (hp && hp.timeline && Array.isArray(hp.timeline.segments) && hp.timeline.segments.length) {
+      binding = {
+        trackKey, file, projectId: hp.id, audioId: hp.audioId || '',
+        title: hp.name || title, artist,
+        timelineReady: true, lineCount: hp.timeline.segments.length
+      };
+    }
+  }
+  if (binding && binding.timelineReady) {
+    return {
+      ...base,
+      preparation: {
+        status: 'ready',
+        trackKey,
+        projectId: binding.projectId || '',
+        audioId: binding.audioId || '',
+        name: binding.title || title,
+        lineCount: Number(binding.lineCount) || 0,
+        message: `歌词已就绪 · ${Number(binding.lineCount) || 0} 句`
+      }
+    };
+  }
+  if (!file) {
+    return {
+      ...base,
+      preparation: {
+        status: libraryNote ? 'missing-file' : 'no-file',
+        trackKey,
+        libraryMatched: !!libraryMatched,
+        message: libraryNote || '缺少音频文件路径，暂时无法准备歌词。请确认歌曲不是在线流媒体/试听，并检查 U 盘或外接盘已插入；可在曲库页重新扫描歌曲所在文件夹后重试'
+      }
+    };
+  }
+  if (queueRec && queueRec.status === 'failed' && Date.now() - queueRec.at < PREP_FAIL_COOLDOWN_MS) {
+    return {
+      ...base,
+      preparation: {
+        status: 'failed', trackKey,
+        error: queueRec.error || '预识别失败',
+        message: '后台预识别失败：' + (queueRec.error || '未知错误')
+      }
+    };
+  }
+  if (queueRec && (queueRec.status === 'queued' || queueRec.status === 'recognizing')) {
+    return {
+      ...base,
+      preparation: {
+        status: queueRec.status === 'recognizing' ? 'recognizing' : 'queued',
+        trackKey,
+        message: queueRec.status === 'recognizing' ? '后台预识别中…' : '已加入后台预识别队列…'
+      }
+    };
+  }
+  return {
+    ...base,
+    preparation: {
+      status: 'missing', trackKey,
+      projectId: (binding && binding.projectId) || '',
+      message: '尚未识别歌词；切到此盘播放后可自动识别，或开启后台预识别提前准备'
+    }
+  };
+}
+
+function listDecksForPrepare(source = 'serato') {
+  const src = source === 'rekordbox' ? 'rekordbox' : 'serato';
+  const out = [];
+  if (src === 'rekordbox') {
+    let rb = {};
+    try { rb = rekordbox.refresh() || {}; } catch {}
+    const connected = !!rb.connected;
+    const map = new Map();
+    if (connected && Array.isArray(rb.decks)) {
+      for (const d of rb.decks) {
+        if (!d) continue;
+        const i = Number.isInteger(d.deckIndex) ? d.deckIndex : Number(d.index);
+        if (!Number.isInteger(i) || i < 0 || i > 3) continue;
+        map.set(i, d);
+      }
+    }
+    if (!map.size && connected && rb.deck && (rb.title || rb.artist || rb.deck.title || rb.deck.artist)) {
+      const i = Number.isInteger(rb.deck.deckIndex) ? rb.deck.deckIndex : 0;
+      map.set(i, {
+        deckIndex: i, title: rb.title || rb.deck.title || '', artist: rb.artist || rb.deck.artist || '',
+        duration: rb.deck.duration, playing: !!rb.playing
+      });
+    }
+    const selected = connected && Number.isInteger(rb.deck && rb.deck.deckIndex) ? rb.deck.deckIndex
+      : (connected && Number.isInteger(rb.deckIndex) ? rb.deckIndex : (connected && map.size === 1 ? Number(map.keys().next().value) : 0));
+    for (let i = 0; i < 4; i++) {
+      const raw = map.get(i) || null;
+      const prep = matchDeckPreparation(raw ? {
+        valid: !!(raw.title || raw.artist), title: raw.title || '', artist: raw.artist || '',
+        durationMs: raw.durationMs || (raw.duration ? Math.round(Number(raw.duration) * 1000) : 0),
+        playing: !!raw.playing
+      } : null, 'rekordbox');
+      out.push({
+        index: i, label: 'ABCD'[i] || String(i + 1),
+        selected: connected && selected === i,
+        playing: !!(raw && raw.playing),
+        valid: !!(raw && (raw.title || raw.artist)),
+        title: prep.title, artist: prep.artist, file: prep.file, durationMs: prep.durationMs || 0,
+        preparation: prep.preparation
+      });
+    }
+    return { source: src, connected, selectedDeck: connected ? selected : null, decks: out };
+  }
+  const rem = seratoRemote.snapshot();
+  const connected = !!rem.connected;
+  const rawDecks = connected && Array.isArray(rem.decks) ? rem.decks : [];
+  for (let i = 0; i < 4; i++) {
+    const d = rawDecks[i] || null;
+    const prep = matchDeckPreparation(d ? {
+      valid: !!(d.valid || d.title || d.file), title: d.title || '', artist: d.artist || '',
+      file: d.file || '', durationMs: d.durationMs || (d.duration ? Math.round(Number(d.duration) * 1000) : 0)
+    } : null, 'serato');
+    out.push({
+      index: i, label: 'ABCD'[i] || String(i + 1),
+      selected: connected && Number(rem.deckIndex) === i,
+      playing: !!(connected && d && Math.abs(Number(d.rate) || 0) > 0.001),
+      valid: !!(d && (d.valid || d.title || d.file)),
+      title: prep.title, artist: prep.artist, file: prep.file, durationMs: prep.durationMs || 0,
+      preparation: prep.preparation
+    });
+  }
+  return { source: src, connected, selectedDeck: connected ? (Number(rem.deckIndex) || 0) : null, decks: out };
+}
+
+// 后台预识别队列：B 盘已装歌但尚无歌词时，在空闲识别槽位提前准备；与现场识别共用并发限制和本地缓存。
+// 队列与记录持久化到 data/prep-queue.json：服务重启后自动恢复 queued 任务，避免重新装盘。
+const PREP_QUEUE_MAX = 4;
+const PREP_FAIL_COOLDOWN_MS = 5 * 60 * 1000;
+const PREP_QUEUE_FILE = path.join(config.DATA_DIR, 'prep-queue.json');
+const prepQueue = { items: [], records: new Map(), running: false, wakeTimer: null };
+let prepSaveTimer = null;
+function persistPrepQueueNow() {
+  if (prepSaveTimer) { clearTimeout(prepSaveTimer); prepSaveTimer = null; }
+  prepQueueStore.saveState(PREP_QUEUE_FILE, prepQueue.records, prepQueue.items);
+}
+function persistPrepQueue() {
+  if (prepSaveTimer) return;
+  prepSaveTimer = setTimeout(() => { prepSaveTimer = null; persistPrepQueueNow(); }, 80);
+  if (prepSaveTimer.unref) prepSaveTimer.unref();
+}
+function restorePrepQueue() {
+  try {
+    const saved = prepQueueStore.loadState(PREP_QUEUE_FILE, { maxItems: PREP_QUEUE_MAX });
+    for (const [k, r] of saved.records) prepQueue.records.set(k, r);
+    for (const it of saved.items) {
+      const rec = prepQueue.records.get(it.trackKey);
+      if (!rec) continue;
+      rec.status = 'queued'; rec.at = Date.now(); rec.error = '';
+      prepQueue.items.push({ ...it, record: rec, at: Date.now() });
+    }
+    if (prepQueue.items.length) {
+      console.log(`[prep] 已恢复 ${prepQueue.items.length} 个后台预识别任务`);
+      persistPrepQueueNow();
+      kickPrepQueue(1200);
+    }
+  } catch (e) { console.warn('[prep] 队列恢复失败：', e.message); }
+}
+function prunePrepQueueRecords() {
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [k, r] of prepQueue.records) {
+    if (r && r.at && r.at < cutoff && r.status !== 'queued' && r.status !== 'recognizing') prepQueue.records.delete(k);
+  }
+}
+function prepQueueRecord(key) {
+  if (!key) return null;
+  prunePrepQueueRecords();
+  return prepQueue.records.get(key) || null;
+}
+function enqueueDeckPreparation(input = {}) {
+  const source = input.source === 'rekordbox' ? 'rekordbox' : 'serato';
+  let file = String(input.file || '').trim();
+  let title = String(input.title || '').trim();
+  let artist = String(input.artist || '').trim();
+  let durationMs = Number(input.durationMs) || 0;
+  if (isSystemNotice(title) || isSystemNotice(artist) || (!title && !file)) {
+    return { status: 'invalid', error: '当前曲目信息无效' };
+  }
+  let fileMissing = false;
+  if (file) { try { fileMissing = !fs.statSync(file).isFile(); } catch { fileMissing = true; } }
+  if ((!file || fileMissing) && (title || artist)) {
+    for (const fn of [() => seratoLibrary.lookup({ title, artist, durationMs, file }), () => rekordboxLibrary.lookup({ title, artist, durationMs, file })]) {
+      try {
+        const hit = fn();
+        if (hit && hit.exists && hit.resolvedFile) {
+          file = path.resolve(hit.resolvedFile);
+          if (hit.durationMs && !durationMs) durationMs = hit.durationMs;
+          break;
+        }
+      } catch {}
+    }
+  }
+  const trackKey = trackKeyForTrack({ file, title, artist });
+  if (!trackKey) return { status: 'invalid', error: '无法生成歌曲标识' };
+  if (isCloudMode() && !cloud.readSession()) return { status: 'failed', trackKey, error: '请先登录云端账号后再使用后台预识别' };
+  // 已就绪或已有的队列任务不重复提交
+  const raw = (file ? trackBindings.findByPath(file) : null) || trackBindings.get(trackKey) || null;
+  const bound = bindingWithReady(raw, trackKey);
+  if (bound && bound.timelineReady) return { status: 'ready', trackKey, projectId: bound.projectId || '' };
+  const prev = prepQueue.records.get(trackKey);
+  if (prev && (prev.status === 'queued' || prev.status === 'recognizing' || prev.status === 'ready')) return prev;
+  if (prev && prev.status === 'failed' && Date.now() - prev.at < PREP_FAIL_COOLDOWN_MS) return prev;
+  if (prepQueue.items.length >= PREP_QUEUE_MAX) return { status: 'failed', trackKey, error: '后台预识别队列已满', at: Date.now() };
+  const rec = { trackKey, source, index: Number.isInteger(input.index) ? input.index : null, status: 'queued', error: '', projectId: '', audioId: '', at: Date.now() };
+  prepQueue.records.set(trackKey, rec);
+  prepQueue.items.push({ trackKey, source, index: rec.index, file, title, artist, durationMs, at: Date.now(), record: rec });
+  persistPrepQueueNow();
+  kickPrepQueue(30);
+  return { ...rec };
+}
+function kickPrepQueue(delay = 50) {
+  if (prepQueue.running || prepQueue.wakeTimer) return;
+  prepQueue.wakeTimer = setTimeout(() => {
+    prepQueue.wakeTimer = null;
+    runPrepQueue().catch(() => {});
+  }, delay);
+  if (prepQueue.wakeTimer.unref) prepQueue.wakeTimer.unref();
+}
+async function runPrepQueue() {
+  if (prepQueue.running) return;
+  prepQueue.running = true;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    while (prepQueue.items.length) {
+      if (recognizeActive >= MAX_RECOGNIZE) { await sleep(1500); continue; }
+      if (isCloudMode() && !cloud.readSession()) {
+        for (const j of prepQueue.items.splice(0)) {
+          if (j.record) { j.record.status = 'failed'; j.record.error = '请先登录云端账号'; j.record.at = Date.now(); }
+        }
+        persistPrepQueueNow();
+        break;
+      }
+      const job = prepQueue.items.shift();
+      const rec = job.record || prepQueue.records.get(job.trackKey);
+      if (!rec) continue;
+      if (rec.status === 'failed' && Date.now() - rec.at < PREP_FAIL_COOLDOWN_MS) continue;
+      rec.status = 'recognizing'; rec.at = Date.now(); rec.error = '';
+      persistPrepQueue();
+      try {
+        let file = job.file;
+        if (!file || !fs.existsSync(file)) {
+          const resolved = await findLocalAudioByTrack({ title: job.title, artist: job.artist, durationMs: job.durationMs });
+          if (resolved && resolved.file) file = path.resolve(resolved.file);
+        }
+        if (!file) {
+          const e = new Error(job.source === 'rekordbox'
+            ? 'rekordbox 曲库有这首歌，但对应音频文件不在线；请确认 U 盘/外接盘已插入，或在曲库页重新扫描歌曲目录'
+            : 'Serato/本地曲库都没有找到这首歌的音频文件；请确认 U 盘已插入、歌曲不是在线流媒体，或把歌曲所在文件夹加入曲库后重试');
+          e.code = 'no-deck-file';
+          throw e;
+        }
+        let st;
+        try { st = fs.statSync(file); } catch { throw Object.assign(new Error('唱盘文件不存在：' + file), { code: 'file-missing' }); }
+        if (!st.isFile()) throw Object.assign(new Error('唱盘路径不是文件'), { code: 'not-file' });
+        if (st.size > MAX_UPLOAD) throw Object.assign(new Error('当前曲目文件超过 300MB 上限'), { code: 'too-large' });
+        const ext = (path.extname(file) || '.bin').toLowerCase();
+        const allowed = new Set([...Object.keys(AUDIO_MIME), '.mp4', '.mov', '.mkv', '.m4v', '.webm']);
+        if (!allowed.has(ext)) throw Object.assign(new Error('不支持的音频/视频格式：' + ext), { code: 'bad-type' });
+        const liveTrackKey = trackKeyForTrack({ file, title: job.title, artist: job.artist });
+        const localHit = findLocalLiveRecognition({ file, title: job.title, artist: job.artist, trackKey: liveTrackKey, durationMs: job.durationMs });
+        if (localHit) {
+          rec.status = 'ready'; rec.projectId = localHit.projectId || ''; rec.audioId = localHit.audioId || ''; rec.at = Date.now();
+          persistPrepQueue();
+          continue;
+        }
+        let pending = liveRecognizeInflight.get(liveTrackKey);
+        if (!pending) {
+          pending = (async () => {
+            const out = await recognizeSource({ srcPath: file, origName: path.basename(file), ext, reuse: true, source: 'prep' });
+            if (out.status === 200 && out.body && out.body.ok && out.body.timeline && out.body.audioId) {
+              try {
+                const persisted = persistTrackRecognition({
+                  file,
+                  title: job.title || out.body.title || trackFileName(file),
+                  artist: job.artist || '',
+                  audioId: out.body.audioId,
+                  timeline: out.body.timeline,
+                  durationMs: Number(out.body.timeline.durationMs) || Math.round((Number(out.body.duration) || 0) * 1000),
+                  cost: Number(out.body.credits && out.body.credits.cost) || 0,
+                  cached: !!out.body.cached,
+                  source: 'prep',
+                  sha256: out.body.sha256 || ''
+                });
+                out.body.projectId = (persisted.project && persisted.project.id) || '';
+                out.body.binding = persisted.binding;
+              } catch (e) { console.error('[prep] 歌曲绑定保存失败：', e.message); }
+            }
+            return out;
+          })();
+          liveRecognizeInflight.set(liveTrackKey, pending);
+          pending.finally(() => { if (liveRecognizeInflight.get(liveTrackKey) === pending) liveRecognizeInflight.delete(liveTrackKey); }).catch(() => {});
+        }
+        const out = await pending;
+        if (out.status === 200 && out.body && out.body.ok && out.body.timeline) {
+          rec.status = 'ready';
+          rec.projectId = out.body.projectId || (out.body.binding && out.body.binding.projectId) || '';
+          rec.audioId = out.body.audioId || '';
+          rec.at = Date.now();
+          persistPrepQueue();
+        } else if (out.status === 429 || (out.body && out.body.code === 'busy')) {
+          rec.status = 'queued'; rec.at = Date.now();
+          prepQueue.items.push(job);
+          persistPrepQueue();
+          await sleep(3000);
+        } else {
+          rec.status = 'failed';
+          rec.error = String((out.body && (out.body.error || out.body.code)) || ('HTTP ' + out.status)).slice(0, 160);
+          rec.at = Date.now();
+          persistPrepQueue();
+        }
+      } catch (e) {
+        rec.status = 'failed';
+        rec.error = String(e.message || e).slice(0, 160);
+        rec.at = Date.now();
+        persistPrepQueue();
+      }
+    }
+  } finally {
+    prepQueue.running = false;
+    persistPrepQueueNow();
+    if (prepQueue.items.length) kickPrepQueue(300);
+  }
+}
+// 启动时恢复上次未完成的后台预识别任务（延迟拉起，等待服务主要状态初始化完成）
+setTimeout(() => { try { restorePrepQueue(); } catch {} }, 800).unref?.();
 function buildTrackState(preferredSource) {
   let live = getLiveTrackInfo(preferredSource);
   if (live) live = { ...live, trackKey: trackKeyForTrack({ file: live.file, title: live.title, artist: live.artist }) };
@@ -1533,6 +2716,7 @@ function buildTrackState(preferredSource) {
       source: 'manual', manual: true,
       songId: manual.songId || (song && song.id) || '',
       file, title, artist,
+      durationMs: Number(manual.durationMs) || 0,
       trackKey: manual.trackKey || trackKeyForTrack({ file, title, artist })
     };
   } else if (live) {
@@ -1543,6 +2727,18 @@ function buildTrackState(preferredSource) {
   if (active && active.title) {
     let fileOk = false;
     if (active.file) { try { fileOk = fs.statSync(active.file).isFile(); } catch {} }
+    if (!fileOk) {
+      // 先按读盘软件曲库（rekordbox master.db / Serato master.sqlite）找回被换盘符或只读到标题的音频
+      let libRecovered = '';
+      if (active.source === 'serato') {
+        try { const h = seratoLibrary.lookup({ file: active.file, title: active.title, artist: active.artist, durationMs: active.durationMs }); if (h && h.exists && h.resolvedFile) libRecovered = h.resolvedFile; } catch {}
+        if (!libRecovered) { try { const h = rekordboxLibrary.lookup({ file: active.file, title: active.title, artist: active.artist, durationMs: active.durationMs }); if (h && h.exists && h.resolvedFile) libRecovered = h.resolvedFile; } catch {} }
+      } else {
+        try { const h = rekordboxLibrary.lookup({ file: active.file, title: active.title, artist: active.artist, durationMs: active.durationMs }); if (h && h.exists && h.resolvedFile) libRecovered = h.resolvedFile; } catch {}
+        if (!libRecovered) { try { const h = seratoLibrary.lookup({ file: active.file, title: active.title, artist: active.artist, durationMs: active.durationMs }); if (h && h.exists && h.resolvedFile) libRecovered = h.resolvedFile; } catch {} }
+      }
+      if (libRecovered) active.file = path.resolve(libRecovered);
+    }
     if (!fileOk) {
       const hit = findLibrarySongByTitle(active.title, active.durationMs, active.artist);
       if (hit && hit.path) {
@@ -1557,29 +2753,44 @@ function buildTrackState(preferredSource) {
   }
   let binding = null;
   if (active) {
-    if (!active.trackKey) active.trackKey = trackKeyForTrack({ file: active.file, title: active.title, artist: active.artist });
+    // 回填真实音频路径后必须重算 trackKey：有文件时用路径哈希（p:），不能继续沿用空文件时的文本 key（t:）。
+    active.trackKey = trackKeyForTrack({ file: active.file, title: active.title, artist: active.artist });
     const key = active.trackKey;
-    let raw = trackBindings.get(key) || null;
-    if (!raw && active.file) raw = trackBindings.findByPath(active.file);
-    if (!raw && active.title) raw = trackBindings.findByTitleArtist(active.title, active.artist, active.durationMs);
+    let raw = null;
+    if (key) {
+      raw = trackBindings.get(key) || null;
+      if (raw && !bindingMatchesTarget(active, raw)) raw = null;
+    }
+    if (!raw && active.file) {
+      const byPath = trackBindings.findByPath(active.file);
+      if (byPath && bindingMatchesTarget(active, byPath)) raw = byPath;
+    }
+    if (!raw && active.title) {
+      const byTitle = trackBindings.findByTitleArtist(active.title, active.artist, active.durationMs);
+      if (byTitle && bindingMatchesTarget(active, byTitle)) raw = byTitle;
+    }
     if (raw && active.durationMs && raw.durationMs && !durationsCompatible(active.durationMs, raw.durationMs)) raw = null;
     if (!raw && active.songId) {
       const song = library.get(active.songId);
       if (song && song.projectId) {
         const p = projects.load(song.projectId);
-        if (p) raw = { trackKey: key, path: song.path || '', audioId: p.audioId || '', projectId: p.id, title: p.name || trackFileName(song.name), artist: '', recognizedAt: song.recognizedAt || p.updatedAt || Date.now() };
+        if (p && (!active.file || !projectOwnedByOtherFile(p, active.file))) {
+          raw = { trackKey: key, path: song.path || active.file || '', audioId: p.audioId || '', projectId: p.id, songId: song.id, title: p.name || trackFileName(song.name), artist: '', durationMs: Number(song.durationMs) || 0, recognizedAt: song.recognizedAt || p.updatedAt || Date.now() };
+        }
       }
     }
     if (!raw && active.file) {
       const song = findLibraryByPath(active.file);
       if (song && song.projectId) {
         const p = projects.load(song.projectId);
-        if (p) raw = { trackKey: key, path: song.path || active.file, audioId: p.audioId || '', projectId: p.id, title: p.name || trackFileName(song.name), artist: '', recognizedAt: song.recognizedAt || p.updatedAt || Date.now() };
+        if (p && !projectOwnedByOtherFile(p, active.file)) {
+          raw = { trackKey: key, path: song.path || active.file, audioId: p.audioId || '', projectId: p.id, songId: song.id, title: p.name || trackFileName(song.name), artist: '', durationMs: Number(song.durationMs) || 0, recognizedAt: song.recognizedAt || p.updatedAt || Date.now() };
+        }
       }
     }
     // 读盘软件给出泛化标签（如 superdj 共用「音术 Super DJ Mix音乐学院」）且无文件路径时，
-    // 按现场时长在已有绑定中做唯一匹配，避免显示成泛化曲名或反复触发识别。
-    if (!raw && active.durationMs) {
+    // 才允许按现场时长在已有绑定中做唯一匹配；具体曲名禁止仅凭 ±3 秒时长接到别的歌上。
+    if (!raw && active.durationMs && isGenericTrackTitle(active.title)) {
       const seenPaths = new Set();
       const cands = [];
       for (const b of trackBindings.list()) {
@@ -1588,30 +2799,54 @@ function buildTrackState(preferredSource) {
         const pk = trackBindingsKeyPath(b.path);
         if (pk && seenPaths.has(pk)) continue;
         if (pk) seenPaths.add(pk);
+        if (!bindingMatchesTarget(active, b)) continue;
         cands.push(b);
       }
       if (cands.length === 1) raw = cands[0];
     }
     if (raw) {
-      // rekordbox 等按曲名匹配到已有绑定时，沿用绑定中的真实文件路径与 trackKey，
-      // 避免“已上屏/已识别”因 key 不同而误判成不同曲目。
-      if (!active.file && raw.path) active.file = raw.path;
-      if (!active.title || /音术dj音乐学院|dj音乐学院/i.test(normTrackText(active.title))) {
+      // 只有已经通过归属校验的绑定才允许回填路径/曲名，且沿用绑定里实际使用的 trackKey。
+      if (!active.file && raw.path) {
+        active.file = raw.path;
+        if (!active.songId) {
+          const song = findLibraryByPath(raw.path);
+          if (song) active.songId = song.id;
+        }
+      }
+      if (!active.title || isGenericTrackTitle(active.title)) {
         if (raw.title) active.title = raw.title;
         else if (raw.path) active.title = trackFileName(raw.path);
       }
-      if (!active.file || !raw.path || path.resolve(raw.path) === path.resolve(active.file)) {
-        if (raw.trackKey) active.trackKey = raw.trackKey;
+      if (raw.trackKey && (!active.file || !raw.path || sameTrackPath(raw.path, active.file))) {
+        active.trackKey = raw.trackKey;
       }
     }
-    binding = raw ? bindingWithReady(raw, active.trackKey || key) : null;
+    active.trackKey = active.trackKey || trackKeyForTrack({ file: active.file, title: active.title, artist: active.artist });
+    binding = raw ? bindingWithReady(raw, active.trackKey) : null;
   }
   // 读盘软件（rekordbox UIA）给的 track.file 常为空；若绑定里有 path，回填给 track.file
   // （面板「缺少文件路径」的提示与后续路径相关逻辑都看 track.file）。
   if (active && !active.file && binding && binding.path) active.file = binding.path;
+  // 即使最小化超过 60 秒后曲目已被清空，也要把运行/最小化/权限提示传给同步面板，
+  // 让用户明确知道为什么没有继续同步，而不是只看到“暂无歌曲”。
+  let liveStatus = null;
+  try {
+    const rb = rekordbox.refresh() || {};
+    if (rb.running && !(live && live.sourceApp === 'serato')) {
+      liveStatus = {
+        source: 'rekordbox', running: true, connected: !!rb.connected,
+        minimized: !!rb.minimized, holding: !!rb.holding,
+        windowEmpty: !!rb.windowEmpty, windowEmptyTip: rb.windowEmptyTip || '',
+        permissionHint: !!rb.permissionHint, permissionTip: rb.permissionTip || '',
+        probeStatus: rb.probeStatus || '', probeReason: rb.probeReason || '',
+        scanError: !!rb.scanError
+      };
+    }
+  } catch {}
   return {
     ok: true,
     live,
+    liveStatus,
     manual,
     track: active,
     binding,
@@ -1704,6 +2939,170 @@ function persistTrackRecognition(input = {}) {
     source: input.source || prev.source || 'track'
   });
   return { project, song, binding: bindingWithReady(saved, trackKey) };
+}
+
+/** 本地已有识别结果时返回不扣费的额度快照（只读，不写流水） */
+function localCachedCreditsSnapshot() {
+  try {
+    if (isCloudMode()) {
+      const acc = cloud.status().account;
+      if (!acc || acc.credits == null) return null;
+      const n = Number(acc.credits) || 0;
+      return { cost: 0, balance: n, credits: n };
+    }
+    const sum = account.summary();
+    const n = Number(sum && sum.credits) || 0;
+    return { cost: 0, balance: n, credits: n };
+  } catch { return null; }
+}
+
+/** 本地命中已识别工程/绑定时，顺手把结果回填到识别缓存，后续彻底不走远程 */
+async function backfillRecognitionCacheFromLocal(input = {}) {
+  try {
+    const audioId = String(input.audioId || '');
+    const timeline = input.timeline;
+    if (!audioId || !timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) return;
+    const file = input.file ? path.resolve(input.file) : '';
+    const cfg = config.readConfig();
+    const modelKey = currentAsrModelKey(cfg);
+    const language = (cfg.dashscope && cfg.dashscope.language) || 'zh';
+    let sha = String(input.sha256 || '');
+    if (!/^[a-f0-9]{64}$/i.test(sha) && file) {
+      try {
+        const st = fs.statSync(file);
+        sha = recognitionCache.lookupPath(file, st) || '';
+        if (!sha) {
+          sha = await asr.sha256File(file);
+          recognitionCache.rememberPath(file, st, sha);
+        }
+      } catch {}
+    }
+    if (!/^[a-f0-9]{64}$/i.test(sha)) return;
+    const cacheKey = recognitionCache.key(sha, modelKey, language);
+    if (recognitionCache.get(cacheKey)) return;
+    recognitionCache.set(cacheKey, {
+      audioId,
+      sha256: sha,
+      model: modelKey,
+      language,
+      durationMs: Number(input.durationMs) || Number(timeline.durationMs) || 0,
+      taskId: null
+    }, timeline);
+  } catch {}
+}
+
+/**
+ * 现场识别前的本地查询：已识别的曲库工程 / 歌曲绑定直接返回，
+ * 不进入远程识别队列，也不受「识别任务已满」限制。
+ */
+function findLocalLiveRecognition({ file, title, artist, trackKey, durationMs } = {}) {
+  const target = { file, title, artist, durationMs };
+  let raw = null;
+  if (file) {
+    const byPath = trackBindings.findByPath(file);
+    if (byPath && bindingMatchesTarget(target, byPath)) raw = byPath;
+  }
+  if (!raw && trackKey) {
+    const byKey = trackBindings.get(trackKey);
+    if (byKey && bindingMatchesTarget(target, byKey)) raw = byKey;
+  }
+  if (!raw && title && !isGenericTrackTitle(title)) {
+    const byTitle = trackBindings.findByTitleArtist(title, artist, durationMs);
+    if (byTitle && bindingMatchesTarget(target, byTitle)) raw = byTitle;
+  }
+  let fromLibrary = false;
+  if (!raw) {
+    // 兼容只有曲库 projectId、尚未写 track-bindings 的历史数据
+    let song = file ? findLibraryByPath(file) : null;
+    if (!song && title && !isGenericTrackTitle(title)) song = findLibrarySongByTitle(title, durationMs, artist);
+    if (song && song.projectId) {
+      const p = projects.load(song.projectId);
+      if (p && (!file || !projectOwnedByOtherFile(p, file))) {
+        const key = trackKey || trackKeyForTrack({ file: file || song.path || '', title: song.title || song.name || title || '', artist: song.artist || artist || '' });
+        if (key) {
+          const timeline = p.timeline && Array.isArray(p.timeline.segments) && p.timeline.segments.length ? p.timeline : null;
+          const audioId = p.audioId || song.audioId || '';
+          if (timeline && timeline.segments.length && audioId) {
+            try {
+              raw = trackBindings.upsert(key, {
+                trackKey: key,
+                path: file || song.path || '',
+                sha256: song.sha256 || '',
+                audioId,
+                projectId: p.id,
+                songId: song.id,
+                title: song.title || p.name || title || trackFileName(file || song.path || ''),
+                artist: song.artist || artist || '',
+                durationMs: Number(timeline.durationMs) || Number(song.durationMs) || Number(durationMs) || 0,
+                lineCount: timeline.segments.length,
+                recognizedAt: Date.now(),
+                source: 'local',
+                cached: true
+              });
+              fromLibrary = true;
+            } catch {}
+          }
+        }
+      }
+    }
+  }
+  if (!raw) return null;
+  const useKey = raw.trackKey || trackKey || '';
+  const binding = bindingWithReady(raw, useKey);
+  if (!binding || !binding.timelineReady) return null;
+  const proj = binding.projectId ? projects.load(binding.projectId) : null;
+  const audioId = binding.audioId || (proj && proj.audioId) || '';
+  let timeline = proj && proj.timeline && Array.isArray(proj.timeline.segments) && proj.timeline.segments.length ? proj.timeline : null;
+  if (!timeline && audioId) timeline = songs.get(audioId) || loadSubtitle(audioId);
+  if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) return null;
+  if (audioId) {
+    try { if (file && !projects.findAudio(audioId)) projects.rememberAudio(audioId, file); } catch {}
+    registerAudio(audioId, {
+      name: file ? path.basename(file) : (binding.title || title || 'live'),
+      durationMs: Number(timeline.durationMs) || Number(durationMs) || 0
+    });
+    songs.set(audioId, timeline);
+    try { saveSubtitle(audioId, timeline); } catch {}
+  }
+  // 旧绑定缺路径时补全，后续按路径直接命中
+  if (file && raw.path !== file) {
+    try {
+      raw = trackBindings.upsert(useKey, {
+        ...raw,
+        path: file,
+        audioId: audioId || raw.audioId || '',
+        projectId: binding.projectId || raw.projectId || '',
+        title: raw.title || title || trackFileName(file),
+        artist: raw.artist || artist || '',
+        durationMs: Number(timeline.durationMs) || Number(durationMs) || Number(raw.durationMs) || 0,
+        lineCount: timeline.segments.length,
+        source: raw.source || 'local',
+        cached: true
+      });
+      binding.path = raw.path;
+      binding.title = raw.title || binding.title;
+      binding.artist = raw.artist || binding.artist;
+    } catch {}
+  }
+  const durationSec = Number(timeline.durationMs) ? Number(timeline.durationMs) / 1000 : (Number(durationMs) || 0) / 1000;
+  const fileName = file ? path.basename(file) : (binding.title || title || 'live');
+  return {
+    ok: true,
+    cached: true,
+    local: true,
+    fromLibrary: fromLibrary || undefined,
+    model: 'local-cache',
+    sha256: raw.sha256 || binding.sha256 || '',
+    audioId,
+    audioUrl: audioId ? `/api/audio/${audioId}` : '',
+    subtitlesUrl: audioId ? `/api/subtitles/${audioId}` : '',
+    timeline,
+    duration: durationSec,
+    projectId: binding.projectId || '',
+    binding,
+    credits: localCachedCreditsSnapshot(),
+    source: { name: fileName, duration: durationSec }
+  };
 }
 /** 上传识别成功后自动生成工程并保存到曲库，无需用户再次确认。 */
 function saveUploadRecognitionToLibrary(input = {}) {
@@ -1860,7 +3259,34 @@ async function waitForRawRecognitionTask(taskId, timeoutMs = 15 * 60 * 1000) {
 async function waitForRecognitionTask(taskId, timeoutMs = 15 * 60 * 1000) {
   return finalizeRecognitionTask(await waitForRawRecognitionTask(taskId, timeoutMs));
 }
-/** 把本地音频文件登记为统一任务可引用的 audioId（复制到 data/audio，供播放器/工程长期读取）。 */
+function isPathInside(dir, file) {
+  try {
+    const rel = path.relative(path.resolve(dir), path.resolve(String(file || '')));
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
+/** 把本地音频登记为统一任务可引用的 audioId：用户原文件直接引用并记住路径，临时上传文件才复制到 data/audio。 */
+function stageLocalAudioForTask(srcPath, name) {
+  const ext = (path.extname(srcPath) || '.mp3').toLowerCase();
+  const audioId = crypto.randomUUID();
+  const abs = path.resolve(srcPath);
+  const keepDir = path.join(config.DATA_DIR, 'audio');
+  let keepPath = abs;
+  if (isPathInside(TMP, abs)) {
+    fs.mkdirSync(keepDir, { recursive: true });
+    keepPath = path.join(keepDir, audioId + ext);
+    fs.copyFileSync(abs, keepPath);
+  } else {
+    projects.rememberAudio(audioId, abs);
+  }
+  audioStore.set(audioId, {
+    path: keepPath,
+    mime: AUDIO_MIME[ext] || 'application/octet-stream',
+    name: name || path.basename(abs),
+    durationMs: 0
+  });
+  return { audioId, keepPath, ext };
+}
 function explainRecognitionFailure(done) {
   const raw = String((done && (done.error_code || done.errorCode)) || '').toUpperCase();
   const map = {
@@ -1876,21 +3302,6 @@ function explainRecognitionFailure(done) {
     code: raw ? raw.toLowerCase() : 'recognition-failed',
     message: (done && (done.error || done.message)) || '识别未完成，可重试'
   };
-}
-function stageLocalAudioForTask(srcPath, name) {
-  const ext = (path.extname(srcPath) || '.mp3').toLowerCase();
-  const audioId = crypto.randomUUID();
-  const keepDir = path.join(config.DATA_DIR, 'audio');
-  fs.mkdirSync(keepDir, { recursive: true });
-  const keepPath = path.join(keepDir, audioId + ext);
-  fs.copyFileSync(srcPath, keepPath);
-  audioStore.set(audioId, {
-    path: keepPath,
-    mime: AUDIO_MIME[ext] || 'application/octet-stream',
-    name: name || path.basename(srcPath),
-    durationMs: 0
-  });
-  return { audioId, keepPath, ext };
 }
 /**
  * 现场识别前把音频压成 16k 单声道 AAC 24k（m4a）：
@@ -1936,16 +3347,42 @@ function cleanupAsrUploadAudio(p) {
   try { fs.unlinkSync(p); } catch {}
 }
 function setScreenTrackRecord(input = {}) {
+  const inputFile = input.file ? String(input.file).trim() : '';
+  const inconsistent = () => Object.assign(new Error('歌词工程与当前歌曲不一致，请重新识别后再上屏'), { status: 409, code: 'inconsistent-track' });
   let binding = input.binding && input.binding.trackKey ? input.binding : null;
-  let trackKey = input.trackKey || (binding && binding.trackKey) || trackKeyForTrack({ file: input.file, title: input.title, artist: input.artist });
-  if (!binding && trackKey) binding = trackBindings.get(trackKey);
-  if (!binding && input.file) binding = trackBindings.findByPath(input.file);
+  if (binding && inputFile && binding.path && !sameTrackPath(inputFile, binding.path)) throw inconsistent();
+  if (!binding && input.trackKey) {
+    const byKey = trackBindings.get(input.trackKey);
+    if (byKey) {
+      if (inputFile && byKey.path && !sameTrackPath(inputFile, byKey.path)) throw inconsistent();
+      binding = byKey;
+    }
+  }
+  if (!binding && inputFile) binding = trackBindings.findByPath(inputFile);
+  if (binding && inputFile && binding.path && !sameTrackPath(inputFile, binding.path)) throw inconsistent();
+  if (binding && inputFile && binding.projectId) {
+    const bp = projects.load(binding.projectId);
+    if (bp && projectOwnedByOtherFile(bp, inputFile)) throw inconsistent();
+  }
+  let trackKey = (binding && binding.trackKey) || input.trackKey || trackKeyForTrack({ file: inputFile, title: input.title, artist: input.artist });
   if (binding) binding = bindingWithReady(binding, trackKey || binding.trackKey);
   if (!trackKey && binding) trackKey = binding.trackKey;
   let project = input.projectId ? projects.load(input.projectId) : null;
+  if (project && inputFile && projectOwnedByOtherFile(project, inputFile)) throw inconsistent();
   if (!project && binding && binding.projectId) project = projects.load(binding.projectId);
+  if (project && inputFile && projectOwnedByOtherFile(project, inputFile)) throw inconsistent();
+  if (project && binding && binding.projectId && binding.projectId !== project.id) throw inconsistent();
+  if (project && input.audioId && project.audioId && input.audioId !== project.audioId) throw inconsistent();
   let audioId = input.audioId || (binding && binding.audioId) || (project && project.audioId) || '';
-  if (!project && audioId) project = findProjectForAudio(audioId);
+  if (input.audioId && inputFile) {
+    const byAudio = findProjectForAudio(input.audioId);
+    if (byAudio && projectOwnedByOtherFile(byAudio, inputFile)) throw inconsistent();
+  }
+  if (!project && audioId) {
+    const byAudio = findProjectForAudio(audioId);
+    if (byAudio && inputFile && projectOwnedByOtherFile(byAudio, inputFile)) throw inconsistent();
+    project = byAudio;
+  }
   let timeline = null;
   if (project && project.timeline && Array.isArray(project.timeline.segments) && project.timeline.segments.length) timeline = project.timeline;
   if (!timeline && audioId) timeline = songs.get(audioId) || loadSubtitle(audioId);
@@ -1985,6 +3422,8 @@ function setScreenTrackRecord(input = {}) {
     trackKey,
     title: input.title || project.name || savedBinding.title || '',
     artist: input.artist || savedBinding.artist || '',
+    file: input.file || (binding && binding.path) || savedBinding.path || '',
+    songId: input.songId || savedBinding.songId || '',
     audioId,
     projectId: project.id,
     styleName: input.styleName || savedBinding.styleName || '',
@@ -2162,19 +3601,29 @@ function currentAsrModelKey(cfg) {
   return 'mock';
 }
 
-async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 'asr' }) {
+async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 'asr', audioId: presetAudioId = '', keepAudio = true }) {
   if (isCloudMode() && !cloud.readSession()) return cloudLoginRequiredPayload();
-  if (recognizeActive >= MAX_RECOGNIZE) {
-    return { status: 429, body: { ok: false, error: '当前识别任务已满，请稍后再试', code: 'busy' } };
-  }
-  recognizeActive++;
+  let slotHeld = false;
+  const recT0 = Date.now();
+  const timing = {};
   try {
     const cfg = config.readConfig();
     const ff = audio.locate(cfg.app);
     if (!ff.ffmpeg || !ff.ffprobe) {
       throw new Error('找不到可用的 ffmpeg/ffprobe，请检查应用内置工具或配置 ffmpeg/ffprobe 路径');
     }
-    const info = await audio.probeDuration(ff.ffprobe, srcPath);
+    // 探测时长与算哈希互不依赖：并行执行；优先用「路径 + 大小 + mtime」快查已知哈希，U 盘大文件无需重读整首
+    let srcStat = null;
+    try { srcStat = fs.statSync(srcPath); } catch {}
+    const quickSha = srcStat ? recognitionCache.lookupPath(srcPath, srcStat) : '';
+    const probeStart = Date.now();
+    const [info, originalSha] = await Promise.all([
+      audio.probeDuration(ff.ffprobe, srcPath),
+      quickSha ? Promise.resolve(quickSha) : asr.sha256File(srcPath)
+    ]);
+    timing.probeMs = Date.now() - probeStart;
+    timing.hashMs = quickSha ? 1 : (Date.now() - probeStart);
+    if (srcStat && !quickSha) recognitionCache.rememberPath(srcPath, srcStat, originalSha);
     if (info.duration > 90 * 60 + 1) {
       return {
         status: 400,
@@ -2188,12 +3637,13 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
     const cfgDs = cfg.dashscope;
 
     // 缓存键用「原始文件内容」，改名/移动/换容器都不影响
-    const originalSha = await asr.sha256File(srcPath);
     const asrModelKey = currentAsrModelKey(cfg);
     const cacheKey = recognitionCache.key(originalSha, asrModelKey, cfgDs.language);
 
+    const cacheStart = Date.now();
     if (reuse) {
       const hit = recognitionCache.get(cacheKey);
+      timing.cacheMs = Date.now() - cacheStart;
       if (hit) {
         const audioId = hit.entry.audioId;
         registerAudio(audioId, { name: origName, durationMs: hit.entry.durationMs || durationMs });
@@ -2205,8 +3655,10 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
           let free;
           let cachedAccount = null;
           if (isCloudMode()) {
-            cachedAccount = await cloudAccountSummary(5000);
+            // 缓存命中直接返回：先用本地已缓存的账户快照，云端余额后台刷新，不再让识别等满 5 秒
+            cachedAccount = cloud.status().account || cloudLoggedOutAccount();
             free = cloudCacheFreeCredits(cachedAccount);
+            try { cloud.fetchAccount({ maxAgeMs: 5000 }).catch(() => {}); } catch {}
           } else {
             free = account.recordCached({ name: origName });
           }
@@ -2216,7 +3668,9 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
             lineCount: timeline.segments.length, audioId, cached: true,
             language: cfgDs.language, model: asrModelKey
           });
-          console.log('[recognize] 命中缓存，未扣积分：', origName);
+          console.log('[recognize] 命中缓存，未扣积分：', origName, `total=${Date.now() - recT0}ms`);
+          timing.totalMs = Date.now() - recT0;
+          recognitionMetrics.record({ name: origName, source, ok: true, cached: true, durationMs, totalMs: timing.totalMs, error: '', ...timing });
           return {
             status: 200,
             body: {
@@ -2232,12 +3686,23 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
               credits: free,
               ...(cachedAccount ? { account: cachedAccount } : {}),
               source: { name: origName, ...info },
+              timing: { ...timing },
               cache: { hit: true, createdAt: hit.entry.createdAt }
             }
           };
         }
       }
+    } else {
+      timing.cacheMs = Date.now() - cacheStart;
     }
+
+    // 本地缓存命中必须在 busy 闸门前返回：已识别过的歌曲不应因为其他识别任务占满队列而失败
+    if (recognizeActive >= MAX_RECOGNIZE) {
+      recognitionMetrics.record({ name: origName, source, ok: false, busy: true, durationMs, totalMs: Date.now() - recT0, error: 'busy', ...timing });
+      return { status: 429, body: { ok: false, error: '当前识别任务已满，请稍后再试', code: 'busy', timing: { ...timing, totalMs: Date.now() - recT0 } } };
+    }
+    recognizeActive++;
+    slotHeld = true;
 
     // 计费：1 积分 = 1 分钟，识别成功才扣；云端模式走云端冻结/结算
     const cost = Math.max(1, Math.ceil(durationMs / 60000));
@@ -2259,14 +3724,18 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
 
     let result;
     try {
+      const prepStart = Date.now();
       const asrInput = await prepareAsrInput(srcPath, ff.ffmpeg);
+      timing.prepareMs = Date.now() - prepStart;
       try {
+        const asrStart = Date.now();
         result = await asrAdapter.recognize({
           name: origName,
           filePath: asrInput.path,
           durationMs,
           language: cfgDs.language
         });
+        timing.asrMs = Date.now() - asrStart;
       } finally {
         asrInput.cleanup();
       }
@@ -2281,25 +3750,48 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
       charged = account.charge(cost, { name: origName, durationMs });
     }
 
-    // 把音频留在本地，供播放器使用（不要删）
-    const audioId = crypto.randomUUID();
+    // 音频落盘策略：用户本地文件直接引用原路径并持久化映射；上传/临时文件才复制到 data/audio
+    const audioId = (presetAudioId && /^[a-f0-9-]{36}$/.test(presetAudioId)) ? presetAudioId : crypto.randomUUID();
     const keepDir = path.join(config.DATA_DIR, 'audio');
-    fs.mkdirSync(keepDir, { recursive: true });
-    const keepPath = path.join(keepDir, audioId + ext);
-    fs.copyFileSync(srcPath, keepPath);
-    audioStore.set(audioId, {
-      path: keepPath,
-      mime: AUDIO_MIME[ext] || 'application/octet-stream',
-      name: origName,
-      durationMs
-    });
+    if (keepAudio) {
+      const existing = presetAudioId ? audioStore.get(presetAudioId) : null;
+      if (existing && existing.path && path.resolve(existing.path) === path.resolve(srcPath)) {
+        audioStore.set(audioId, { ...existing, mime: existing.mime || AUDIO_MIME[ext] || 'application/octet-stream', name: origName || existing.name, durationMs: durationMs || existing.durationMs });
+      } else if (isPathInside(keepDir, srcPath) || isPathInside(TMP, srcPath)) {
+        fs.mkdirSync(keepDir, { recursive: true });
+        const keepPath = path.join(keepDir, audioId + ext);
+        if (path.resolve(keepPath) !== path.resolve(srcPath)) {
+          try { if (!fs.existsSync(keepPath)) fs.copyFileSync(srcPath, keepPath); } catch {}
+        }
+        audioStore.set(audioId, {
+          path: fs.existsSync(keepPath) ? keepPath : path.resolve(srcPath),
+          mime: AUDIO_MIME[ext] || 'application/octet-stream',
+          name: origName,
+          durationMs
+        });
+      } else {
+        const abs = path.resolve(srcPath);
+        audioStore.set(audioId, {
+          path: abs,
+          mime: AUDIO_MIME[ext] || 'application/octet-stream',
+          name: origName,
+          durationMs
+        });
+        projects.rememberAudio(audioId, abs);
+      }
+    }
 
+    const timelineStart = Date.now();
     const timeline = buildTimeline(
       { lines: result.lines, duration: result.duration || info.duration },
       { durationMs }
     );
+    timing.timelineMs = Date.now() - timelineStart;
     songs.set(audioId, timeline);
     saveSubtitle(audioId, timeline);
+    timing.totalMs = Date.now() - recT0;
+    console.log('[recognize] 完成：', origName, `total=${timing.totalMs}ms probe=${timing.probeMs || 0}ms cache=${timing.cacheMs || 0}ms prepare=${timing.prepareMs || 0}ms asr=${timing.asrMs || 0}ms timeline=${timing.timelineMs || 0}ms`);
+    recognitionMetrics.record({ name: origName, source, ok: true, cached: false, durationMs, error: '', ...timing });
 
     const payload = {
       ok: true,
@@ -2312,35 +3804,32 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
       timeline,
       credits: charged,
       ...(isCloudMode() ? { account: cloudAccountSnapshot(charged) } : {}),
-      source: { name: origName, ...info }
+      source: { name: origName, ...info },
+      timing: { ...timing }
     };
 
-    recognitionCache.set(cacheKey, {
-      audioId,
-      sha256: originalSha,
-      model: asrModelKey,
-      language: cfgDs.language,
-      durationMs,
-      taskId: result.taskId
-    }, timeline);
-    recognitionHistory.add({
-      sha256: originalSha, cacheKey, name: origName, source,
-      durationMs, lineCount: timeline.segments.length, audioId, cached: false,
-      language: cfgDs.language, model: asrModelKey
-    });
-
-    const outFile = path.join(ROOT, 'out', `result-${Date.now()}.json`);
-    fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    fs.writeFileSync(outFile, JSON.stringify({
-      audioId, model: result.model, taskId: result.taskId,
-      duration: result.duration, timeline
-    }, null, 2), 'utf8');
-    payload.savedTo = outFile;
+    if (keepAudio) {
+      recognitionCache.set(cacheKey, {
+        audioId,
+        sha256: originalSha,
+        model: asrModelKey,
+        language: cfgDs.language,
+        durationMs,
+        taskId: result.taskId
+      }, timeline);
+      recognitionHistory.add({
+        sha256: originalSha, cacheKey, name: origName, source,
+        durationMs, lineCount: timeline.segments.length, audioId, cached: false,
+        language: cfgDs.language, model: asrModelKey
+      });
+    }
     return { status: 200, body: payload };
   } catch (e) {
-    return { status: 200, body: { ok: false, error: e.message, code: e.code || null } };
+    timing.totalMs = Date.now() - recT0;
+    recognitionMetrics.record({ name: origName, source, ok: false, cached: false, durationMs: 0, error: e.message, ...timing });
+    return { status: 200, body: { ok: false, error: e.message, code: e.code || null, timing: { ...timing } } };
   } finally {
-    recognizeActive--;
+    if (slotHeld) recognizeActive--;
   }
 }
 
@@ -2348,10 +3837,11 @@ async function recognizeSource({ srcPath, origName, ext, reuse = true, source = 
  * 同步识别兜底：云端后台 worker 未启动时，不再把任务丢进队列干等；
  * 直接用本机已上传/已定位的音频调用云端同步识别（内部完成冻结、结算、缓存与落盘）。
  */
-async function runSyncRecognitionTask({ srcPath, name, language, libraryId, source }) {
+async function runSyncRecognitionTask({ srcPath, name, language, libraryId, source, audioId }) {
   const ext = (path.extname(srcPath) || '.mp3').toLowerCase();
   const out = await recognizeSource({
-    srcPath, origName: name || path.basename(srcPath), ext, reuse: true, source: source || 'sync'
+    srcPath, origName: name || path.basename(srcPath), ext, reuse: true, source: source || 'sync',
+    audioId: audioId || ''
   });
   if (!out || out.status !== 200 || !out.body || !out.body.ok) {
     const body = (out && out.body) || { ok: false, error: '识别未完成', code: 'recognition-failed' };
@@ -2408,6 +3898,14 @@ async function cloudAccountSummary(maxAgeMs = 0) {
   } catch (e) {
     return cloud.status().account || cloudLoggedOutAccount();
   }
+}
+/** 缓存命中/已有歌词等无需等待云端的场景：立即返回本地账户快照，并在后台刷新余额。 */
+function cloudAccountCached() {
+  const acc = cloud.status().account || cloudLoggedOutAccount();
+  try {
+    if (cloud.readSession()) cloud.fetchAccount({ maxAgeMs: 5000 }).catch(() => {});
+  } catch {}
+  return acc;
 }
 
 async function beginCloudCreditCharge(cost, remark) {
@@ -2652,6 +4150,7 @@ async function handle(req, res, settings) {
   const p = url.pathname;
   const guestPage = p === '/bless.html' || p === '/bless' || p === '/bless.css' || p === '/bless.js';
   const guestApi = p === '/api/screen/blessing' || (p === '/api/screen' && req.method === 'GET');
+  const controlBridge = p === '/api/control/action' && req.method === 'POST' && checkControlKey(req, url);
   const publicMedia = p.startsWith('/assets/') || p.startsWith('/hls/') || p.startsWith('/gifts/');
   // 注意：已导出的 MP4（/api/export/{uuid}/file）是用户作品，不属于可公开的媒体，
   // 必须走会话鉴权，否则在 host=0.0.0.0 的局域网模式下同网段任意主机可免 Token 下载。
@@ -2665,7 +4164,9 @@ async function handle(req, res, settings) {
   const guestOrHost = p === '/api/screen' && req.method === 'GET';
   if (p.startsWith('/api/') && !publicMedia) {
     let gate;
-    if (guestOrHost) {
+    if (controlBridge) {
+      gate = { ok: true };
+    } else if (guestOrHost) {
       const gt = auth.checkGuest({ headers: req.headers, port, token: GUEST_TOKEN, extraOrigins });
       gate = gt.ok ? gt : auth.check({ headers: req.headers, port, token: SESSION_TOKEN, extraOrigins });
     } else {
@@ -2742,6 +4243,52 @@ async function handle(req, res, settings) {
     const cfg = cloud.readConfig();
     const base = String(cfg.baseUrl || 'https://cs.vduola.cn').replace(/\/+$/, '');
     return urlStr.startsWith('/') ? base + urlStr : base + '/' + urlStr;
+  }
+
+  /** 给素材补齐本地就绪/下载/流畅版状态（播放只读本地文件） */
+  function decorateMaterial(m) {
+    if (!m || !m.id) return m;
+    const id = String(m.id);
+    const localReady = !!materials.fileOf(id) && m.downloadable !== false;
+    const has4k = Number(m.height) >= 2000 || Number(m.width) >= 3500;
+    const proxyReady = !!materials.fileOf(id, { quality: '1080p' });
+    const dl = materialJobInfo(materialJobFor(id));
+    const px = materialJobInfo(proxyJobFor(id));
+    const stamp = materials.fileStamp(id) || (proxyReady ? materials.fileStamp(id, { quality: '1080p' }) : '');
+    const encId = encodeURIComponent(id);
+    return {
+      ...m,
+      localReady,
+      has4k,
+      proxyReady,
+      playUrl: localReady ? `/api/materials/${encId}/file?inline=1${stamp ? '&v=' + stamp : ''}` : '',
+      downloadUrl: localReady ? `/api/materials/${encId}/file` : (m.source === 'cloud' || m.cloud ? `/api/materials/${encId}/download` : m.downloadUrl),
+      downloadStatus: m.owned === false ? 'locked' : (localReady ? 'ready' : (dl ? dl.status : 'idle')),
+      downloadProgress: localReady ? 100 : (dl ? dl.progress : 0),
+      downloadJob: dl,
+      downloadError: dl ? dl.error : '',
+      proxyStatus: proxyReady ? 'ready' : (px ? px.status : 'none'),
+      proxyProgress: proxyReady ? 100 : (px ? px.progress : 0),
+      proxyJob: px,
+      proxyError: px ? px.error : ''
+    };
+  }
+  function makeCloudOnlyMaterial(c) {
+    const code = String(c.code || c.id || '');
+    const cloudThumb = cloudAssetUrl(c.thumb_url || '');
+    const cloudFile = cloudAssetUrl(c.file_url || '');
+    const price = cloudRowPrice(c);
+    const owned = !!c.owned;
+    return decorateMaterial({
+      id: code, title: c.title || code, seconds: Number(c.seconds) || 0,
+      badge: '云端素材', zone: c.category || 'cloud', price,
+      style: c.style || '', file: '', thumb: '',
+      owned, downloadable: owned || price <= 0,
+      thumbUrl: cloudThumb || '/assets/live-bg.jpg',
+      downloadUrl: `/api/materials/${encodeURIComponent(code)}/download`,
+      cloudThumbUrl: cloudThumb, cloudFileUrl: cloudFile,
+      source: 'cloud', cloud: true
+    });
   }
   function cloudSessionCacheKey() {
     const s = cloud.readSession();
@@ -3118,6 +4665,13 @@ async function handle(req, res, settings) {
   if (req.method === 'GET' && p === '/updater-ui.js') {
     return serveStatic(res, path.join(PUBLIC, 'updater-ui.js'), MIME['.js']);
   }
+  // 现场/曲库新增工具脚本与样式（明确白名单，避免任意静态文件暴露）
+  if (req.method === 'GET' && ['/live-health-center.js', '/lyrics-review.js', '/control-center.js', '/library-tools.js'].includes(p)) {
+    return serveStatic(res, path.join(PUBLIC, p.slice(1)), MIME['.js']);
+  }
+  if (req.method === 'GET' && p === '/live-tools.css') {
+    return serveStatic(res, path.join(PUBLIC, 'live-tools.css'), MIME['.css']);
+  }
   if (req.method === 'GET' && p === '/interact-gifts.js') {
     return serveStatic(res, path.join(PUBLIC, 'interact-gifts.js'), MIME['.js']);
   }
@@ -3220,6 +4774,15 @@ async function handle(req, res, settings) {
   if (req.method === 'GET' && p === '/stage-clock.js') {
     return serveStatic(res, path.join(PUBLIC, 'stage-clock.js'), MIME['.js']);
   }
+  // 大屏与首页共用的播放头/曲目匹配/控制优先级/防卡顿脚本
+  if (req.method === 'GET' && (
+    p === '/stage-track-match.js' ||
+    p === '/stage-control-priority.js' ||
+    p === '/live-playhead.js' ||
+    p === '/perf-guard.js'
+  )) {
+    return serveStatic(res, path.join(PUBLIC, p.slice(1)), MIME['.js']);
+  }
   // 简繁词表等数据文件
   if (req.method === 'GET' && /^\/data\/[a-z0-9_-]+\.json$/.test(p)) {
     return serveStatic(res, path.join(PUBLIC, p), MIME['.json']);
@@ -3271,7 +4834,9 @@ async function handle(req, res, settings) {
 
   // 目标串烧工坊前端启动时会请求 /api/health 获取可选 token；本服务同源鉴权、不启用串烧 token 校验
   if (req.method === 'GET' && p === '/api/health') {
-    return json(res, 200, { ok: true, name: '音术 Super DJ Mix', version: '0.1.11', token: '' });
+    let mem = null;
+    try { const m = process.memoryUsage(); mem = { rssMb: Math.round(m.rss / 1048576), heapUsedMb: Math.round(m.heapUsed / 1048576), heapTotalMb: Math.round(m.heapTotal / 1048576) }; } catch {}
+    return json(res, 200, { ok: true, name: '音术 Super DJ Mix', version: APP_VERSION || '0.0.0', token: '', uptimeSec: Math.round(process.uptime()), memory: mem });
   }
 
   if (req.method === 'GET' && p === '/api/status') {
@@ -3701,11 +5266,12 @@ async function handle(req, res, settings) {
 
   /* ── 礼物 / 点歌定价 ── */
   if (req.method === 'GET' && p === '/api/interaction/pricing') {
-    return json(res, 200, { ok: true, pricing: readPricing() });
+    return json(res, 200, { ok: true, pricing: await syncPricingFromCloud(url.searchParams.get('refresh') === '1') });
   }
   if (req.method === 'POST' && p === '/api/interaction/pricing') {
     try {
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      await syncPricingFromCloud();
       const next = writePricing(body.pricing || body);
       // 立即通知大屏重新拉取互动码：礼物/点歌都关闭时马上隐藏，开启时马上显示。
       try { sseBroadcast('interact-qr', { enabled: next.enabled }); } catch {}
@@ -3716,7 +5282,7 @@ async function handle(req, res, settings) {
   }
   /* ── 礼物/点歌收入流水（本地记账，用于订单页统计与 DJ 结算） ── */
   if (req.method === 'GET' && p === '/api/interaction/income') {
-    const pr = readPricing();
+    const pr = await syncPricingFromCloud(url.searchParams.get('refresh') === '1');
     const income = readInteractionIncome();
     return json(res, 200, { ok: true, pricing: pr, ...summarizeIncome(income, pr) });
   }
@@ -4263,9 +5829,13 @@ async function handle(req, res, settings) {
       const key = trackKeyForTrack({ file });
       const bound = (key && trackBindings.get(key)) || trackBindings.findByPath(file);
       let proj = bound && bound.projectId ? projects.load(bound.projectId) : null;
+      if (proj && projectOwnedByOtherFile(proj, file)) proj = null;
       if (!proj) {
         const song = findLibraryByPath(file);
-        if (song && song.projectId) proj = projects.load(song.projectId);
+        if (song && song.projectId) {
+          const sp = projects.load(song.projectId);
+          if (sp && !projectOwnedByOtherFile(sp, file)) proj = sp;
+        }
       }
       if (proj && proj.timeline && Array.isArray(proj.timeline.segments) && proj.timeline.segments.length) {
         return json(res, 200, { ok: true, project: proj, score: 1, matchedBy: 'file', binding: bindingWithReady(bound, key) });
@@ -4283,8 +5853,9 @@ async function handle(req, res, settings) {
     const artist = url.searchParams.get('artist') || '';
     const hit = matchProject(projects.list(), { title, artist, durationMs: queryDurationMs });
     if (!hit) {
-      // 泛化标签（如 superdj 共用标题）按现场时长做唯一绑定匹配
-      if (queryDurationMs > 0) {
+      // 只有泛化标签（如 superdj 共用标题）才允许按现场时长做唯一绑定匹配；
+      // 具体曲名必须由标题/艺人对上，禁止把《画心》按相近时长接到《大约在冬季》等别的工程。
+      if (queryDurationMs > 0 && isGenericTrackTitle(title)) {
         const seen = new Set();
         const cands = [];
         for (const b of trackBindings.list()) {
@@ -4597,7 +6168,7 @@ async function handle(req, res, settings) {
       if (audioPath) {
         const run = await runSyncRecognitionTask({
           srcPath: audioPath, name: name || '音频', language: b.language || 'zh',
-          libraryId, source: libraryId ? 'library' : 'upload'
+          libraryId, source: libraryId ? 'library' : 'upload', audioId
         });
         if (!run.ok) {
           return json(res, run.status || 400, {
@@ -4773,7 +6344,7 @@ async function handle(req, res, settings) {
       });
       if (!fs.existsSync(slice) || !fs.statSync(slice).size) return json(res, 400, { ok: false, error: '截取音频失败，原歌词已保留' });
       const label = `${item.name || audioId}#${Math.round(startMs / 1000)}-${Math.round(endMs / 1000)}`;
-      const out = await recognizeSource({ srcPath: slice, origName: label, ext: 'mp3', reuse: false, source: 'partial' });
+      const out = await recognizeSource({ srcPath: slice, origName: label, ext: 'mp3', reuse: false, source: 'partial', keepAudio: false });
       if (!out || out.status !== 200 || !out.body || !out.body.ok) {
         const body = (out && out.body) || {};
         return json(res, out && out.status !== 200 ? out.status : 400, {
@@ -5260,10 +6831,59 @@ async function handle(req, res, settings) {
   }
 
   if (req.method === 'GET' && p === '/api/serato') {
-    return json(res, 200, { ok: true, serato: { ...serato.refresh(), remote: seratoRemote.snapshot() } });
+    const snap = serato.refresh();
+    const rem = seratoRemote.snapshot();
+    const connection = describeSeratoConnection(snap, rem);
+    return json(res, 200, {
+      ok: true,
+      serato: { ...snap, running: !!(snap.running || rem.connected), connected: !!rem.connected, remote: rem, connection }
+    });
   }
   if (req.method === 'GET' && p === '/api/serato/remote') {
-    return json(res, 200, { ok: true, remote: seratoRemote.snapshot() });
+    const snap = serato.refresh();
+    const rem = seratoRemote.snapshot();
+    return json(res, 200, { ok: true, remote: rem, connection: describeSeratoConnection(snap, rem) });
+  }
+  if (req.method === 'GET' && (p === '/api/serato/decks' || p === '/api/decks/prepare')) {
+    const qs = String(url.searchParams.get('source') || '').toLowerCase();
+    const source = qs === 'rekordbox' ? 'rekordbox' : 'serato';
+    const data = listDecksForPrepare(source);
+    return json(res, 200, {
+      ok: true,
+      ...data,
+      library: source === 'rekordbox' ? rekordboxLibrary.status() : seratoLibrary.status()
+    });
+  }
+  if (req.method === 'POST' && p === '/api/decks/prepare/queue') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+    const source = body.source === 'rekordbox' ? 'rekordbox' : 'serato';
+    const list = Array.isArray(body.decks) ? body.decks : [body];
+    const results = [];
+    for (const d of list.slice(0, 8)) {
+      if (!d) continue;
+      const r = enqueueDeckPreparation({
+        source, index: d.index != null ? Number(d.index) : (d.deckIndex != null ? Number(d.deckIndex) : null),
+        file: d.file || '', title: d.title || '', artist: d.artist || '', durationMs: Number(d.durationMs) || 0
+      });
+      results.push({ index: d.index != null ? Number(d.index) : null, ...r });
+    }
+    return json(res, 200, { ok: true, source, results });
+  }
+  if (req.method === 'GET' && p === '/api/decks/prepare/queue') {
+    prunePrepQueueRecords();
+    return json(res, 200, {
+      ok: true,
+      running: prepQueue.running,
+      pending: prepQueue.items.map(j => ({ trackKey: j.trackKey, source: j.source, index: j.index, title: j.title, artist: j.artist })),
+      records: [...prepQueue.records.values()].map(r => ({ ...r }))
+    });
+  }
+  if (req.method === 'GET' && p === '/api/rekordbox/library') {
+    return json(res, 200, { ok: true, library: rekordboxLibrary.status() });
+  }
+  if (req.method === 'GET' && p === '/api/serato/library') {
+    return json(res, 200, { ok: true, library: seratoLibrary.status() });
   }
   if (req.method === 'POST' && p === '/api/serato/remote/start') {
     remoteAutoDisabledUntil = 0;
@@ -5286,24 +6906,75 @@ async function handle(req, res, settings) {
   if (req.method === 'POST' && p === '/api/serato/remote/auto') {
     return json(res, 200, { ok: true, remote: seratoRemote.auto() });
   }
+  if (req.method === 'POST' && p === '/api/serato/remote/follow-source') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+    try { return json(res, 200, { ok: true, remote: seratoRemote.setFollowSource(body.source) }); }
+    catch (e) { return json(res, 400, { ok: false, error: e.message }); }
+  }
   if (req.method === 'POST' && p === '/api/serato/connect') {
     try {
       const snap = serato.connect();
       remoteAutoDisabledUntil = 0;
       saveRemoteAutoState();
-      let remote;
-      try { remote = await seratoRemote.start(); }
-      catch (e) { remote = { ...seratoRemote.snapshot(), error: e.message }; }
-      return json(res, 200, { ok: true, serato: { ...snap, remote } });
+      let remote = seratoRemote.snapshot();
+      // 已有健康监听时不要重启（否则等待激活期间会反复丢失广播）；只在未启动/异常时拉起
+      if (!remote.running || !remote.listening) {
+        try { remote = await seratoRemote.start(); }
+        catch (e) { remote = { ...seratoRemote.snapshot(), error: e.message }; }
+      }
+      const connection = describeSeratoConnection(snap, remote);
+      return json(res, 200, {
+        ok: true,
+        serato: {
+          ...snap, remote, connection,
+          running: !!(snap.running || remote.connected),
+          connected: !!remote.connected
+        }
+      });
     } catch (e) {
-      return json(res, 400, { ok: false, error: e.message, code: e.code || null, serato: serato.snapshot() });
+      const snap = serato.snapshot();
+      const remote = seratoRemote.snapshot();
+      const connection = describeSeratoConnection(snap, remote);
+      return json(res, 400, { ok: false, error: e.message, code: e.code || null, serato: { ...snap, remote, connection, connected: false } });
     }
+  }
+  if (req.method === 'POST' && (p === '/api/serato/reconnect' || p === '/api/live/reconnect')) {
+    const now = Date.now();
+    if (now - lastSeratoReconnectAt < 2500) {
+      const snap = serato.refresh();
+      const remote = seratoRemote.snapshot();
+      const connection = describeSeratoConnection(snap, remote);
+      return json(res, 200, { ok: true, cooling: true, serato: { ...snap, remote, connection, running: !!(snap.running || remote.connected), connected: !!remote.connected } });
+    }
+    lastSeratoReconnectAt = now;
+    let snap;
+    try { snap = serato.connect(); }
+    catch (e) {
+      const cur = serato.snapshot();
+      const remote = seratoRemote.snapshot();
+      return json(res, 400, { ok: false, error: e.message, code: e.code || null, serato: { ...cur, remote, connection: describeSeratoConnection(cur, remote), connected: false } });
+    }
+    remoteAutoDisabledUntil = 0;
+    saveRemoteAutoState();
+    try { seratoRemote.stop(); } catch {}
+    await new Promise(r => setTimeout(r, 120));
+    let remote;
+    try { remote = await seratoRemote.start(); }
+    catch (e) { remote = { ...seratoRemote.snapshot(), error: e.message }; }
+    const connection = describeSeratoConnection(snap, remote);
+    return json(res, 200, {
+      ok: true,
+      serato: { ...snap, remote, connection, running: !!(snap.running || remote.connected), connected: !!remote.connected }
+    });
   }
   if (req.method === 'POST' && p === '/api/serato/disconnect') {
     remoteAutoDisabledUntil = Date.now() + REMOTE_USER_OFF_MS;
     saveRemoteAutoState();
     seratoRemote.stop();
-    return json(res, 200, { ok: true, serato: serato.disconnect() });
+    const snap = serato.disconnect();
+    const remote = seratoRemote.snapshot();
+    return json(res, 200, { ok: true, serato: { ...snap, remote, connection: describeSeratoConnection(snap, remote), running: !!(snap.running || remote.connected), connected: false } });
   }
   if (req.method === 'GET' && p === '/api/devices') {
     const currentId = url.searchParams.get('deviceId') || '';
@@ -5622,7 +7293,7 @@ async function handle(req, res, settings) {
       const payload = cloudHostPayload(d);
       // 记录礼物收入（按本地定价；同一礼物队列条目只记一次）
       try {
-        const pricing = readPricing();
+        const pricing = await syncPricingFromCloud();
         const item = (payload.catalog || []).find(g => String(g.id) === giftId || giftKeyOf(g) === giftId);
         const gkey = item ? giftKeyOf(item) : giftId;
         const amount = Number(pricing.giftPrices[gkey]) || 0;
@@ -5722,7 +7393,7 @@ async function handle(req, res, settings) {
       // 记录点歌收入（主播「接受」时计一次；同一申请只记一次）
       try {
         if (String(body.action || '') === 'accept' && body.id) {
-          const pricing = readPricing();
+          const pricing = await syncPricingFromCloud();
           const amount = Number(pricing.songPrice) || 0;
           const key = 'song:' + String(body.id);
           const exists = readInteractionIncome().some(x => x.key === key);
@@ -5753,6 +7424,66 @@ async function handle(req, res, settings) {
         items, screen, updatedAt: Number(d.updatedAt) || 0
       });
     } catch (e) { return cloudError(res, e); }
+  }
+
+  if (req.method === 'GET' && p === '/api/song-requests/governance') {
+    return json(res, 200, { ok: true, settings: readRequestGovernance() });
+  }
+  if (req.method === 'POST' && p === '/api/song-requests/governance') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8') || '{}'); } catch {
+      return json(res, 400, { ok: false, error: '请求内容不是合法 JSON' });
+    }
+    const settings = saveRequestGovernance(body && body.settings ? body.settings : body);
+    return json(res, 200, { ok: true, settings });
+  }
+  if (req.method === 'GET' && p === '/api/song-requests/review') {
+    if (!cloudReady()) return interactNeedCloud(res);
+    try {
+      const payload = cloudHostPayload(await cloudEventHostState());
+      let localSongKeys = null;
+      try { localSongKeys = new Set(songbook.list().map(s => String(s.id))); } catch {}
+      const reviewed = reviewRequests(payload.requests, readRequestGovernance(), { localSongKeys });
+      return json(res, 200, {
+        ok: true, items: reviewed.items, summary: reviewed.summary, settings: reviewed.settings,
+        screen: payload.screen, event: payload.event
+      });
+    } catch (e) { return cloudError(res, e); }
+  }
+  if (req.method === 'POST' && p === '/api/song-requests/batch') {
+    if (!cloudReady()) return interactNeedCloud(res);
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8') || '{}'); } catch {
+      return json(res, 400, { ok: false, error: '请求内容不是合法 JSON' });
+    }
+    const action = String(body.action || '').trim();
+    if (!['accept', 'ignore', 'done'].includes(action)) return json(res, 400, { ok: false, error: '批量操作仅支持 accept / ignore / done' });
+    const ids = Array.from(new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter(Boolean))).slice(0, 20);
+    if (!ids.length) return json(res, 400, { ok: false, error: '没有选择点歌申请' });
+    const results = [];
+    const errors = [];
+    let last = null;
+    for (const id of ids) {
+      try {
+        const d = await cloud.request('POST', 'yinshu/event/host/request/action', { body: { id, action } });
+        last = d || last;
+        results.push({ id, ok: true });
+      } catch (e) {
+        errors.push({ id, error: (e && e.message) || '操作失败' });
+        results.push({ id, ok: false });
+      }
+    }
+    try { sseBroadcast('gifts', { updatedAt: Date.now() }); } catch {}
+    invalidateHostStateCache();
+    const localMap = localSongMap();
+    let items = last && Array.isArray(last.items) ? adaptCloudRequests(last.items) : null;
+    if (!items) {
+      try {
+        const payload = cloudHostPayload(await cloudEventHostState());
+        items = payload.requests;
+      } catch { items = []; }
+    }
+    return json(res, 200, { ok: errors.length === 0, action, processed: results.filter(x => x.ok).length, failed: errors.length, results, errors, items });
   }
 
   if (req.method === 'POST' && p === '/api/song-requests/clear') {
@@ -5802,10 +7533,205 @@ async function handle(req, res, settings) {
     return json(res, 200, { ok: true, source, available: h.available, dir: h.dir, entries });
   }
 
+  /* ---------- 全局热键 / MIDI / Stream Deck 控制桥 ---------- */
+  const CONTROL_ACTIONS = [
+    { action: 'toggle_blackout', label: '黑场开关', hotkey: 'Alt+B' },
+    { action: 'blackout_on', label: '黑场开' },
+    { action: 'blackout_off', label: '黑场关' },
+    { action: 'brightness_set', label: '设置亮度', value: '20-100' },
+    { action: 'deck_lock', label: '锁定 Deck', index: '0-3', hotkey: 'Alt+1/2/3/4' },
+    { action: 'deck_auto', label: '恢复自动选盘', hotkey: 'Alt+0' },
+    { action: 'offset_adjust', label: '歌词偏移微调', deltaMs: '例如 -100 / 100', hotkey: 'Alt+, / Alt+.' },
+    { action: 'offset_reset', label: '重置本曲偏移', hotkey: 'Alt+/' }
+  ];
+  if (req.method === 'GET' && p === '/api/control/hotkeys') {
+    const config = readHotkeysConfig();
+    return json(res, 200, {
+      ok: true, config, actions: hotkeys.buildActionList(config),
+      presets: [
+        { id: 'default', label: '音术默认（Alt 组合键，可全局）' },
+        { id: 'rekordbox', label: 'rekordbox 风格（单键仅在音术窗口内，避免抢占 rekordbox）' },
+        { id: 'custom', label: '自定义（逐项录制）' }
+      ]
+    });
+  }
+  if (req.method === 'POST' && p === '/api/control/hotkeys') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8') || '{}'); } catch {
+      return json(res, 400, { ok: false, error: '请求内容不是合法 JSON' });
+    }
+    const config = saveHotkeysConfig(body || {});
+    return json(res, 200, { ok: true, config, actions: hotkeys.buildActionList(config), conflicts: config.conflicts || [] });
+  }
+  if (req.method === 'GET' && p === '/api/control/actions') {
+    return json(res, 200, {
+      ok: true,
+      baseUrl: `http://127.0.0.1:${port}`,
+      actions: CONTROL_ACTIONS,
+      shortcuts: (typeof nativeShortcuts !== 'undefined' && nativeShortcuts) ? nativeShortcuts : [
+        'Alt+B', 'Alt+1/2/3/4', 'Alt+0', 'Alt+,', 'Alt+.', 'Alt+/'
+      ]
+    });
+  }
+  if (req.method === 'GET' && p === '/api/control/key') {
+    return json(res, 200, {
+      ok: true,
+      key: CONTROL_KEY,
+      baseUrl: `http://127.0.0.1:${port}`,
+      actionUrl: `http://127.0.0.1:${port}/api/control/action?key=${CONTROL_KEY}`,
+      actions: CONTROL_ACTIONS
+    });
+  }
+  if (req.method === 'POST' && p === '/api/control/action') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {
+      return json(res, 400, { ok: false, error: '请求内容不是合法 JSON' });
+    }
+    const action = String(body.action || '').trim().toLowerCase();
+    try {
+      if (action === 'toggle_blackout' || action === 'blackout_on' || action === 'blackout_off') {
+        const cur = screen.read();
+        const want = action === 'blackout_on' ? true : action === 'blackout_off' ? false : !cur.blackout;
+        const saved = screen.update({ blackout: want });
+        sseBroadcast('screen', saved);
+        return json(res, 200, { ok: true, action, blackout: !!want, message: want ? '已开启黑场' : '已关闭黑场' });
+      }
+      if (action === 'brightness_set') {
+        const v = Math.max(20, Math.min(100, Math.round(Number(body.value != null ? body.value : body.brightness))));
+        if (!Number.isFinite(v)) return json(res, 400, { ok: false, error: '亮度需为 20–100 的数字' });
+        const saved = screen.update({ brightness: v });
+        sseBroadcast('screen', saved);
+        return json(res, 200, { ok: true, action, brightness: v, message: `亮度已设为 ${v}%` });
+      }
+      if (action === 'deck_lock' || action === 'select_deck') {
+        const idx = Number(body.index != null ? body.index : body.value);
+        const snap = seratoRemote.select(idx);
+        return json(res, 200, { ok: true, action, selectedDeck: idx, serato: snap, message: `已锁定 Deck ${['A', 'B', 'C', 'D'][idx] || idx}` });
+      }
+      if (action === 'deck_auto') {
+        const snap = seratoRemote.auto();
+        return json(res, 200, { ok: true, action, serato: snap, message: '已恢复自动选盘' });
+      }
+      if (action === 'offset_adjust' || action === 'offset_reset') {
+        const state = buildTrackState();
+        const active = state && state.active ? state.active : {};
+        const input = {
+          projectId: active.projectId || (state && state.binding && state.binding.projectId) || '',
+          trackKey: active.trackKey || (state && state.binding && state.binding.trackKey) || '',
+          file: active.file || '',
+          title: active.title || '',
+          artist: active.artist || ''
+        };
+        if (!input.trackKey && !input.file && !input.title) return json(res, 400, { ok: false, error: '当前没有识别到歌曲，无法调整歌词偏移' });
+        const cur = liveOffsets.get(input);
+        const delta = Number(body.deltaMs != null ? body.deltaMs : body.value) || 0;
+        const next = action === 'offset_reset' ? 0 : Number(cur.offsetMs || 0) + delta;
+        const saved = liveOffsets.set(input, next);
+        return json(res, 200, { ok: true, action, offsetMs: Number(saved.offsetMs) || 0, saved, message: action === 'offset_reset' ? '已重置本曲歌词偏移' : `歌词偏移已调整至 ${Number(saved.offsetMs) || 0} ms` });
+      }
+      return json(res, 400, { ok: false, error: `不支持的控制动作：${action || '(空)'}` });
+    } catch (e) {
+      return json(res, 400, { ok: false, error: (e && e.message) || '控制动作执行失败' });
+    }
+  }
+
+  /* ---------- 低置信度歌词校对助手 ---------- */
+  if (req.method === 'GET' && p === '/api/lyrics/review') {
+    let projectId = String(url.searchParams.get('projectId') || url.searchParams.get('project') || '').trim();
+    if (!projectId) {
+      try {
+        const st = buildTrackState();
+        projectId = (st && st.binding && st.binding.projectId) || (st && st.active && st.active.projectId) || '';
+      } catch {}
+    }
+    const project = projectId ? projects.load(projectId) : null;
+    if (!project) return json(res, 404, { ok: false, error: '请选择已识别的歌曲工程，或先让现场同步到当前歌曲' });
+    const timeline = project.timeline || {};
+    const review = analyzeTimeline(timeline, { threshold: Number(url.searchParams.get('threshold')) || undefined });
+    return json(res, 200, {
+      ok: true, projectId: project.id, name: project.name || '', audioId: project.audioId || '',
+      durationMs: Number(timeline.durationMs) || 0, review,
+      segments: (timeline.segments || []).map(s => ({ id: s.id, startMs: s.startMs, endMs: s.endMs, text: s.text }))
+    });
+  }
+  if (req.method === 'POST' && p === '/api/lyrics/review/apply') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 2 * 1024 * 1024)).toString('utf8') || '{}'); } catch {
+      return json(res, 400, { ok: false, error: '请求内容不是合法 JSON' });
+    }
+    const projectId = String(body.projectId || '').trim();
+    const project = projectId ? projects.load(projectId) : null;
+    if (!project) return json(res, 404, { ok: false, error: '工程不存在' });
+    try {
+      const nextTimeline = applyLyricReviewEdits(project.timeline || {}, body.edits, { durationMs: project.timeline && project.timeline.durationMs });
+      const saved = projects.save({ ...project, timeline: nextTimeline });
+      if (saved.audioId) {
+        songs.set(saved.audioId, nextTimeline);
+        try { saveSubtitle(saved.audioId, nextTimeline); } catch {}
+      }
+      try { registerVerifiedProject(saved); } catch {}
+      return json(res, 200, {
+        ok: true, projectId: saved.id, timeline: saved.timeline,
+        review: analyzeTimeline(saved.timeline, { threshold: 30 })
+      });
+    } catch (e) {
+      return json(res, 400, { ok: false, error: (e && e.message) || '保存歌词校对失败', code: e && e.code || 'apply-failed' });
+    }
+  }
+
+  if (req.method === 'GET' && p === '/api/live/health') {
+    const payload = buildLivePayload();
+    return json(res, 200, { ok: true, health: collectHealthSnapshot(payload), serverNow: payload.serverNow });
+  }
+
+  if (req.method === 'GET' && p === '/api/cache/stats') {
+    return json(res, 200, { ok: true, cache: recognitionCache.stats(), recognition: recognitionMetrics.stats() });
+  }
+  if (req.method === 'POST' && p === '/api/cache/clear') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+    const keep = Math.max(0, Math.min(100000, Number(body.keep) || 0));
+    try {
+      const out = recognitionCache.clear(keep);
+      return json(res, 200, { ok: true, ...out, cache: recognitionCache.stats() });
+    } catch (e) {
+      return json(res, 400, { ok: false, error: e.message || '清理缓存失败' });
+    }
+  }
+
   if (req.method === 'GET' && p === '/api/live') {
     const payload = buildLivePayload();
     performance.observe(payload.serato, projects.list());
-    return json(res, 200, { ok: true, serato: payload.serato, rekordbox: payload.rekordbox, activeSource: payload.activeSource || '' });
+    let health = null;
+    try { health = collectHealthSnapshot(payload); } catch {}
+    return json(res, 200, { ok: true, serato: payload.serato, rekordbox: payload.rekordbox, activeSource: payload.activeSource || '', serverNow: payload.serverNow, health });
+  }
+
+  /* ---------- 现场本曲歌词偏移：按歌曲持久化，切歌自动恢复 ---------- */
+  function liveOffsetInputFromQuery(q) {
+    return {
+      projectId: q.get('projectId') || '',
+      trackKey: q.get('trackKey') || '',
+      file: q.get('file') || '',
+      title: q.get('title') || '',
+      artist: q.get('artist') || ''
+    };
+  }
+  if (req.method === 'GET' && p === '/api/live/offset') {
+    const out = liveOffsets.get(liveOffsetInputFromQuery(url.searchParams));
+    return json(res, 200, { ok: true, ...out, globalOffsetMs: null });
+  }
+  if (req.method === 'POST' && p === '/api/live/offset') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {
+      return json(res, 400, { ok: false, error: '请求内容不是合法 JSON' });
+    }
+    try {
+      const saved = liveOffsets.set(body || {}, body && body.offsetMs);
+      return json(res, 200, { ok: true, ...saved });
+    } catch (e) {
+      return json(res, 400, { ok: false, error: e.message || '保存本曲偏移失败' });
+    }
   }
 
   /* ---------- 现场歌曲同步：读盘软件 ↔ 歌词 ↔ 大屏 ---------- */
@@ -5830,6 +7756,7 @@ async function handle(req, res, settings) {
         const artist = String(body.artist || '');
         trackBindings.setCurrent({
           manual: true, songId: song.id, file: song.path, title, artist,
+          durationMs: Number(body.durationMs) || Number(song.durationMs) || 0,
           trackKey: trackKeyForTrack({ file: song.path, title, artist })
         });
         return json(res, 200, buildTrackState());
@@ -5845,6 +7772,7 @@ async function handle(req, res, settings) {
         const artist = String(body.artist || '');
         trackBindings.setCurrent({
           manual: true, file, title, artist,
+          durationMs: Number(body.durationMs) || 0,
           trackKey: trackKeyForTrack({ file, title, artist })
         });
         return json(res, 200, buildTrackState());
@@ -5852,6 +7780,7 @@ async function handle(req, res, settings) {
       if (body.title || body.artist) {
         trackBindings.setCurrent({
           manual: true, title: String(body.title || ''), artist: String(body.artist || ''),
+          durationMs: Number(body.durationMs) || 0,
           trackKey: trackKeyForTrack({ title: body.title, artist: body.artist })
         });
         return json(res, 200, buildTrackState());
@@ -5950,12 +7879,12 @@ async function handle(req, res, settings) {
           timeline: found.timeline, audioId: persisted.binding.audioId, projectId: persisted.binding.projectId,
           title: finalTitle, artist, trackKey: persisted.binding.trackKey, binding: persisted.binding,
           ...(screenInfo ? { screen: screenInfo } : {}),
-          account: isCloudMode() ? await cloudAccountSummary(5000) : account.summary()
+          account: isCloudMode() ? cloudAccountCached() : account.summary()
         });
       }
       return json(res, 400, {
         ok: false, code: 'no-file',
-        error: '当前读盘曲目没有文件路径，且未在本地曲库/桌面/音乐目录找到对应音频；请把音频加入曲库后重试',
+        error: '当前歌曲没有可用的音频文件路径：请确认歌曲已加载且不是在线流媒体；若使用 U 盘请检查是否插入；打开「现场健康」查看曲库定位状态，或在曲库页重新扫描歌曲目录后重试',
         trackKey: trackKey || trackKeyForTrack({ file: '', title, artist }),
         title, artist
       });
@@ -6040,7 +7969,7 @@ async function handle(req, res, settings) {
         timeline: existing.timeline, audioId: persisted.binding.audioId, projectId: persisted.binding.projectId,
         title: finalTitle, artist, trackKey: persisted.binding.trackKey, binding: persisted.binding,
         ...(screenInfo ? { screen: screenInfo } : {}),
-        account: isCloudMode() ? await cloudAccountSummary(5000) : account.summary()
+        account: isCloudMode() ? cloudAccountCached() : account.summary()
       });
     }
 
@@ -6099,34 +8028,119 @@ async function handle(req, res, settings) {
   if (req.method === 'POST' && p === '/api/screen/track') {
     let body = {};
     try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+    const rejectInconsistent = (msg) => json(res, 409, {
+      ok: false, code: 'inconsistent-track',
+      error: msg || '歌词工程与当前歌曲不一致，请重新识别后再上屏'
+    });
     try {
       if (body.clear === true || body.active === false) {
         const saved = screen.update({ track: null });
-    try { sseBroadcast('screen', saved); } catch {}
+        try { sseBroadcast('screen', saved); } catch {}
         return json(res, 200, { ok: true, cleared: true, screen: saved, screenTrack: null });
       }
       let chosen = null;
-      if (body.trackKey) {
-        const b = trackBindings.get(String(body.trackKey));
-        if (b) chosen = { file: b.path || '', title: b.title || '', artist: b.artist || '', songId: b.songId || '', trackKey: b.trackKey };
-      }
-      if (!chosen && (body.songId || body.file)) {
+      let chosenBinding = null;
+      // 文件/曲库 ID 是最可靠的曲目身份，优先于前端缓存的 trackKey。
+      if (body.songId || body.file) {
         chosen = resolveTrackTarget({ songId: body.songId, file: body.file, title: body.title, artist: body.artist });
         if (chosen && chosen.error) return json(res, chosen.status || 400, { ok: false, code: chosen.code || null, error: chosen.error });
       }
-      let fallback = chosen;
-      if (!fallback) {
-        const state = buildTrackState();
-        if (state.track) fallback = state.track;
+      if (!chosen && body.trackKey) {
+        const b = trackBindings.get(String(body.trackKey));
+        if (b) {
+          chosen = { file: b.path || '', title: b.title || '', artist: b.artist || '', songId: b.songId || '', trackKey: b.trackKey };
+          chosenBinding = b;
+        }
       }
+      if (!chosen) {
+        const state = buildTrackState();
+        if (state.track) chosen = state.track;
+        if (!chosenBinding && state.binding) chosenBinding = state.binding;
+      }
+      let targetFile = chosen && chosen.file ? path.resolve(String(chosen.file)) : '';
+      let targetSong = chosen && chosen.songId ? library.get(String(chosen.songId)) : (targetFile ? findLibraryByPath(targetFile) : null);
+      if (!targetFile && targetSong && targetSong.path) targetFile = path.resolve(targetSong.path);
+      if (!targetSong && targetFile) targetSong = findLibraryByPath(targetFile);
+      if (body.songId && body.file && targetSong && targetSong.path && !sameTrackPath(String(body.file), targetSong.path)) {
+        return rejectInconsistent('曲库歌曲与提交的文件路径不是同一首歌，请重新选择后再上屏');
+      }
+      if (body.trackKey && targetFile) {
+        const byBodyKey = trackBindings.get(String(body.trackKey));
+        if (byBodyKey && byBodyKey.path && !sameTrackPath(byBodyKey.path, targetFile)) return rejectInconsistent();
+        if (byBodyKey && byBodyKey.projectId) {
+          const bp = projects.load(byBodyKey.projectId);
+          if (bp && projectOwnedByOtherFile(bp, targetFile)) return rejectInconsistent();
+        }
+      }
+      if (!chosenBinding && targetFile) chosenBinding = trackBindings.findByPath(targetFile);
+      if (!chosenBinding && chosen && chosen.trackKey) {
+        const byKey = trackBindings.get(chosen.trackKey);
+        if (byKey && bindingMatchesTarget({ ...chosen, file: targetFile }, byKey)) chosenBinding = byKey;
+      }
+      if (chosenBinding && !bindingMatchesTarget({ ...(chosen || {}), file: targetFile }, chosenBinding)) chosenBinding = null;
+
+      let targetProjectId = (targetSong && targetSong.projectId) || (chosenBinding && chosenBinding.projectId) || '';
+      let targetProject = targetProjectId ? projects.load(targetProjectId) : null;
+      if (targetProject && targetFile && projectOwnedByOtherFile(targetProject, targetFile)) targetProject = null;
+      if (targetProject && chosenBinding && chosenBinding.projectId && targetProject.id !== chosenBinding.projectId) targetProject = null;
+      const expectedProjectId = targetProject ? targetProject.id : '';
+      const expectedAudioId = (targetProject && targetProject.audioId) || (chosenBinding && chosenBinding.audioId) || '';
+
+      if (body.projectId) {
+        const requestedProject = projects.load(String(body.projectId));
+        if (!requestedProject) return rejectInconsistent('指定的歌词工程不存在，请重新识别后再上屏');
+        if (targetFile && projectOwnedByOtherFile(requestedProject, targetFile)) return rejectInconsistent();
+        if (expectedProjectId && requestedProject.id !== expectedProjectId) return rejectInconsistent();
+        const cmpTitle = String(body.title || (chosen && chosen.title) || '').trim();
+        if (!targetFile && cmpTitle && !trackTitlesCompatible(requestedProject.name, cmpTitle)
+          && !(chosen && trackTitlesCompatible(requestedProject.name, chosen.title))) {
+          return rejectInconsistent();
+        }
+        if (chosenBinding && chosenBinding.projectId && chosenBinding.projectId !== requestedProject.id) return rejectInconsistent();
+        targetProject = requestedProject;
+      }
+      if (body.audioId) {
+        const requestedAudioId = String(body.audioId);
+        if (expectedAudioId && requestedAudioId !== expectedAudioId) return rejectInconsistent();
+        if (targetFile) {
+          const byAudio = findProjectForAudio(requestedAudioId);
+          if (byAudio && projectOwnedByOtherFile(byAudio, targetFile)) return rejectInconsistent();
+        }
+        if (!targetProject) {
+          const byAudio = findProjectForAudio(requestedAudioId);
+          if (byAudio) {
+            const cmpTitle = String(body.title || (chosen && chosen.title) || '').trim();
+            if (!targetFile && cmpTitle && !trackTitlesCompatible(byAudio.name, cmpTitle)) return rejectInconsistent();
+            targetProject = byAudio;
+          }
+        }
+      }
+      if (chosenBinding && targetProject && chosenBinding.projectId && chosenBinding.projectId !== targetProject.id) return rejectInconsistent();
+
+      const chosenTitle = String((chosen && chosen.title) || '').trim();
+      const baseTitle = (!isGenericTrackTitle(chosenTitle) ? chosenTitle : '')
+        || (targetSong && (targetSong.title || trackFileName(targetSong.name)))
+        || (chosenBinding && chosenBinding.title)
+        || (targetProject && targetProject.name)
+        || (targetFile ? trackFileName(targetFile) : '现场曲目');
+      const bodyTitle = String(body.title || '').trim();
+      const projectName = targetProject && targetProject.name ? String(targetProject.name) : '';
+      let displayTitle = baseTitle;
+      if (bodyTitle && (trackTitlesCompatible(bodyTitle, baseTitle) || (projectName && trackTitlesCompatible(bodyTitle, projectName)))) {
+        displayTitle = bodyTitle;
+      } else if (projectName && trackTitlesCompatible(projectName, baseTitle)) {
+        displayTitle = projectName;
+      }
+      const displayArtist = String(body.artist || (chosen && chosen.artist) || (chosenBinding && chosenBinding.artist) || '').trim();
       const info = setScreenTrackRecord({
-        file: body.file || (fallback && fallback.file) || '',
-        title: body.title || (fallback && fallback.title) || '',
-        artist: body.artist || (fallback && fallback.artist) || '',
-        trackKey: body.trackKey || (fallback && fallback.trackKey) || '',
-        songId: body.songId || (fallback && fallback.songId) || '',
-        audioId: body.audioId || '',
-        projectId: body.projectId || '',
+        file: targetFile || (chosenBinding && chosenBinding.path) || '',
+        title: displayTitle,
+        artist: displayArtist,
+        trackKey: (chosenBinding && chosenBinding.trackKey) || (chosen && chosen.trackKey) || '',
+        songId: (targetSong && targetSong.id) || (chosen && chosen.songId) || '',
+        audioId: targetProject ? (targetProject.audioId || expectedAudioId) : (chosenBinding && chosenBinding.audioId) || '',
+        projectId: targetProject ? targetProject.id : '',
+        binding: chosenBinding,
         styleName: body.styleName || '',
         styleKey: body.styleKey || '',
         materialId: body.materialId || ''
@@ -6214,7 +8228,7 @@ async function handle(req, res, settings) {
           writeback: { ...(cur.writeback || {}), [target]: info }
         });
       }
-      return json(res, 200, { ok: true, target, count: tracks.length, ...result, note, writeback: info });
+      return json(res, 200, { ok: true, target, count: tracks.length, ...result, note, writeback: info, ...(target === 'serato' ? { mode: 'export-file', sqliteWrite: false } : {}) });
     } catch (e) {
       return json(res, 400, { ok: false, error: e.message });
     }
@@ -6243,50 +8257,56 @@ async function handle(req, res, settings) {
         const seen = new Set();
         let merged = local.map(m => {
           const c = cloudMap.get(m.id);
-          if (!c) return m;
+          if (!c) return decorateMaterial(m);
           seen.add(m.id);
-          const isOwned = !!c.owned;
+          const isOwned = !!c.owned || !!m.owned;
+          const price = cloudRowPrice(c);
           const cloudThumb = cloudAssetUrl(c.thumb_url || '');
           const cloudFile = cloudAssetUrl(c.file_url || '');
-          return {
+          const localThumb = m.thumbUrl && m.thumbUrl !== '/assets/live-bg.jpg' ? m.thumbUrl : '';
+          return decorateMaterial({
             ...m,
             title: c.title || m.title,
-            price: Number(c.price) || 0,
+            price,
             style: c.style || m.style,
             seconds: Number(c.seconds) || m.seconds,
             owned: isOwned,
-            downloadable: isOwned || Number(c.price) <= 0,
-            thumbUrl: cloudThumb || m.thumbUrl,
+            downloadable: isOwned || price <= 0,
+            thumbUrl: localThumb || cloudThumb || m.thumbUrl,
             cloudThumbUrl: cloudThumb,
             cloudFileUrl: cloudFile,
             cloud: true
-          };
+          });
         });
         for (const c of cloudRows) {
           const code = String(c.code || c.id || '');
           if (!code || seen.has(code)) continue;
           if (zone && c.category !== zone) continue;
-          const cloudThumb = cloudAssetUrl(c.thumb_url || '');
-          const cloudFile = cloudAssetUrl(c.file_url || '');
-          merged.push({
-            id: code, title: c.title || code, seconds: Number(c.seconds) || 0,
-            badge: '云端素材', zone: c.category || 'cloud', price: Number(c.price) || 0,
-            style: c.style || '', file: '', thumb: '',
-            owned: !!c.owned, downloadable: !!c.owned || Number(c.price) <= 0,
-            thumbUrl: cloudThumb || '/assets/live-bg.jpg',
-            downloadUrl: `/api/materials/${encodeURIComponent(code)}/file`,
-            cloudThumbUrl: cloudThumb, cloudFileUrl: cloudFile,
-            source: 'cloud', cloud: true
-          });
+          seen.add(code);
+          // 已购/已领取但本地还没有文件：自动补下载到本地（失败保留断点，供手动重试）
+          if (c.owned && !materials.fileOf(code)) {
+            const j = materialJobFor(code);
+            if (!j || j.status === 'ready') enqueueMaterialDownload(code, c);
+          }
+          merged.push(makeCloudOnlyMaterial(c));
         }
         if (owned) merged = merged.filter(m => m.owned);
-        return json(res, 200, { ok: true, materials: merged, account: cloud.status().account || account.summary(), source: 'cloud' });
+        return json(res, 200, {
+          ok: true, materials: merged,
+          account: cloud.status().account || account.summary(),
+          source: 'cloud'
+        });
       } catch (e) {
         if (e.code === 401 || e.code === 402) return cloudError(res, e);
-        return json(res, 200, { ok: true, materials: materials.list({ owned, zone }), account: cloud.status().account || account.summary(), source: 'local-cache', warning: e.message || '云端素材暂不可用' });
+        return json(res, 200, {
+          ok: true,
+          materials: materials.list({ owned, zone }).map(decorateMaterial),
+          account: cloud.status().account || account.summary(),
+          source: 'local-cache', warning: e.message || '云端素材暂不可用'
+        });
       }
     }
-    return json(res, 200, { ok: true, materials: materials.list({ owned, zone }), account: account.summary() });
+    return json(res, 200, { ok: true, materials: materials.list({ owned, zone }).map(decorateMaterial), account: account.summary() });
   }
 
   if (req.method === 'POST' && p === '/api/materials/upload') {
@@ -6296,8 +8316,8 @@ async function handle(req, res, settings) {
       try {
         parsed = await parseMultipartStream(req, {
           uploadDir: tmpDir,
-          maxTotalBytes: 500 * 1024 * 1024,
-          maxFileBytes: 500 * 1024 * 1024,
+          maxTotalBytes: 2 * 1024 * 1024 * 1024,
+          maxFileBytes: 2 * 1024 * 1024 * 1024,
           maxFieldBytes: 64 * 1024
         });
       } catch (e) {
@@ -6313,42 +8333,51 @@ async function handle(req, res, settings) {
 
       const cfg = config.readConfig();
       const ff = audio.locate(cfg.app);
-      if (!ff.ffmpeg || !ff.ffprobe) return json(res, 400, { ok: false, error: '缺少 ffmpeg/ffprobe' });
-
-      const info = isImage ? { duration: 5, width: 0, height: 0 } : await audio.probeDuration(ff.ffprobe, file.path);
       const id = 'up-' + crypto.randomUUID().slice(0, 8);
-      const destName = id + ext;
-      const thumbName = id + '.jpg';
-      const dest = path.join(materials.DIR, destName);
-      fs.copyFileSync(file.path, dest);
 
       if (isImage) {
+        const destName = id + ext;
+        fs.copyFileSync(file.path, path.join(materials.DIR, destName));
         const item = materials.addUploaded({
           id, title: path.basename(file.filename || '本地图片', ext),
-          seconds: 5, width: info.width || 0, height: info.height || 0,
+          seconds: 5, width: 0, height: 0,
           file: destName, thumb: destName
         });
-        return json(res, 200, { ok: true, material: item, account: account.summary() });
+        return json(res, 200, { ok: true, material: decorateMaterial(item), account: account.summary() });
       }
 
-      await new Promise((resolve, reject) => {
-        execFile(ff.ffmpeg, [
-          '-y', '-hide_banner', '-v', 'error', '-ss', '0.3',
-          '-i', dest, '-frames:v', '1', '-vf', 'scale=320:-2',
-          path.join(materials.DIR, thumbName)
-        ], { windowsHide: true, timeout: 30000 }, err => err ? reject(err) : resolve());
-      }).catch(() => {});
+      if (!ff.ffmpeg || !ff.ffprobe) return json(res, 400, { ok: false, error: '缺少 ffmpeg/ffprobe，无法处理视频' });
+
+      // 上传即做兼容处理：H.264/AAC + faststart，保持 4K 原分辨率（不默认降分辨率）
+      const destName = id + '.mp4';
+      const tmpOut = path.join(materials.DIR, id + '.out-' + Date.now() + '.mp4');
+      let out;
+      try {
+        out = await materialMedia.normalizeToMp4(ff.ffmpeg, ff.ffprobe, file.path, tmpOut, { ext });
+        const finalPath = path.join(materials.DIR, destName);
+        try { if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath); } catch {}
+        fs.renameSync(tmpOut, finalPath);
+      } finally {
+        try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch {}
+      }
+
+      const thumbName = id + '.jpg';
+      const thumbPath = path.join(materials.DIR, thumbName);
+      let hasThumb = false;
+      try { hasThumb = await materialMedia.makeThumb(ff.ffmpeg, path.join(materials.DIR, destName), thumbPath); } catch {}
 
       const item = materials.addUploaded({
         id,
         title: path.basename(file.filename || '本地素材', ext),
-        seconds: info.duration,
-        width: info.width || 0,
-        height: info.height || 0,
+        seconds: out.duration,
+        width: out.width || 0,
+        height: out.height || 0,
+        codec: 'h264',
+        fps: out.info && out.info.videoFps,
         file: destName,
-        thumb: fs.existsSync(path.join(materials.DIR, thumbName)) ? thumbName : ''
+        thumb: hasThumb ? thumbName : ''
       });
-      return json(res, 200, { ok: true, material: item, account: account.summary() });
+      return json(res, 200, { ok: true, material: decorateMaterial(item), action: out.action, reason: out.reason, account: account.summary() });
     } catch (e) {
       return json(res, 400, { ok: false, error: e.message });
     } finally {
@@ -6362,7 +8391,11 @@ async function handle(req, res, settings) {
       q: url.searchParams.get('q') || '',
       status: url.searchParams.get('status') || '',
       language: url.searchParams.get('language') || '',
-      style: url.searchParams.get('style') || ''
+      style: url.searchParams.get('style') || '',
+      minBpm: Number(url.searchParams.get('minBpm')) || 0,
+      maxBpm: Number(url.searchParams.get('maxBpm')) || 0,
+      minDurationSec: Number(url.searchParams.get('minDurationSec')) || 0,
+      maxDurationSec: Number(url.searchParams.get('maxDurationSec')) || 0
     };
     const songs = library.list(filter).map(x => {
       // 只有「识别结果仍然有效」的条目才算 recognized；有 projectId 但歌词不足/校验不过的降级为 new。
@@ -6494,12 +8527,51 @@ async function handle(req, res, settings) {
     if (typeof body.style === 'string') patch.style = body.style.slice(0, 40);
     if (typeof body.language === 'string' && ['zh', 'en', 'yue', 'mixed', 'none', ''].includes(body.language)) patch.language = body.language;
     if (typeof body.status === 'string') patch.status = body.status;
-    if (!Object.keys(patch).length) return json(res, 400, { ok: false, error: '没有要更新的风格 / 语言' });
+    for (const key of ['title', 'artist', 'album', 'musicalKey']) {
+      if (typeof body[key] === 'string') patch[key] = body[key];
+    }
+    for (const key of ['bpm', 'durationMs']) {
+      if (body[key] !== undefined && body[key] !== null && body[key] !== '' && Number.isFinite(Number(body[key]))) patch[key] = Number(body[key]);
+    }
+    if (!Object.keys(patch).length) return json(res, 400, { ok: false, error: '没有要更新的曲目字段' });
     const updated = library.updateMany(ids, patch);
     return json(res, 200, { ok: true, updated: updated.length, facets: library.facets() });
   }
 
-  /* ---------- 写回 Serato crate（.crate） ---------- */
+  /* ---------- 曲库管理：重复检测 / 清理索引（不删磁盘文件）/ 智能歌单 ---------- */
+  if (req.method === 'GET' && p === '/api/library/duplicates') {
+    return json(res, 200, { ok: true, ...library.duplicates() });
+  }
+  if (req.method === 'POST' && p === '/api/library/dedupe') {
+    try {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      if (body.dryRun) return json(res, 200, { ok: true, dryRun: true, ...library.duplicates() });
+      const out = library.dedupe({ ids: Array.isArray(body.ids) ? body.ids : [] });
+      return json(res, 200, { ok: true, ...out, note: '只从曲库索引移除重复条目，不会删除磁盘上的音频文件' });
+    } catch (e) { return json(res, 400, { ok: false, error: e.message || '去重失败' }); }
+  }
+  if (req.method === 'GET' && p === '/api/library/playlists') {
+    return json(res, 200, { ok: true, playlists: library.listPlaylists() });
+  }
+  if (req.method === 'POST' && p === '/api/library/playlists') {
+    try {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      if (body.action === 'delete' || req.method === 'DELETE') {
+        const ok = library.deletePlaylist(String(body.id || ''));
+        return json(res, 200, { ok: true, deleted: ok, playlists: library.listPlaylists() });
+      }
+      const pl = library.savePlaylist(body);
+      return json(res, 200, { ok: true, playlist: pl, playlists: library.listPlaylists() });
+    } catch (e) { return json(res, 400, { ok: false, error: e.message || '保存智能歌单失败' }); }
+  }
+  if (req.method === 'GET' && p.startsWith('/api/library/playlists/') && p.length > '/api/library/playlists/'.length) {
+    const id = decodeURIComponent(p.slice('/api/library/playlists/'.length));
+    const out = library.applyPlaylist(id);
+    if (!out) return json(res, 404, { ok: false, error: '智能歌单不存在' });
+    return json(res, 200, { ok: true, ...out, total: out.items.length });
+  }
+
+  /* ---------- 导出 Serato crate 文件（.crate，仅文件导出，不直接写 Serato SQLite 曲库） ---------- */
   if (req.method === 'GET' && p === '/api/library/serato-crates') {
     const home = process.env.USERPROFILE || os.homedir();
     const crates = djExport.listCrates({ home });
@@ -6536,7 +8608,7 @@ async function handle(req, res, settings) {
     if (!files.length) {
       return json(res, 400, {
         ok: false, code: 'no-recognized',
-        error: '没有识别结果有效的歌曲可写回（至少需要 2 句歌词且结果可校验）',
+        error: '没有识别结果有效的歌曲可导出（至少需要 2 句歌词且结果可校验）',
         rejected, skipped
       });
     }
@@ -6549,6 +8621,7 @@ async function handle(req, res, settings) {
       });
       return json(res, 200, {
         ok: true, ...r, count: files.length, rejected, skipped,
+        mode: 'export-file', sqliteWrite: false,
         note: djExport.SERATO_NOTE
       });
     } catch (e) {
@@ -7242,7 +9315,7 @@ async function handle(req, res, settings) {
     }
   }
 
-  const materialMatch = /^\/api\/materials\/([a-z0-9-]+)(\/purchase|\/file)?$/.exec(p);
+  const materialMatch = /^\/api\/materials\/([a-zA-Z0-9_-]+)(\/purchase|\/file|\/download|\/proxy)?$/.exec(p);
   if (materialMatch) {
     const id = materialMatch[1];
     if (materialMatch[2] === '/purchase') {
@@ -7253,9 +9326,30 @@ async function handle(req, res, settings) {
           const owned = await cloudOwnedCodes();
           materials.applyCloudOwned(owned);
           try { await cloud.fetchAccount(); } catch (e2) { /* 保持已购结果 */ }
+          let row = null;
+          try {
+            const d = await cloud.request('GET', 'yinshu/material/index');
+            row = (Array.isArray(d.list) ? d.list : []).find(x => String(x.code || x.id) === id) || null;
+          } catch {}
+          let job = null;
+          if (row && !materials.fileOf(id)) job = enqueueMaterialDownload(id, row);
+          let mat = materials.list().find(x => x.id === id);
+          if (mat) mat = decorateMaterial(mat);
+          else if (row) mat = makeCloudOnlyMaterial({ ...row, owned: true });
+          else mat = r.material || null;
+          if (mat) {
+            mat = {
+              ...mat,
+              owned: true,
+              downloadStatus: job ? job.status : mat.downloadStatus,
+              downloadJob: materialJobInfo(job) || mat.downloadJob,
+              downloadUrl: mat.localReady ? mat.downloadUrl : `/api/materials/${encodeURIComponent(id)}/download`
+            };
+          }
           return json(res, 200, {
             ok: true, source: 'cloud',
-            material: materials.list().find(x => x.id === id) || r.material,
+            material: mat,
+            download: materialJobInfo(job),
             cost: Math.max(0, Number(r.balance) >= 0 ? 0 : 0),
             balance: Number(r.balance) || 0,
             already: !!r.idempotent,
@@ -7266,7 +9360,11 @@ async function handle(req, res, settings) {
       }
       try {
         const r = materials.purchase(id, account);
-        return json(res, 200, { ok: true, ...r, account: account.summary() });
+        return json(res, 200, {
+          ok: true, ...r,
+          material: decorateMaterial(r.material || materials.list().find(x => x.id === id)),
+          account: account.summary()
+        });
       } catch (e) {
         return json(res, e.code === 'insufficient-credits' ? 402 : 400, {
           ok: false, error: e.message, code: e.code || null,
@@ -7275,50 +9373,75 @@ async function handle(req, res, settings) {
       }
     }
     if (materialMatch[2] === '/file') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { ok: false, error: '不支持的方法' });
       const inline = url.searchParams.get('inline') === '1';
-      if (cloudReady() && !id.startsWith('up-')) {
-        try {
-          const d = await cloud.request('GET', 'yinshu/material/index');
-          const row = (Array.isArray(d.list) ? d.list : []).find(x => String(x.code || x.id) === id);
-          if (row) {
-            const owned = !!row.owned || Number(row.price_credits != null ? row.price_credits : (row.price || 0)) <= 0;
-            if (!owned) return json(res, 403, { ok: false, error: '请先领取/购买该素材' });
-            const target = cloudAssetUrl(row.file_url || '');
-            if (target) {
-              const ext = path.extname(String(row.file_url || '')).toLowerCase() || '.mp4';
-              const name = encodeURIComponent(String(row.title || id).replace(/[\\/:*?"<>|]/g, '_') + ext);
-              return await proxyCloudAsset(req, res, target, inline, name);
-            }
-          }
-        } catch (e) { /* 云端不可达时回退本地缓存文件 */ }
-      }
+      const quality = String(url.searchParams.get('quality') || '').toLowerCase();
       const m = materials.list().find(x => x.id === id);
-      if (!m) return json(res, 404, { ok: false, error: '素材不存在' });
-      if (!m.downloadable) return json(res, 403, { ok: false, error: '请先领取/购买该素材' });
-      const file = materials.fileOf(id);
-      if (!file) return json(res, 404, { ok: false, error: '素材文件缺失' });
+      if (m && !m.downloadable) return json(res, 403, { ok: false, error: '请先领取/购买该素材' });
+      const originalFile = materials.fileOf(id);
+      const proxyFile = materials.fileOf(id, { quality: '1080p' });
+      const wantProxy = quality === '1080' || quality === '1080p';
+      const file = wantProxy && proxyFile ? proxyFile : (originalFile || proxyFile);
+      if (!file) {
+        // 播放接口不再代理云端视频：云端只负责下载任务，这里只读本地已下载文件
+        if (cloudReady()) {
+          try {
+            const d = await cloud.request('GET', 'yinshu/material/index');
+            const row = (Array.isArray(d.list) ? d.list : []).find(x => String(x.code || x.id) === id);
+            if (row) {
+              if (!cloudRowOwned(row)) return json(res, 403, { ok: false, error: '请先领取/购买该素材' });
+              return json(res, 409, { ok: false, error: '素材尚未下载到本地，请先下载完成后再使用', code: 'not-downloaded' });
+            }
+          } catch { /* 云端不可达时按本地文件缺失处理 */ }
+        }
+        return json(res, 404, { ok: false, error: '素材尚未下载到本地或文件缺失', code: 'not-downloaded' });
+      }
       const stat = fs.statSync(file);
       const ext = path.extname(file).toLowerCase();
       const mime = ['.jpg', '.jpeg'].includes(ext) ? 'image/jpeg'
         : ext === '.png' ? 'image/png'
         : ext === '.webp' ? 'image/webp'
         : ext === '.bmp' ? 'image/bmp'
+        : ext === '.gif' ? 'image/gif'
+        : ext === '.webm' ? 'video/webm'
+        : ext === '.mov' ? 'video/quicktime'
+        : ext === '.mkv' ? 'video/x-matroska'
         : 'video/mp4';
-      const name = encodeURIComponent(m.title.replace(/[\\/:*?"<>|]/g, '_') + ext);
+      const title = (m && m.title) || id;
+      const name = encodeURIComponent(String(title).replace(/[\\/:*?"<>|]/g, '_') + ext);
+      const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+      const servingProxy = !!(wantProxy && proxyFile && file === proxyFile);
       const headers = {
         'Content-Type': mime,
         'Content-Length': stat.size,
-        'Cache-Control': 'no-store',
-        'Accept-Ranges': 'bytes'
+        'Cache-Control': 'private, max-age=86400',
+        'Accept-Ranges': 'bytes',
+        'ETag': etag,
+        'Last-Modified': stat.mtime.toUTCString(),
+        'X-Content-Type-Options': 'nosniff',
+        'X-Material-Quality': servingProxy ? '1080p' : 'original'
       };
-      if (url.searchParams.get('inline') !== '1') {
-        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${name}`;
+      if (!inline) headers['Content-Disposition'] = `attachment; filename*=UTF-8''${name}`;
+      if (req.headers['if-none-match'] === etag && !req.headers.range) {
+        res.writeHead(304, headers);
+        return res.end();
+      }
+      if (req.method === 'HEAD') {
+        res.writeHead(200, headers);
+        return res.end();
       }
       const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
       if (range) {
-        const start = range[1] ? Number(range[1]) : 0;
-        const end = Math.min(stat.size - 1, range[2] ? Number(range[2]) : stat.size - 1);
-        if (!Number.isFinite(start) || start > end || start >= stat.size) {
+        let start = range[1] ? Number(range[1]) : 0;
+        let end = range[2] ? Number(range[2]) : stat.size - 1;
+        if (!range[1] && range[2]) {
+          // suffix range: bytes=-500
+          const suffix = Number(range[2]);
+          start = Math.max(0, stat.size - suffix);
+          end = stat.size - 1;
+        }
+        end = Math.min(stat.size - 1, end);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= stat.size) {
           res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
           return res.end();
         }
@@ -7327,10 +9450,55 @@ async function handle(req, res, settings) {
           'Content-Length': end - start + 1,
           'Content-Range': `bytes ${start}-${end}/${stat.size}`
         });
-        return fs.createReadStream(file, { start, end }).pipe(res);
+        const stream = fs.createReadStream(file, { start, end });
+        stream.on('error', () => { try { res.destroy(); } catch {} });
+        return stream.pipe(res);
       }
       res.writeHead(200, headers);
-      return fs.createReadStream(file).pipe(res);
+      const stream = fs.createReadStream(file);
+      stream.on('error', () => { try { res.destroy(); } catch {} });
+      return stream.pipe(res);
+    }
+    if (materialMatch[2] === '/download') {
+      if (req.method !== 'POST' && req.method !== 'GET') return json(res, 405, { ok: false, error: '请用 POST' });
+      const local = materials.list().find(x => x.id === id);
+      if (materials.fileOf(id)) {
+        return json(res, 200, {
+          ok: true, status: 'ready', download: null,
+          material: decorateMaterial(local || { id, title: id, owned: true })
+        });
+      }
+      if (!cloudReady()) return json(res, 400, { ok: false, error: '当前为本地模式，无需下载云端素材' });
+      try {
+        const d = await cloud.request('GET', 'yinshu/material/index');
+        const row = (Array.isArray(d.list) ? d.list : []).find(x => String(x.code || x.id) === id);
+        if (!row) return json(res, 404, { ok: false, error: '素材不存在' });
+        if (!cloudRowOwned(row)) return json(res, 403, { ok: false, error: '请先领取/购买该素材' });
+        const job = enqueueMaterialDownload(id, row, { force: true });
+        return json(res, 200, {
+          ok: true, status: job ? job.status : 'queued',
+          download: materialJobInfo(job),
+          material: makeCloudOnlyMaterial({ ...row, owned: true })
+        });
+      } catch (e) {
+        return cloudError(res, e);
+      }
+    }
+    if (materialMatch[2] === '/proxy') {
+      if (req.method !== 'POST') return json(res, 405, { ok: false, error: '请用 POST' });
+      try {
+        const job = enqueueMaterialProxy(id);
+        const mat = materials.list().find(x => x.id === id);
+        return json(res, 200, {
+          ok: true, status: job ? job.status : 'queued',
+          proxy: materialJobInfo(job),
+          material: mat ? decorateMaterial(mat) : null
+        });
+      } catch (e) {
+        return json(res, e.code === 'not-4k' ? 400 : 409, {
+          ok: false, error: e.message, code: e.code || null
+        });
+      }
     }
     if (req.method === 'DELETE' && !materialMatch[2]) {
       if (cloudReady()) {
@@ -7343,19 +9511,22 @@ async function handle(req, res, settings) {
             catch (e3) { removed = { kind: 'catalog', id, title: cur ? cur.title : '', requiresRepurchase: true }; }
             const owned = await cloudOwnedCodes();
             materials.applyCloudOwned(owned);
-            return json(res, 200, { ok: true, removed, source: 'cloud', materials: materials.list(), account: cloud.status().account || account.summary() });
+            dropMaterialJob(id);
+            return json(res, 200, { ok: true, removed, source: 'cloud', materials: materials.list().map(decorateMaterial), account: cloud.status().account || account.summary() });
           } catch (e) { return cloudError(res, e); }
         }
         try {
           const removed = materials.remove(id);
-          return json(res, 200, { ok: true, removed, source: 'cloud', materials: materials.list(), account: cloud.status().account || account.summary() });
+          dropMaterialJob(id);
+          return json(res, 200, { ok: true, removed, source: 'cloud', materials: materials.list().map(decorateMaterial), account: cloud.status().account || account.summary() });
         } catch (e) {
           return json(res, 400, { ok: false, error: e.message, code: e.code || null });
         }
       }
       try {
         const removed = materials.remove(id);
-        return json(res, 200, { ok: true, removed, materials: materials.list(), account: account.summary() });
+        dropMaterialJob(id);
+        return json(res, 200, { ok: true, removed, materials: materials.list().map(decorateMaterial), account: account.summary() });
       } catch (e) {
         return json(res, 400, { ok: false, error: e.message, code: e.code || null });
       }
@@ -7641,7 +9812,7 @@ async function handle(req, res, settings) {
             let free;
             let cachedAccount = null;
             if (isCloudMode()) {
-              cachedAccount = await cloudAccountSummary(5000);
+              cachedAccount = cloudAccountCached();
               free = cloudCacheFreeCredits(cachedAccount);
             } else {
               free = account.recordCached({ name: origName });
@@ -7796,16 +9967,6 @@ async function handle(req, res, settings) {
         projectId: (savedUpload.project && savedUpload.project.id) || '',
         language: cfgDs.language, model: cfgDs.model
       });
-
-      // 落盘一份，方便查看
-      const outFile = path.join(ROOT, 'out', `result-${Date.now()}.json`);
-      fs.mkdirSync(path.dirname(outFile), { recursive: true });
-      fs.writeFileSync(outFile, JSON.stringify({
-        audioId, model: result.model, taskId: result.taskId,
-        duration: result.duration, timeline
-      }, null, 2), 'utf8');
-      payload.savedTo = outFile;
-
       return json(res, 200, payload);
     } catch (e) {
       if (activeTicket.mode === 'cloud' && !creditSettled) {
@@ -7864,7 +10025,7 @@ async function handle(req, res, settings) {
     if (!file) {
       return json(res, 400, {
         ok: false, code: 'no-deck-file',
-        error: '当前读盘曲目没有文件路径，且未在本地曲库/桌面/音乐目录找到对应音频；请把音频加入曲库后重试',
+        error: '当前歌曲没有可用的音频文件路径：请确认歌曲已加载且不是在线流媒体；若使用 U 盘请检查是否插入；打开「现场健康」查看曲库定位状态，或在曲库页重新扫描歌曲目录后重试',
         trackKey: trackKeyForTrack({ file: '', title: liveTitle, artist: liveArtist }),
         title: liveTitle, artist: liveArtist
       });
@@ -7882,39 +10043,77 @@ async function handle(req, res, settings) {
     if (!allowed.has(ext)) {
       return json(res, 400, { ok: false, code: 'bad-type', error: '不支持的音频/视频格式：' + ext });
     }
-    const out = await recognizeSource({
-      srcPath: file,
-      origName: path.basename(file),
-      ext,
-      reuse: body.reuse !== false,
-      source: 'live'
-    });
     const liveInfo = {
       file,
       title: (deck && deck.title) || liveTitle || '',
       artist: (deck && deck.artist) || liveArtist || '',
       deckIndex: rem.deckIndex
     };
-    if (out.status === 200 && out.body && out.body.ok && out.body.timeline && out.body.audioId) {
-      try {
-        const persisted = persistTrackRecognition({
-          file,
-          title: liveInfo.title || out.body.title || trackFileName(file),
-          artist: liveInfo.artist || '',
-          audioId: out.body.audioId,
-          timeline: out.body.timeline,
-          durationMs: Number(out.body.timeline.durationMs) || Math.round((Number(out.body.duration) || 0) * 1000),
-          cost: Number(out.body.credits && out.body.credits.cost) || 0,
-          cached: !!out.body.cached,
-          source: 'live',
-          sha256: out.body.sha256 || ''
+    const liveTrackKey = trackKeyForTrack({ file, title: liveInfo.title || liveTitle, artist: liveInfo.artist || liveArtist });
+    // 1) 本地优先：曲库工程 / 歌曲绑定已有识别结果时直接返回，不查远程、不占用识别队列
+    const localHit = findLocalLiveRecognition({
+      file,
+      title: liveInfo.title || liveTitle,
+      artist: liveInfo.artist || liveArtist,
+      trackKey: liveTrackKey,
+      durationMs: liveDurationMs
+    });
+    if (localHit) {
+      // 回填内容缓存（后台执行，不阻塞本次响应）
+      backfillRecognitionCacheFromLocal({
+        file,
+        audioId: localHit.audioId,
+        timeline: localHit.timeline,
+        sha256: localHit.sha256,
+        durationMs: Number(localHit.timeline && localHit.timeline.durationMs) || liveDurationMs
+      }).catch(() => {});
+      return json(res, 200, { ...localHit, live: liveInfo });
+    }
+    // 2) 同一首曲目正在识别中：复用同一个任务结果，避免重复提交触发 busy
+    let pending = liveRecognizeInflight.get(liveTrackKey);
+    if (!pending) {
+      pending = (async () => {
+        const out = await recognizeSource({
+          srcPath: file,
+          origName: path.basename(file),
+          ext,
+          reuse: body.reuse !== false,
+          source: 'live'
         });
-        out.body.projectId = (persisted.project && persisted.project.id) || '';
-        out.body.binding = persisted.binding;
-      } catch (e) {
-        console.error('[live] 歌曲绑定保存失败：', e.message);
+        if (out.status === 200 && out.body && out.body.ok && out.body.timeline && out.body.audioId) {
+          try {
+            const persisted = persistTrackRecognition({
+              file,
+              title: liveInfo.title || out.body.title || trackFileName(file),
+              artist: liveInfo.artist || '',
+              audioId: out.body.audioId,
+              timeline: out.body.timeline,
+              durationMs: Number(out.body.timeline.durationMs) || Math.round((Number(out.body.duration) || 0) * 1000),
+              cost: Number(out.body.credits && out.body.credits.cost) || 0,
+              cached: !!out.body.cached,
+              source: 'live',
+              sha256: out.body.sha256 || ''
+            });
+            out.body.projectId = (persisted.project && persisted.project.id) || '';
+            out.body.binding = persisted.binding;
+          } catch (e) {
+            console.error('[live] 歌曲绑定保存失败：', e.message);
+          }
+        }
+        return out;
+      })();
+      liveRecognizeInflight.set(liveTrackKey, pending);
+      try {
+        const out = await pending;
+        return json(res, out.status, {
+          ...out.body,
+          live: liveInfo
+        });
+      } finally {
+        if (liveRecognizeInflight.get(liveTrackKey) === pending) liveRecognizeInflight.delete(liveTrackKey);
       }
     }
+    const out = await pending;
     return json(res, out.status, {
       ...out.body,
       live: liveInfo

@@ -40,6 +40,9 @@ function inferStyle(text) {
   for (const r of STYLE_RULES) if (r.re.test(s)) return r.name;
   return '';
 }
+function normMeta(v) {
+  return String(v || '').toLowerCase().replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[\s_\-—.–·/\\()[\]（）【】]+/g, '');
+}
 
 function makeStore(dataDir) {
   const ROOT = path.resolve(dataDir);
@@ -337,6 +340,10 @@ function makeStore(dataDir) {
     const status = String(f.status || '').trim();
     const language = String(f.language || '').trim();
     const style = String(f.style || '').trim();
+    const minBpm = Number(f.minBpm) > 0 ? Number(f.minBpm) : 0;
+    const maxBpm = Number(f.maxBpm) > 0 ? Number(f.maxBpm) : 0;
+    const minDur = Number(f.minDurationSec) > 0 ? Number(f.minDurationSec) * 1000 : 0;
+    const maxDur = Number(f.maxDurationSec) > 0 ? Number(f.maxDurationSec) * 1000 : 0;
     return read().items
       .map(x => {
         // 老数据没有风格 / 语言时，用文件名和目录名做一次轻量推断（不落盘，用户手动标记优先）
@@ -359,6 +366,12 @@ function makeStore(dataDir) {
         if (style && style !== 'all') {
           if (style === 'none' ? !!(x.style || '').trim() : (x.style || '') !== style) return false;
         }
+        const bpm = Number(x.bpm) || 0;
+        if (minBpm && (!bpm || bpm < minBpm)) return false;
+        if (maxBpm && (!bpm || bpm > maxBpm)) return false;
+        const dur = Number(x.durationMs) || 0;
+        if (minDur && (!dur || dur < minDur)) return false;
+        if (maxDur && (!dur || dur > maxDur)) return false;
         return true;
       })
       .sort((a, b) => b.addedAt - a.addedAt);
@@ -385,23 +398,164 @@ function makeStore(dataDir) {
     };
   }
 
-  /** 批量写风格 / 语言 / 状态，返回更新后的条目。 */
+  /** 批量写元数据：标题/艺人/专辑/风格/语言/状态/BPM/调性，返回更新后的条目。 */
   function updateMany(ids, patch = {}) {
     const wanted = new Set((Array.isArray(ids) ? ids : []).map(String));
     if (!wanted.size) return [];
     const s = read();
     const updated = [];
+    const strLimits = { title: 240, artist: 160, album: 160, style: 40, language: 20, status: 20, musicalKey: 20 };
     for (const item of s.items) {
       if (!wanted.has(item.id)) continue;
-      const next = {};
-      if (typeof patch.language === 'string') next.language = patch.language === 'none' ? '' : patch.language;
-      if (typeof patch.style === 'string') next.style = patch.style === 'none' ? '' : patch.style;
-      if (typeof patch.status === 'string' && ['new', 'recognized', 'error'].includes(patch.status)) next.status = patch.status;
-      Object.assign(item, next);
+      for (const key of Object.keys(strLimits)) {
+        if (typeof patch[key] !== 'string') continue;
+        let val = patch[key].trim().slice(0, strLimits[key]);
+        if (key === 'language' && val === 'none') val = '';
+        if (key === 'style' && val === 'none') val = '';
+        if (key === 'status' && !['new', 'recognized', 'error'].includes(val)) continue;
+        item[key] = val;
+      }
+      for (const key of ['bpm', 'durationMs']) {
+        if (patch[key] !== undefined && patch[key] !== null && patch[key] !== '' && Number.isFinite(Number(patch[key]))) {
+          item[key] = Math.max(0, Number(patch[key]));
+        }
+      }
+      item.updatedAt = Date.now();
       updated.push(item);
     }
-    write(s);
+    if (updated.length) write(s);
     return updated;
+  }
+
+  function pathKey(p) {
+    let s = path.resolve(String(p || ''));
+    if (process.platform === 'win32') s = s.toLowerCase();
+    return s;
+  }
+
+  /**
+   * 扫描曲库重复项：不删除磁盘文件，只给出可审核的分组。
+   * 判据：同 sha256、同路径、或 同名+同艺人 且 文件大小/时长接近。
+   */
+  function duplicates() {
+    const s = read();
+    const items = Array.isArray(s.items) ? s.items : [];
+    const parent = new Map(items.map(x => [x.id, x.id]));
+    const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+    const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+    const buckets = new Map();
+    const push = (key, id) => { if (!key) return; if (buckets.has(key)) union(buckets.get(key), id); else buckets.set(key, id); };
+    for (const it of items) {
+      if (!it || !it.id) continue;
+      if (it.sha256 && String(it.sha256).length >= 16) push('sha:' + it.sha256, it.id);
+      if (it.path) push('path:' + pathKey(it.path), it.id);
+      const t = normMeta(it.title || it.name || '');
+      const a = normMeta(it.artist || '');
+      if (t) {
+        const sizeKey = Number(it.size) > 0 ? String(it.size) : '';
+        if (sizeKey) push('meta:' + t + '|' + a + '|' + sizeKey, it.id);
+        else if (Number(it.durationMs) > 0) push('meta:' + t + '|' + a + '|dur:' + Math.round(Number(it.durationMs) / 2000), it.id);
+      }
+    }
+    const groups = new Map();
+    for (const it of items) {
+      if (!it || !it.id) continue;
+      const r = find(it.id);
+      if (!groups.has(r)) groups.set(r, []);
+      groups.get(r).push(it);
+    }
+    const out = [];
+    for (const arr of groups.values()) {
+      if (arr.length < 2) continue;
+      // 保留：优先已识别/有工程，其次信息更完整、路径存在的条目
+      const score = x => (x.projectId ? 100 : 0) + (x.audioId ? 40 : 0) + (x.status === 'recognized' ? 20 : 0) + (x.sha256 ? 5 : 0) + (x.title ? 3 : 0) + (x.artist ? 2 : 0) + (x.durationMs ? 1 : 0);
+      const sorted = arr.slice().sort((a, b) => score(b) - score(a) || (Number(b.addedAt) || 0) - (Number(a.addedAt) || 0));
+      const keep = sorted[0];
+      const dup = sorted.slice(1);
+      let reason = 'same-path';
+      if (keep.sha256 && dup.some(d => d.sha256 === keep.sha256)) reason = 'same-content';
+      else if (normMeta(keep.title || keep.name) && normMeta(keep.artist) === normMeta(dup[0].artist)) reason = 'same-meta';
+      out.push({
+        key: 'dup-' + keep.id, reason, keepId: keep.id,
+        keep: { id: keep.id, name: keep.name, title: keep.title || '', artist: keep.artist || '', path: keep.path, size: keep.size, status: keep.status || '' },
+        duplicates: dup.map(d => ({ id: d.id, name: d.name, title: d.title || '', artist: d.artist || '', path: d.path, size: d.size, status: d.status || '', projectId: d.projectId || '' }))
+      });
+    }
+    return { groups: out, totalItems: items.length, duplicateItems: out.reduce((a, g) => a + g.duplicates.length, 0) };
+  }
+
+  /** 清理重复条目（只从曲库索引移除，不删除磁盘文件）；可把重复项上的已识别信息合并到保留项。 */
+  function dedupe(opts = {}) {
+    if (opts.dryRun) return duplicates();
+    const wanted = new Set((Array.isArray(opts.ids) ? opts.ids : []).map(String));
+    const out = duplicates();
+    const s = read();
+    let removed = 0;
+    const removedIds = [];
+    for (const g of out.groups) {
+      if (wanted.size && !wanted.has(g.keepId) && !g.duplicates.some(d => wanted.has(d.id))) continue;
+      const keep = s.items.find(x => x.id === g.keepId);
+      if (!keep) continue;
+      for (const d of g.duplicates) {
+        if (wanted.size && !wanted.has(d.id) && !wanted.has(g.keepId)) continue;
+        const dup = s.items.find(x => x.id === d.id);
+        if (!dup) continue;
+        // 如果重复项才有工程/音频信息，合并到保留项，避免清理后丢失歌词工程入口
+        if (!keep.projectId && dup.projectId) keep.projectId = dup.projectId;
+        if (!keep.audioId && dup.audioId) keep.audioId = dup.audioId;
+        if (!keep.sha256 && dup.sha256) keep.sha256 = dup.sha256;
+        if (!keep.durationMs && dup.durationMs) keep.durationMs = dup.durationMs;
+        if ((!keep.bpm || !keep.musicalKey) && (dup.bpm || dup.musicalKey)) { keep.bpm = keep.bpm || dup.bpm; keep.musicalKey = keep.musicalKey || dup.musicalKey; }
+        if ((!keep.title || !keep.artist) && (dup.title || dup.artist)) { keep.title = keep.title || dup.title; keep.artist = keep.artist || dup.artist; }
+        if (!keep.status || keep.status === 'new') keep.status = dup.status || keep.status;
+      }
+      const before = s.items.length;
+      s.items = s.items.filter(x => !(g.duplicates.some(d => d.id === x.id) && (x.id !== keep.id)));
+      const diff = before - s.items.length;
+      removed += diff;
+      if (diff > 0) removedIds.push(...g.duplicates.map(d => d.id));
+    }
+    if (removed) write(s);
+    return { removed, removedIds, remaining: s.items.length, groups: out.groups.length };
+  }
+
+  /* ---------- 智能歌单（保存筛选条件，不存储静态歌曲 id，曲库变化后仍自动跟随） ---------- */
+  function listPlaylists() {
+    const s = read();
+    return Array.isArray(s.playlists) ? s.playlists : [];
+  }
+  function savePlaylist(input = {}) {
+    const name = String(input.name || '').trim().slice(0, 60);
+    if (!name) throw new Error('请填写智能歌单名称');
+    const filter = {};
+    for (const k of ['q', 'status', 'language', 'style']) if (typeof input.filter?.[k] === 'string') filter[k] = input.filter[k].trim().slice(0, 80);
+    for (const k of ['minBpm', 'maxBpm', 'minDurationSec', 'maxDurationSec']) if (Number(input.filter?.[k]) > 0) filter[k] = Number(input.filter[k]);
+    const s = read();
+    if (!Array.isArray(s.playlists)) s.playlists = [];
+    const id = String(input.id || '').trim();
+    const now = Date.now();
+    let pl = id ? s.playlists.find(p => p.id === id) : null;
+    if (pl) { pl.name = name; pl.filter = filter; pl.updatedAt = now; }
+    else {
+      const nid = 'pl_' + now.toString(36) + '_' + crypto.randomBytes(3).toString('hex');
+      pl = { id: nid, name, filter, createdAt: now, updatedAt: now };
+      if (s.playlists.length >= 50) throw new Error('智能歌单最多保存 50 个');
+      s.playlists.push(pl);
+    }
+    write(s);
+    return pl;
+  }
+  function deletePlaylist(id) {
+    const s = read();
+    const before = (s.playlists || []).length;
+    s.playlists = (s.playlists || []).filter(p => p.id !== String(id));
+    if (s.playlists.length !== before) { write(s); return true; }
+    return false;
+  }
+  function applyPlaylist(id) {
+    const pl = listPlaylists().find(p => p.id === String(id));
+    if (!pl) return null;
+    return { playlist: pl, items: list(pl.filter || {}) };
   }
 
   function get(id) {
@@ -495,7 +649,7 @@ function makeStore(dataDir) {
     return item;
   }
 
-  return { FILE, scan, scanAsync, rememberRoot, getRoots, getPrefs, setPrefs, rootKey, list, facets, updateMany, get, update, remove, ensureUploadedSong, AUDIO_EXT, inferLanguage, inferStyle };
+  return { FILE, scan, scanAsync, rememberRoot, getRoots, getPrefs, setPrefs, rootKey, list, facets, updateMany, duplicates, dedupe, listPlaylists, savePlaylist, deletePlaylist, applyPlaylist, get, update, remove, ensureUploadedSong, AUDIO_EXT, inferLanguage, inferStyle };
 }
 
-module.exports = { makeStore, AUDIO_EXT, inferLanguage, inferStyle };
+module.exports = { makeStore, AUDIO_EXT, inferLanguage, inferStyle, normMeta };

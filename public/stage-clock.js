@@ -25,8 +25,9 @@
       ? baseMs + ((wall == null ? performance.now() : wall) - baseWall) * rate
       : baseMs;
 
-    function update(m, wall) {
+    function update(m, wall, opts) {
       const t = wall == null ? performance.now() : wall;
+      const hardMs = opts && Number(opts.hardSeekMs) > 0 ? Number(opts.hardSeekMs) : hardSeekMs;
       const target = Number(m && m.currentTimeMs) || 0;
       const nextNominal = Number(m && m.rate) || 1;
       const nextPlaying = !!(m && m.playing);
@@ -51,7 +52,7 @@
 
       const pos = baseMs + (t - baseWall) * rate;
       const drift = target - pos;
-      if (Math.abs(drift) > hardSeekMs) {
+      if (Math.abs(drift) > hardMs) {
         baseMs = target;
         baseWall = t;
         nominal = nextNominal;

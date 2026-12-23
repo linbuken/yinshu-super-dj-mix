@@ -755,6 +755,8 @@ function translateMacCapture(capture, pid) {
       display_title: d.display_title || rawTitle,
       bpm: d.bpm == null ? null : Number(d.bpm),
       playing: d.playing == null ? null : !!d.playing,
+      transport: d.transport || null,
+      transportSource: d.transportSource || (d.transport ? 'button' : ''),
       master: d.master == null ? null : !!d.master,
       upfader: d.upfader == null ? null : Number(d.upfader),
       position: d.position_ms == null ? null : Number(d.position_ms) / 1000,
@@ -1025,6 +1027,7 @@ function createBridge(options = {}) {
   let richHolding = false;
   let richHoldReason = '';
   let richStateTip = '';
+  let richMinimized = false;
   let richLayoutMode = '';
   let richAppVersion = '';
 
@@ -1034,6 +1037,10 @@ function createBridge(options = {}) {
   // Windows / macOS 统一 60 秒保持期，与 RICH_HOLD_MS 对齐
   const FAIL_CLEAR_MS = 60000;
   const RICH_HOLD_MS = 60000;
+  // 曲名/时长可以保持 60 秒，但播放进度最多外推 2 秒；超过后冻结并标记 stale
+  const CLOCK_HOLD_MS = 2000;
+  // 播放/暂停按钮原始状态只在短窗口内有效，过期后不再参与判定，避免旧 true 粘滞
+  const TRANSPORT_FRESH_MS = 1500;
 
   function resetLiveState() {
     lastClk = null; clkHistory = []; prevClocks = []; activeSide = null; noClockStreak = 0;
@@ -1045,7 +1052,7 @@ function createBridge(options = {}) {
     lastProbeMeta = null;
     richDecks = new Array(4).fill(null);
     richActiveId = null; richHolding = false; richHoldReason = '';
-    richStateTip = ''; richLayoutMode = ''; richAppVersion = '';
+    richStateTip = ''; richMinimized = false; richLayoutMode = ''; richAppVersion = '';
   }
 
   function sideOfX(x, midX) {
@@ -1200,7 +1207,7 @@ function createBridge(options = {}) {
 
   function richStateTipFor(status, res) {
     switch (status) {
-      case 'minimized': return 'rekordbox 窗口已最小化，恢复窗口后会自动继续读取';
+      case 'minimized': return 'rekordbox 窗口已最小化，当前无法实时读取曲目；请恢复窗口，恢复后会自动继续同步';
       case 'modal': return 'rekordbox 有对话框打开，关闭后会自动继续读取';
       case 'offscreen': return 'rekordbox 窗口不在可见屏幕内，请移回可见屏幕';
       case 'unsupported_layout':
@@ -1235,20 +1242,73 @@ function createBridge(options = {}) {
   }
 
   /**
-   * 探针采样时钟：基于探针采样时间（observed_at_ms）计算速度，0.2 系数平滑；
-   * seek 判定：回退超过 1.5 秒，或与期望位移偏差超过 1.5 秒（recovering 期间放宽到 elapsed*base*0.25）。
-   * playing===false 立即把速率归零；极小抖动不当作倒放。
+   * 时钟状态机：位置趋势为主证据，播放/暂停按钮状态只做短窗口辅助。
+   * - 连续采样位置不动：即使按钮仍返回 playing=true，也必须在约 1 秒后判定暂停
+   * - 按钮返回 playing=false/null 时，位置已明显前进仍可判定播放（按钮状态可能滞后/不暴露）
+   * - 按钮状态超过 TRANSPORT_FRESH_MS 未更新即失效，绝不沿用旧 true
+   * - seek/跳播只重置锚点，不把位移差当成走带速度
    */
-  function updateRichClock(st, pos, playingFlag, sampleAt) {
+  function pushRichSample(st, pos, t) {
+    if (!Array.isArray(st.samples)) st.samples = [];
+    const arr = st.samples;
+    const last = arr[arr.length - 1];
+    if (last && Math.abs(last.at - t) < 5) last.pos = pos;
+    else if (!last || t > last.at) arr.push({ at: t, pos });
+    while (arr.length > 8) arr.shift();
+    while (arr.length > 2 && t - arr[0].at > 2600) arr.shift();
+  }
+
+  function assessRichTrend(st, t) {
+    const arr = Array.isArray(st.samples) ? st.samples.filter(s => s && s.at <= t + 1 && t - s.at <= 2600) : [];
+    if (arr.length < 2) return { state: 'unknown', spanMs: 0, dp: 0, speed: 0, spread: 0 };
+    const first = arr[0];
+    const last = arr[arr.length - 1];
+    const spanMs = Math.max(0, last.at - first.at);
+    const dp = last.pos - first.pos;
+    let min = last.pos, max = last.pos;
+    for (const s of arr) { if (s.pos < min) min = s.pos; if (s.pos > max) max = s.pos; }
+    const spread = max - min;
+    if (spanMs < 150) return { state: 'unknown', spanMs, dp, speed: 0, spread };
+    const speed = dp / (spanMs / 1000);
+    // 先看最近一段是否几乎不动（只取末尾连续静止的后缀，避免暂停后仍被暂停前的位移带偏）
+    let suffixStart = arr.length - 1;
+    while (suffixStart > 0 && Math.abs(arr[suffixStart - 1].pos - last.pos) <= 0.06) suffixStart--;
+    let sMin = arr[suffixStart].pos, sMax = arr[suffixStart].pos;
+    for (let i = suffixStart; i < arr.length; i++) { if (arr[i].pos < sMin) sMin = arr[i].pos; if (arr[i].pos > sMax) sMax = arr[i].pos; }
+    const suffixSpan = Math.max(0, last.at - arr[suffixStart].at);
+    const suffixSpread = sMax - sMin;
+    if (suffixSpan >= 450 && suffixSpread <= 0.08) {
+      return { state: 'stationary', spanMs: suffixSpan, dp: last.pos - arr[suffixStart].pos, speed: 0, spread: suffixSpread };
+    }
+    if (spanMs >= 300 && dp >= 0.12 && speed >= 0.3 && speed <= 2.6) {
+      return { state: 'moving', spanMs, dp, speed, spread };
+    }
+    if (spanMs >= 1000 && spread <= 0.12) {
+      return { state: 'stationary', spanMs, dp, speed: 0, spread };
+    }
+    return { state: 'unknown', spanMs, dp, speed, spread };
+  }
+
+  function applyRichState(st, state, rate) {
+    st.playState = state;
+    st.playStateAt = Date.now();
+    st.rate = Math.max(0, Number(rate) || 0);
+    st.playing = state === 'playing';
+  }
+
+  function updateRichClock(st, pos, sampleAt, transportHint) {
     const t = Number.isFinite(sampleAt) ? sampleAt : Date.now();
+    if (transportHint === false) st.buttonOffStreak = (Number(st.buttonOffStreak) || 0) + 1;
+    else st.buttonOffStreak = 0;
     if (st.lastRawPos == null || !st.lastRawAt) {
       st.position = pos;
       st.anchorPos = pos; st.anchorAt = t;
       st.baseRate = st.baseRate > 0.1 ? st.baseRate : 1;
-      if (playingFlag === false) st.rate = 0;
-      else if (playingFlag === true) st.rate = 1;
-      else st.rate = 0;
+      st.samples = [{ at: t, pos }];
       st.lastRawPos = pos; st.lastRawAt = t; st.recoveringUntil = 0;
+      if (transportHint === false) applyRichState(st, 'paused', 0);
+      else if (transportHint === true) applyRichState(st, 'playing', 1);
+      else applyRichState(st, 'unknown', 0);
       return;
     }
     const elapsed = (t - st.lastRawAt) / 1000;
@@ -1257,44 +1317,85 @@ function createBridge(options = {}) {
       // 采样间隔异常（休眠唤醒/重复时间戳）：重置锚点，不把间隔差当成走带速度
       st.position = pos;
       st.anchorPos = pos; st.anchorAt = t;
-      if (playingFlag === false) st.rate = 0;
-      else if (elapsed >= 10) { st.rate = playingFlag === true ? 1 : (st.rate || 0); st.baseRate = 1; }
+      st.samples = [{ at: t, pos }];
       st.lastRawPos = pos; st.lastRawAt = t;
+      if (transportHint === false) applyRichState(st, 'paused', 0);
+      else if (transportHint === true) applyRichState(st, 'playing', 1);
+      else if (elapsed >= 10) applyRichState(st, st.playState === 'playing' ? 'playing' : 'unknown', st.playState === 'playing' ? 1 : 0);
       return;
     }
+    pushRichSample(st, pos, t);
     const base = st.baseRate > 0.1 ? st.baseRate : 1;
     const recovering = t < (st.recoveringUntil || 0);
+    const expected = base * elapsed;
+    const deviation = Math.abs(delta - expected);
     const tolerance = recovering ? Math.max(1.5, elapsed * base * 0.25) : 1.5;
-    const seeking = delta < -1.5 || Math.abs(delta - base * elapsed) > tolerance;
+    // 只有足够大的位置跳变才算 seek；长时间位置不动（暂停/卡住）不能因为“期望位移变大”被误判成 seek
+    const seeking = delta < -1.5
+      || (Math.abs(delta) > 1.5 && deviation > tolerance)
+      || (Math.abs(delta) > 0.15 && deviation > Math.max(4, expected * 0.75));
     st.position = pos;
+    st.lastRawPos = pos; st.lastRawAt = t;
     if (seeking) {
       st.anchorPos = pos; st.anchorAt = t;
       st.recoveringUntil = t + 1500;
       st.seekCount = (st.seekCount || 0) + 1;
-      if (playingFlag === false) st.rate = 0;
-      else st.rate = st.rate > 0.15 ? st.rate : base;
-    } else if (Math.abs(delta) < 0.02) {
-      if (playingFlag === false) st.rate = 0;
-      else if (playingFlag === true) st.rate = st.rate > 0.15 ? st.rate : base;
-      else st.rate = 0;
-      st.anchorPos = pos; st.anchorAt = t;
-    } else if (delta < 0) {
-      if (playingFlag === false) st.rate = 0;
-      else if (playingFlag === true) st.rate = st.rate > 0.15 ? st.rate : base;
-      else st.rate = 0;
-      st.anchorPos = pos; st.anchorAt = t;
-    } else if (playingFlag === false) {
-      st.rate = 0;
-      st.anchorPos = pos; st.anchorAt = t;
-    } else {
-      let r = delta / elapsed;
-      r = Math.min(3, Math.max(0.05, r));
+      st.samples = [{ at: t, pos }];
+      if (transportHint === false) {
+        applyRichState(st, 'paused', 0);
+      } else {
+        const wasPlaying = st.playState === 'playing' || transportHint === true || (transportHint == null && st.rate > 0.15);
+        applyRichState(st, wasPlaying ? 'playing' : 'seeking', wasPlaying ? base : 0);
+      }
+      return;
+    }
+    const trend = assessRichTrend(st, t);
+    const longFlat = Math.abs(delta) < 0.05;
+    const stationary = (trend.state === 'stationary' && trend.spanMs >= 400) || (longFlat && elapsed >= 0.45);
+    const strongStationary = (trend.state === 'stationary' && trend.spanMs >= 1000) || (longFlat && elapsed >= 1.0);
+    const buttonOff = transportHint === false;
+    // 按钮明确暂停：先立即暂停；若连续两轮按钮都为 false 但位置仍持续前进，才判定按钮状态卡住，以位置为准恢复播放
+    const buttonOffOverridden = buttonOff && (st.buttonOffStreak || 0) >= 2 && trend.state === 'moving';
+    let state = st.playState || 'unknown';
+    let rate = st.rate || 0;
+    if (strongStationary) {
+      // 位置整秒不动：按钮即使卡在 playing 也必须暂停，避免歌词继续走
+      state = 'paused'; rate = 0;
+    } else if (stationary && transportHint !== true) {
+      state = 'paused'; rate = 0;
+    } else if ((trend.state === 'moving' && !buttonOff) || buttonOffOverridden) {
+      let r = Math.min(3, Math.max(0.05, trend.speed));
       if (r >= 0.85 && r <= 1.15) r = 1;
       st.baseRate = 0.8 * base + 0.2 * r;
-      st.rate = st.baseRate;
-      st.anchorPos = pos; st.anchorAt = t;
+      state = 'playing'; rate = st.baseRate;
+    } else if (buttonOff) {
+      state = 'paused'; rate = 0;
+    } else if (transportHint === true) {
+      if (Math.abs(delta) >= 0.02) {
+        let r = Math.min(3, Math.max(0.05, delta / elapsed));
+        if (r >= 0.85 && r <= 1.15) r = 1;
+        st.baseRate = 0.8 * base + 0.2 * r;
+        rate = st.baseRate;
+      } else {
+        rate = rate > 0.15 ? rate : base;
+      }
+      state = 'playing';
+    } else if (stationary) {
+      state = 'paused'; rate = 0;
+    } else if (Math.abs(delta) < 0.02) {
+      if (state === 'playing') rate = rate > 0.15 ? rate : base;
+      else if (state === 'unknown') { /* 等待更多采样，不凭空播放 */ rate = 0; }
+      else { state = 'paused'; rate = 0; }
+    } else if (delta > 0.02) {
+      let r = Math.min(3, Math.max(0.05, delta / elapsed));
+      if (r >= 0.85 && r <= 1.15) r = 1;
+      st.baseRate = 0.8 * base + 0.2 * r;
+      state = 'playing'; rate = st.baseRate;
+    } else {
+      state = 'paused'; rate = 0;
     }
-    st.lastRawPos = pos; st.lastRawAt = t;
+    st.anchorPos = pos; st.anchorAt = t;
+    applyRichState(st, state, rate);
   }
 
   function updateRichDeck(index, d, res, sampleAt, at, truncated) {
@@ -1311,6 +1412,8 @@ function createBridge(options = {}) {
       title, artist, raw: d.raw_title || (artist ? artist + ' - ' + title : title), key,
       position: null, anchorPos: null, anchorAt: 0, rate: 0, baseRate: 1,
       duration: null, remaining: null, bpm: null, playing: null, master: null, upfader: null,
+      transportPlaying: null, transportAt: 0, transportSource: '', transportRaw: null,
+      playState: 'unknown', playStateAt: 0, samples: [], stationarySince: 0, buttonOffStreak: 0,
       lastRawPos: null, lastRawAt: 0, recoveringUntil: 0, seekCount: 0,
       state: 'observed', observedAt: sampleAt, lastObservedAt: at,
       firstAt: at, updatedAt: at
@@ -1321,9 +1424,18 @@ function createBridge(options = {}) {
     st.raw = d.raw_title || (artist ? artist + ' - ' + title : title);
     st.key = key;
     if (d.bpm != null && Number.isFinite(Number(d.bpm))) st.bpm = Number(d.bpm);
-    if (d.playing !== null && d.playing !== undefined) st.playing = !!d.playing;
     if (d.master !== null && d.master !== undefined) st.master = !!d.master;
     if (d.upfader != null && Number.isFinite(Number(d.upfader))) st.upfader = Math.min(1, Math.max(0, Number(d.upfader)));
+    // 只有本轮探针明确返回 playing 才更新传输状态；绝不把上一轮的 true 一直沿用
+    const hasTransport = d.playing !== null && d.playing !== undefined;
+    if (hasTransport) {
+      st.transportPlaying = !!d.playing;
+      st.transportAt = sampleAt;
+      st.transportSource = d.transportSource || 'button';
+      st.transportRaw = d.transport || null;
+    }
+    const transportFresh = !!(st.transportAt && Math.abs(sampleAt - st.transportAt) <= TRANSPORT_FRESH_MS);
+    const transportHint = transportFresh ? st.transportPlaying : null;
     const pos = d.position != null && Number.isFinite(Number(d.position)) ? Number(d.position)
       : (d.positionMs != null && Number.isFinite(Number(d.positionMs)) ? Number(d.positionMs) / 1000 : null);
     const dur = d.duration != null && Number.isFinite(Number(d.duration)) ? Number(d.duration)
@@ -1334,7 +1446,8 @@ function createBridge(options = {}) {
     st.observedAt = sampleAt;
     st.updatedAt = at;
     st.state = 'observed';
-    if (pos != null) updateRichClock(st, pos, st.playing, sampleAt);
+    if (pos != null) updateRichClock(st, pos, sampleAt, transportHint);
+    else if (transportHint === false) applyRichState(st, 'paused', 0);
     if (dur != null) st.duration = dur;
     else if (pos != null && rem != null) st.duration = pos + rem;
     if (rem != null) st.remaining = rem;
@@ -1395,6 +1508,8 @@ function createBridge(options = {}) {
         rate: Number(active.rate) || 0,
         positionAt: active.anchorAt || active.lastObservedAt || at,
         deckId: active.id,
+        playState: active.playState || 'unknown',
+        lastObservedAt: active.lastObservedAt || at,
         hasGeo: false
       };
       lastClkAt = active.lastObservedAt || at;
@@ -1439,6 +1554,7 @@ function createBridge(options = {}) {
 
     if (!okCapture) {
       const st = captureStatus || 'read_error';
+      richMinimized = st === 'minimized';
       if (st === 'permission_denied' || res.permission === false) {
         permissionStreak = 3; permissionHint = true;
       } else {
@@ -1451,7 +1567,9 @@ function createBridge(options = {}) {
       const expired = expireRichDecks(at);
       if (expired && !richDecks.some(Boolean)) {
         richHolding = false;
-        tip = '超过 60 秒未读到 rekordbox 唱盘信息，已停止显示旧曲目';
+        tip = st === 'minimized'
+          ? 'rekordbox 窗口已最小化，超过 60 秒未读取到唱盘信息；请恢复窗口后继续同步'
+          : '超过 60 秒未读到 rekordbox 唱盘信息，已停止显示旧曲目';
       }
       richStateTip = tip;
       metaBase.stateTip = tip;
@@ -1461,6 +1579,7 @@ function createBridge(options = {}) {
       return;
     }
 
+    richMinimized = false;
     permissionStreak = 0; permissionHint = false; windowEmptyStreak = 0;
     const decks = Array.isArray(res.decks) ? res.decks : [];
     const truncated = !!res.truncated;
@@ -1815,6 +1934,7 @@ function createBridge(options = {}) {
         permissionTip: '',
         windowEmpty: false,
         windowEmptyTip: '',
+        minimized: false,
         playing: false
       };
     }
@@ -1850,6 +1970,7 @@ function createBridge(options = {}) {
         permissionTip: '',
         windowEmpty: false,
         windowEmptyTip: '',
+        minimized: false,
         playing: false
       };
     }
@@ -1874,28 +1995,48 @@ function createBridge(options = {}) {
     const activeRich = richActiveId != null ? richDecks[richActiveId] : null;
     const holding = !!(pos && (richHolding || (activeRich && activeRich.state && activeRich.state !== 'observed')));
     const clockAgeMs = lastClkAt ? Math.max(0, now - lastClkAt) : null;
-    const readClockFresh = !!(probeOk && !holding && !meta.truncated && clockAgeMs !== null && clockAgeMs < 3000
+    // 60 秒保持只用于曲名/时长；进度时钟超过 CLOCK_HOLD_MS 没有新观测就冻结，不能再按旧速率外推
+    const clockStale = !!(pos && clockAgeMs !== null && clockAgeMs > CLOCK_HOLD_MS);
+    const readClockFresh = !!(probeOk && !holding && clockAgeMs !== null && clockAgeMs < CLOCK_HOLD_MS
       && pos && Number.isFinite(Number(pos.position)) && Number.isFinite(Number(pos.rate)));
-    const live = pos ? advanceClock(pos, now) : null;
+    const liveAt = clockStale && pos ? Math.min(now, (Number(pos.positionAt) || now) + CLOCK_HOLD_MS) : now;
+    const live = pos ? advanceClock(pos, liveAt) : null;
+    const effectiveRate = !pos || clockStale ? 0 : Math.max(0, Number(pos.rate) || 0);
+    const playState = !pos ? 'unknown' : (clockStale ? 'stale' : (pos.playState || (effectiveRate > 0.15 ? 'playing' : 'paused')));
+    const playing = !!(pos && !clockStale && playState === 'playing');
+    const clockFreshness = !pos ? 'unavailable'
+      : (clockStale ? 'stale'
+        : (holding && live ? 'holding' : (readClockFresh ? 'live' : 'stale')));
     const stateTip = meta.stateTip || richStateTip || '';
     const richDeckList = [];
     for (let i = 0; i < richDecks.length; i++) {
       const d = richDecks[i];
       if (!d) continue;
+      const lastObs = Number(d.lastObservedAt) || 0;
+      const deckAgeMs = lastObs ? Math.max(0, now - lastObs) : null;
+      const deckStale = !lastObs || now - lastObs > CLOCK_HOLD_MS;
+      const deckRate = deckStale ? 0 : Math.max(0, Number(d.rate) || 0);
+      const deckState = deckStale ? 'stale' : (d.playState || 'unknown');
+      const anchorAt = Number(d.anchorAt) || lastObs || now;
       const dl = d.anchorPos != null ? advanceClock({
         position: d.anchorPos, duration: d.duration, remaining: d.remaining,
-        rate: d.rate, positionAt: d.anchorAt || d.lastObservedAt || now
-      }, now) : null;
+        rate: d.rate, positionAt: anchorAt
+      }, deckStale ? Math.min(now, anchorAt + CLOCK_HOLD_MS) : now) : null;
       richDeckList.push({
         deckIndex: i, id: d.id, title: d.title, artist: d.artist,
         state: d.state, holding: d.state !== 'observed',
-        playing: (Number(d.rate) || 0) > 0.15,
+        clockFreshness: deckStale ? 'stale' : (d.state === 'observed' ? 'live' : 'holding'),
+        clockAgeMs: deckAgeMs,
+        playState: deckState,
+        playing: !deckStale && deckState === 'playing',
+        transportPlaying: d.transportPlaying,
+        transportAt: d.transportAt || null,
         master: d.master, upfader: d.upfader, bpm: d.bpm,
         position: dl ? dl.position : null,
         duration: dl ? dl.duration : (d.duration != null ? d.duration : null),
         remaining: dl ? dl.remaining : d.remaining,
-        rate: Number(d.rate) || 0,
-        positionAt: d.state === 'observed' ? now : Number(d.anchorAt) || now,
+        rate: deckRate,
+        positionAt: deckStale ? anchorAt : now,
         ready: !!(d.anchorPos != null && d.title)
       });
     }
@@ -1926,12 +2067,15 @@ function createBridge(options = {}) {
       windowEmptyTip: stateTip || (windowEmptyStreak >= 2
         ? 'rekordbox 窗口还没加载完成（刚启动或刚切视图）：等它显示曲目列表后会自动读到；若长时间如此，请切到 PERFORMANCE 视图。'
         : ''),
+      minimized: !!richMinimized,
       holding,
       holdRemainingMs: holding && lastClkAt ? Math.max(0, RICH_HOLD_MS - (now - lastClkAt)) : 0,
-      clockFreshness: holding && live ? 'holding' : (readClockFresh ? 'live' : (pos ? 'stale' : 'unavailable')),
+      clockFreshness,
+      clockStale,
       clockAgeMs,
       clockObservedAt: lastClkAt || null,
-      playing: !!(pos && (Number(pos.rate) || 0) > 0.15),
+      playState,
+      playing,
       // 推子/x-fader 跟随：Mixer 面板打开时实时读值；面板关闭或未读到时按时间老化，不谎称实时
       fader: lastFaders ? {
         crossfader: lastFaders.crossfader,
@@ -1948,12 +2092,17 @@ function createBridge(options = {}) {
       deck: pos && live ? {
         title: finalInfo.title, artist: finalInfo.artist,
         position: live.position, duration: live.duration, remaining: live.remaining,
-        rate: Number(pos.rate) || 0, positionAt: now, ready: useUia,
+        rate: effectiveRate, playState,
+        clockFreshness, clockAgeMs,
+        playing,
+        positionAt: now, ready: useUia,
         deckIndex: richActiveId != null ? richActiveId : null,
         deckId: pos.deckId != null ? pos.deckId : null,
         bpm: activeRich ? activeRich.bpm : null,
         master: activeRich ? activeRich.master : null,
         upfader: activeRich ? activeRich.upfader : null,
+        transportPlaying: activeRich ? activeRich.transportPlaying : null,
+        transportAt: activeRich ? activeRich.transportAt : null,
         holding
       } : null
     };

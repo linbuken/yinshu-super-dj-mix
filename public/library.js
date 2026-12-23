@@ -761,14 +761,14 @@ async function writeSeratoCrate() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids })
     });
-    if (!r.ok) throw new Error(r.error || '写回失败');
-    toast(`已生成 crate 文件（${r.count} 首），是否生效以 Serato 曲库为准`);
+    if (!r.ok) throw new Error(r.error || '导出失败');
+    toast(`已导出 .crate 文件（${r.count} 首）；这不是写入 Serato SQLite 曲库，是否显示以重启后 Serato 实际导入为准`);
     const rejectedText = Array.isArray(r.rejected) && r.rejected.length
       ? ` · 跳过 ${r.rejected.length} 首未通过识别校验`
       : '';
-    $('libMeta').textContent = `已生成 ${r.crateName}（${r.count} 首）→ ${r.written ? r.written[0].file : ''}${rejectedText} · ${r.note || ''}`;
+    $('libMeta').textContent = `已导出 ${r.crateName}（${r.count} 首）→ ${r.written ? r.written[0].file : ''}${rejectedText} · ${r.note || ''}`;
     await loadSongs();
-  } catch (e) { toast('写回 Serato crate 失败：' + e.message); }
+  } catch (e) { toast('导出 Serato crate 文件失败：' + e.message); }
   finally { btn.disabled = false; }
 }
 
@@ -900,6 +900,7 @@ async function startConvert(id) {
 }
 
 async function loadConvertJobs() {
+  if (document.hidden) return;
   try {
     const r = await api('/api/convert');
     const jobs = r.jobs || [];
@@ -975,6 +976,7 @@ async function analyzeMedley() {
 }
 
 async function loadMedleyJobs() {
+  if (document.hidden) return;
   try {
     const r = await api('/api/medley');
     const jobs = r.jobs || [];
@@ -1096,6 +1098,7 @@ async function cancelSeparate(id, btn) {
 }
 
 async function loadSeparateJobs() {
+  if (document.hidden) return;
   try {
     const r = await api('/api/separate');
     if (r.engine) renderSepEngine(r.engine);
@@ -1504,3 +1507,6 @@ loadTransitions();
 loadSongs();
 loadConvertJobs();
 if (tab === 'history') loadHistory();
+/* 供独立工具模块（曲库去重 / 批量编辑 / 智能歌单）复用当前选择与刷新逻辑 */
+window.YinshuLibraryTools = { selectedBatch, reload: loadSongs, getSongs: () => songs, toast, escapeHtml, api };
+

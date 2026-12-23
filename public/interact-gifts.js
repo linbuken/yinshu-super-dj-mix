@@ -9,6 +9,10 @@
   var POS_LABEL = { center: '屏幕居中', top: '上方居中', 'bottom-right': '右下角' };
   var songbook = [];
   var requests = [];
+  var reqGovernance = null;
+  var reqSummary = null;
+  var reqFilter = 'active';
+  var reqSelected = {};
   var giftQueue = [];
   var previewGiftId = '';
   var previewLayer = null;
@@ -22,8 +26,9 @@
   var eventPath = '';
   var qrInfo = { qr: '', code: '', error: '', loaded: false };
   var started = false;
-  // 礼物 / 点歌定价（本地保存，云端 settings 不收自定义字段）
-  var pricing = { currency: '¥', songPrice: 0, giftPrices: {}, revenueShare: 30, enabled: { gift: true, song: true } };
+  // 礼物 / 点歌定价（价格本地保存，最低 1 元；平台分成比例由云端后台配置下发）
+  var MIN_PRICE = 1;
+  var pricing = { currency: '¥', minPrice: MIN_PRICE, songPrice: MIN_PRICE, giftPrices: {}, giftRevenueShare: 30, songRevenueShare: 30, revenueShare: 30, enabled: { gift: true, song: true } };
   var incomeTotals = null;
 
   function esc(s) {
@@ -104,6 +109,7 @@
     grid.innerHTML = list.map(function (g) {
       var on = selectedIds.indexOf(g.id) >= 0;
       var price = (pricing && pricing.giftPrices && pricing.giftPrices[g.id] != null) ? pricing.giftPrices[g.id] : '';
+      if (price === '' || Number(price) < MIN_PRICE) price = MIN_PRICE;
       var cur = curSymbol();
       return '<div class="giGiftCard' + (on ? ' selected' : '') + '" data-gi-card="' + esc(g.id) + '">' +
         '<button type="button" class="giGiftMain" data-gift-toggle="' + esc(g.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
@@ -119,12 +125,13 @@
     var cur = curSymbol();
     box.innerHTML = list.map(function (g, i) {
       var price = (pricing && pricing.giftPrices && pricing.giftPrices[g.id] != null) ? pricing.giftPrices[g.id] : '';
+      if (price === '' || Number(price) < MIN_PRICE) price = MIN_PRICE;
       return '<div class="giSelectedRow" data-gi-row="' + esc(g.id) + '">' +
         '<span class="giOrder">' + (i + 1) + '</span>' +
         '<img src="' + esc(g.thumbUrl) + '" alt="" />' +
         '<b>' + esc(g.name) + '</b>' +
-        '<label class="giPriceLabel" title="观众送这款礼物的价格">' + esc(cur) +
-          '<input type="number" min="0" step="1" data-gi-price="' + esc(g.id) + '" value="' + esc(price) + '" placeholder="0" />' +
+        '<label class="giPriceLabel" title="观众送这款礼物的价格（最低 1 元）">' + esc(cur) +
+          '<input type="number" min="1" step="1" data-gi-price="' + esc(g.id) + '" value="' + esc(price) + '" placeholder="1" />' +
         '</label>' +
         '<button type="button" data-gi-up="' + esc(g.id) + '" title="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
         '<button type="button" data-gi-down="' + esc(g.id) + '" title="下移"' + (i === list.length - 1 ? ' disabled' : '') + '>↓</button>' +
@@ -365,18 +372,46 @@
 
   /* ---------- 点歌申请 ---------- */
   var REQ_STATUS = { pending: '待接受', accepted: '已接受', playing: '正在播放', done: '已完成', ignored: '已忽略' };
+  function reqIsActive(r) { return r.status === 'pending' || r.status === 'accepted' || r.status === 'playing'; }
+  function reqVisible() {
+    if (reqFilter === 'all') return requests;
+    if (reqFilter === 'high') return requests.filter(function (r) { return r.governance && r.governance.level === 'high' && reqIsActive(r); });
+    return requests.filter(reqIsActive);
+  }
+  function reqSelectedIds() { return Object.keys(reqSelected).filter(function (id) { return reqSelected[id]; }); }
   function renderRequests() {
     var box = $('giRequestList'); if (!box) return;
-    var active = requests.filter(function (r) { return r.status === 'pending' || r.status === 'accepted' || r.status === 'playing'; });
-    if ($('giReqCount')) $('giReqCount').textContent = active.length + ' 条待处理';
-    var sig = JSON.stringify(requests.map(function (r) { return [r.id, r.status, r.position, r.title, r.sender, r.message]; }));
+    var active = requests.filter(reqIsActive);
+    if ($('giReqCount')) $('giReqCount').textContent = active.length + ' 条待处理' +
+      (reqSummary && reqSummary.high ? ' · ' + reqSummary.high + ' 条高风险' : '') +
+      (reqGovernance ? ' · 上限 ' + reqGovernance.maxActive : '');
+    var sig = JSON.stringify([reqFilter, reqSelected, reqSummary, requests.map(function (r) {
+      return [r.id, r.status, r.position, r.title, r.sender, r.message, r.governance && [r.governance.score, r.governance.level, r.governance.flags]];
+    })]);
     if (sig === lastReqSig) return;
     lastReqSig = sig;
-    if (!requests.length) { box.innerHTML = '<p class="giEmpty">暂无点歌申请。</p>'; return; }
-    box.innerHTML = requests.map(function (r) {
+    var rows = reqVisible();
+    var thumbs = '<div class="giReqToolbar">' +
+      '<div class="giReqFilters">' +
+      '<button type="button" data-req-filter="active" class="' + (reqFilter === 'active' ? 'on' : '') + '">待处理</button>' +
+      '<button type="button" data-req-filter="high" class="' + (reqFilter === 'high' ? 'on' : '') + '">高风险</button>' +
+      '<button type="button" data-req-filter="all" class="' + (reqFilter === 'all' ? 'on' : '') + '">全部</button>' +
+      '</div><div class="giReqBatch">' +
+      '<button type="button" data-req-batch="accept">批量接受</button>' +
+      '<button type="button" data-req-batch="done">批量完成</button>' +
+      '<button type="button" class="danger" data-req-batch="ignore">批量忽略</button>' +
+      '<button type="button" class="danger" data-req-batch="ignore-high">一键忽略高风险</button>' +
+      '</div></div>';
+    if (!rows.length) {
+      box.innerHTML = thumbs + '<p class="giEmpty">' + (requests.length ? '当前筛选下没有点歌申请。' : '暂无点歌申请。') + '</p>';
+      return;
+    }
+    box.innerHTML = thumbs + rows.map(function (r) {
       var st = r.status || 'pending';
-      var activeRow = st === 'pending' || st === 'accepted' || st === 'playing';
+      var activeRow = reqIsActive(r);
+      var gov = r.governance || null;
       var btns = '';
+      if (activeRow) btns += '<label class="giReqPick"><input type="checkbox" data-req-select="' + esc(r.id) + '"' + (reqSelected[r.id] ? ' checked' : '') + '><span>选</span></label>';
       if (st === 'pending') {
         btns += '<button type="button" data-req-action="top" data-req-id="' + esc(r.id) + '">置顶</button>';
         btns += '<button type="button" data-req-action="accept" data-req-id="' + esc(r.id) + '">接受</button>';
@@ -387,19 +422,54 @@
         btns += '<button type="button" data-req-action="done" data-req-id="' + esc(r.id) + '">完成</button>';
         btns += '<button type="button" class="danger" data-req-action="ignore" data-req-id="' + esc(r.id) + '">忽略</button>';
       }
-      return '<div class="giReqRow ' + esc(st) + '">' +
+      var risk = '';
+      if (gov && gov.level && gov.level !== 'low') {
+        risk = '<div class="giReqRisk ' + esc(gov.level) + '"><b>风险 ' + esc(gov.score) + '</b>' +
+          (gov.flags || []).map(function (f) { return '<span>' + esc(f) + '</span>'; }).join('') +
+          ((gov.suggestions || []).length ? '<em>' + esc(gov.suggestions[0]) + '</em>' : '') + '</div>';
+      }
+      return '<div class="giReqRow ' + esc(st) + (gov && gov.level === 'high' ? ' highRisk' : '') + '">' +
         '<span class="giReqStatus ' + esc(st) + '">' + esc(REQ_STATUS[st] || st) + (r.position > 0 && activeRow ? ' · #' + r.position : '') + '</span>' +
         '<div class="giReqMeta"><b>' + esc(r.title || '现场点歌') + '</b>' +
-        '<span>来自 ' + esc(r.sender || '现场观众') + ' · ' + fmtTime(r.at) + (r.message ? ' · “' + esc(r.message) + '”' : '') + '</span></div>' +
+        '<span>来自 ' + esc(r.sender || '现场观众') + ' · ' + fmtTime(r.at) + (r.message ? ' · “' + esc(r.message) + '”' : '') + '</span>' + risk + '</div>' +
         '<div class="giReqActions">' + btns + '</div></div>';
     }).join('');
   }
   function loadRequests(force) {
-    return api('/api/song-requests').then(function (d) {
+    return api('/api/song-requests/review').then(function (d) {
       if (!d.ok) return;
       requests = Array.isArray(d.items) ? d.items : [];
+      reqSummary = d.summary || null;
+      reqGovernance = d.settings || reqGovernance;
+      var activeIds = {};
+      requests.forEach(function (r) { if (reqIsActive(r)) activeIds[r.id] = true; });
+      Object.keys(reqSelected).forEach(function (id) { if (!activeIds[id]) delete reqSelected[id]; });
       lastReqSig = '';
       renderRequests();
+    }).catch(function () {
+      return api('/api/song-requests').then(function (d) {
+        if (!d.ok) return;
+        requests = Array.isArray(d.items) ? d.items : [];
+        reqSummary = null;
+        lastReqSig = '';
+        renderRequests();
+      });
+    });
+  }
+  function doReqBatch(action, explicitIds) {
+    var ids = explicitIds || reqSelectedIds();
+    if (!ids.length) { feedback(action === 'ignore-high' ? '当前没有自动判定为高风险的待处理点歌' : '请先勾选要处理点歌', 'err'); return; }
+    var realAction = action === 'ignore-high' ? 'ignore' : action;
+    return api('/api/song-requests/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: realAction, ids: ids })
+    }).then(function (d) {
+      if (!d.ok && !d.processed) { feedback(d.error || '批量操作失败', 'err'); return; }
+      if (Array.isArray(d.items)) requests = d.items;
+      reqSelected = {};
+      lastReqSig = '';
+      renderRequests();
+      feedback('批量' + (realAction === 'accept' ? '接受' : realAction === 'done' ? '完成' : '忽略') + ' ' + (d.processed || 0) + ' 条' + (d.failed ? '，失败 ' + d.failed + ' 条' : ''), d.failed ? 'err' : 'ok');
+      loadRequests();
     });
   }
   function doReqAction(id, action) {
@@ -522,8 +592,28 @@
     var rb = $('giRequestList');
     if (rb) rb.addEventListener('click', function (ev) {
       var b = ev.target.closest ? ev.target.closest('[data-req-action]') : null;
-      if (!b) return;
-      doReqAction(b.getAttribute('data-req-id'), b.getAttribute('data-req-action'));
+      if (b) { doReqAction(b.getAttribute('data-req-id'), b.getAttribute('data-req-action')); return; }
+      var f = ev.target.closest ? ev.target.closest('[data-req-filter]') : null;
+      if (f) { reqFilter = f.getAttribute('data-req-filter') || 'active'; lastReqSig = ''; renderRequests(); return; }
+      var batch = ev.target.closest ? ev.target.closest('[data-req-batch]') : null;
+      if (batch) {
+        var act = batch.getAttribute('data-req-batch');
+        if (act === 'ignore-high') {
+          var highIds = requests.filter(function (r) { return reqIsActive(r) && r.governance && r.governance.recommend === 'ignore'; }).map(function (r) { return r.id; });
+          if (!highIds.length) { feedback('当前没有自动判定为高风险的待处理点歌', 'err'); return; }
+          if (typeof confirm === 'function' && !confirm('确定批量忽略 ' + highIds.length + ' 条高风险点歌吗？')) return;
+          doReqBatch('ignore-high', highIds);
+        } else doReqBatch(act);
+      }
+    });
+    if (rb) rb.addEventListener('change', function (ev) {
+      var cb = ev.target.closest ? ev.target.closest('[data-req-select]') : null;
+      if (!cb) return;
+      var id = cb.getAttribute('data-req-select');
+      if (cb.checked) reqSelected[id] = true; else delete reqSelected[id];
+      lastReqSig = '';
+      var cnt = $('giReqCount');
+      if (cnt && reqSummary) cnt.textContent = reqSummary.active + ' 条待处理 · 已选 ' + reqSelectedIds().length + (reqSummary.high ? ' · ' + reqSummary.high + ' 条高风险' : '');
     });
     if ($('giReqClearHistory')) $('giReqClearHistory').addEventListener('click', function () {
       api('/api/song-requests/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'clear' }) }).then(function (d) {
@@ -550,16 +640,25 @@
     var v = Math.round((Number(n) || 0) * 100) / 100;
     return curSymbol() + (Number.isInteger(v) ? v : v.toFixed(2));
   }
+  function shareOf(kind) {
+    var raw = kind === 'song' ? pricing.songRevenueShare : pricing.giftRevenueShare;
+    if (raw == null) raw = pricing.revenueShare;
+    return Math.max(0, Math.min(100, Number(raw == null ? 30 : raw) || 0));
+  }
   function splitSentence() {
-    var share = pricing.revenueShare == null ? 30 : Math.max(0, Math.min(100, Number(pricing.revenueShare) || 0));
-    return '平台抽成 ' + share + '%，其余结算给 DJ · 币种 ' + curSymbol();
+    return '礼物平台抽成 ' + shareOf('gift') + '% · 点歌平台抽成 ' + shareOf('song') + '% · 其余结算给 DJ · 币种 ' + curSymbol();
   }
   function applyPricingToUi() {
-    var share = pricing.revenueShare == null ? 30 : Math.max(0, Math.min(100, Number(pricing.revenueShare) || 0));
-    var djPct = 100 - share;
-    if ($('giSplitInline')) $('giSplitInline').textContent = '送礼收入 ' + djPct + '% 结算给 DJ';
-    if ($('soSplitInline')) $('soSplitInline').textContent = djPct + '%';
-    if ($('soSongPrice')) $('soSongPrice').value = String(pricing.songPrice == null ? 0 : pricing.songPrice);
+    var giftDjPct = Math.round((100 - shareOf('gift')) * 100) / 100;
+    var songDjPct = Math.round((100 - shareOf('song')) * 100) / 100;
+    if ($('giSplitInline')) $('giSplitInline').textContent = '送礼收入 ' + giftDjPct + '% 结算给 DJ';
+    if ($('soSplitInline')) $('soSplitInline').textContent = songDjPct + '%';
+    var songPrice = Number(pricing.songPrice);
+    if (!Number.isFinite(songPrice) || songPrice < MIN_PRICE) songPrice = MIN_PRICE;
+    if ($('soSongPrice')) {
+      $('soSongPrice').min = String(MIN_PRICE);
+      $('soSongPrice').value = String(songPrice);
+    }
     renderCatalog(); renderSelected();
     renderQrBoxes();
   }
@@ -571,28 +670,39 @@
     }).catch(function () { applyPricingToUi(); return pricing; });
   }
   function collectPricingFromUi() {
+    var songRaw = $('soSongPrice') && $('soSongPrice').value !== '' ? Number($('soSongPrice').value) : Number(pricing.songPrice);
+    if (!Number.isFinite(songRaw) || songRaw < MIN_PRICE) throw new Error('点歌价格不得低于 ' + MIN_PRICE + ' 元');
     var giftPrices = {};
     var rows = document.querySelectorAll('[data-gi-price]');
     for (var i = 0; i < rows.length; i++) {
       var id = rows[i].getAttribute('data-gi-price');
-      var v = Number(rows[i].value);
-      if (id && Number.isFinite(v) && v > 0) giftPrices[id] = v;
+      var raw = rows[i].value === '' ? MIN_PRICE : Number(rows[i].value);
+      if (!id) continue;
+      if (!Number.isFinite(raw) || raw < MIN_PRICE) throw new Error('礼物价格不得低于 ' + MIN_PRICE + ' 元');
+      giftPrices[id] = Math.round(raw * 100) / 100;
     }
     // 保留未在界面上出现的旧价格（避免取消勾选时丢价）
     Object.keys(pricing.giftPrices || {}).forEach(function (k) {
-      if (giftPrices[k] == null && document.querySelector('[data-gi-price="' + k + '"]') == null) giftPrices[k] = pricing.giftPrices[k];
+      if (giftPrices[k] == null && document.querySelector('[data-gi-price="' + k + '"]') == null) {
+        giftPrices[k] = Math.max(MIN_PRICE, Number(pricing.giftPrices[k]) || MIN_PRICE);
+      }
     });
     return {
       // 抽成、币种、礼物/点歌开关由管理端后台/大屏控制面板维护，这里只提交 DJ 可改的歌曲价格与礼物定价
-      songPrice: (function () {
-        if ($('soSongPrice') && $('soSongPrice').value !== '') return Math.max(0, Number($('soSongPrice').value) || 0);
-        return Math.max(0, Number(pricing.songPrice) || 0);
-      })(),
+      songPrice: Math.round(songRaw * 100) / 100,
       giftPrices: giftPrices
     };
   }
   function savePricing(fromSong) {
-    var payload = collectPricingFromUi();
+    var payload;
+    try {
+      payload = collectPricingFromUi();
+    } catch (e) {
+      var vmsg = (e && e.message) || '价格不得低于 1 元';
+      if (fromSong) feedbackTo('soSettingsFeedback', vmsg, 'err');
+      else if (typeof toast === 'function') toast('保存失败：' + vmsg);
+      return Promise.resolve();
+    }
     return api('/api/interaction/pricing', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pricing: payload })

@@ -143,6 +143,7 @@ function makeTrackBindings(dataDir) {
       file: normPathRaw(current.file),
       title: clean(current.title, 160),
       artist: clean(current.artist, 160),
+      durationMs: Math.max(0, Number(current.durationMs) || 0),
       trackKey: clean(current.trackKey, 80) || keyForTrack({ file: current.file, title: current.title, artist: current.artist }),
       updatedAt: Date.now()
     };

@@ -1,0 +1,27 @@
+'use strict';
+/**
+ * 客户端更新平台与安装后启动回归：
+ *   - macOS 按 CPU 架构区分 mac-arm64 / mac-x64
+ *   - Windows 仍为 win
+ *   - Windows 安装完成页默认自动启动，静默更新携带 --force-run
+ */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { platformKey } = require('../electron/updater');
+
+assert.equal(platformKey('darwin', 'arm64'), 'mac-arm64');
+assert.equal(platformKey('darwin', 'x64'), 'mac-x64');
+assert.equal(platformKey('win32', 'x64'), 'win');
+assert.equal(platformKey('linux', 'x64'), 'linux');
+
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+assert.equal(pkg.build.nsis.runAfterFinish, true, 'Windows 安装完成页应默认勾选运行软件');
+const updaterSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'updater.js'), 'utf8');
+assert.ok(updaterSrc.includes("'--force-run'"), 'Windows 静默更新安装应携带 --force-run 自动拉起软件');
+assert.ok(updaterSrc.includes("yinshu/update/check?platform="), '更新检查应上报平台字段');
+const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'build-mac.yml'), 'utf8');
+assert.ok(/arch:\s*arm64/.test(workflow), 'macOS 工作流应构建 arm64');
+assert.ok(/arch:\s*x64/.test(workflow), 'macOS 工作流应构建 x64');
+
+console.log('updater platform tests passed');

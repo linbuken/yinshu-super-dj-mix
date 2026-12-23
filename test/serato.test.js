@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parseTrack, scan, createBridge } = require('../src/serato');
+const { parseTrack, scan, parseTasklist, createBridge } = require('../src/serato');
 
 let passed = 0, failed = 0;
 const test = (name, fn) => {
@@ -29,6 +29,15 @@ test('scan 在本机不抛错', () => {
   const r = scan();
   assert.strictEqual(typeof r.running, 'boolean');
   assert.strictEqual(typeof r.windowTitle, 'string');
+  assert.strictEqual(r.scanOk, true, '精简 tasklist 应能正常完成进程检测');
+});
+
+test('精简 tasklist 输出（无 /v）可识别 Serato 进程', () => {
+  const raw = '"Serato DJ Pro.exe","28044","Console","1","123,456 K"\r\n"explorer.exe","1234","Console","1","55,000 K"';
+  const r = parseTasklist(raw);
+  assert.strictEqual(r.running, true);
+  assert.strictEqual(r.pid, 28044);
+  assert.strictEqual(r.windowTitle, '');
 });
 
 test('服务重启不恢复旧连接与旧歌，History 不作当前曲目兜底', () => {

@@ -7,12 +7,13 @@
 <title>音术 Super DJ Mix · 现场首页</title>
 <link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
 <link rel="stylesheet" href="/fonts/fonts.css" />
-<link rel="stylesheet" href="/home.css?v=20261224a" />
+<link rel="stylesheet" href="/home.css?v=20261231f" />
 <link rel="stylesheet" href="/theme.css?v=20261219a" />
-<link rel="stylesheet" href="/track-sync.css?v=20261224c" />
+<link rel="stylesheet" href="/track-sync.css?v=20261224d" />
 <link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
 <script src="/ui.js?v=20261226a" defer></script>
   <link rel="stylesheet" href="/ui-refresh.css?v=20261226a" />
+<link rel="stylesheet" href="/live-tools.css?v=20261231d" />
 </head>
 <body>
 <div class="homeShell">
@@ -79,7 +80,7 @@
       <button type="button" id="noFileHintTop" class="tsNoFileHintTop" hidden title="点击查看解决方法">⚠ 没找到这首歌的音频文件 · 查看解决方法</button>
       <span id="deckInfo" hidden></span>
       <span id="followState" hidden></span>
-      <span hidden><b>剩余识别额度: <em id="homeCredits2">--</em> 积分</b></span>
+      <span hidden><b>剩余积分: <em id="homeCredits2">--</em> 积分</b></span>
       <button type="button" id="btnEco" class="ecoBtn">省资源</button>
       </div>
       <div class="brightness">
@@ -335,6 +336,7 @@
         </footer>
         <div class="styleFoot">
           <div class="offsetRow"><span>全局偏移</span><button type="button" data-offset="-100">提前0.1秒</button><button type="button" data-offset="100">延后0.1秒</button><button type="button" data-offset="0">偏移归零</button><b id="offsetVal">0.0 秒</b></div>
+          <div class="offsetRow"><span>本曲偏移</span><button type="button" data-track-offset="-100">提前0.1秒</button><button type="button" data-track-offset="100">延后0.1秒</button><button type="button" data-track-offset="0">本曲归零</button><b id="trackOffsetVal">0.0 秒</b></div>
           <p class="styleHint">默认 0.0 秒（换歌不重置，全曲通用）</p>
           <button type="button" class="ghost preCheck">检查素材库音频</button>
           <p class="styleHint">仅检查已授权素材库，不调用 AI；可随时停止，当前文件检查结束后停下。</p>
@@ -478,7 +480,7 @@
                 </div>
                 <span class="wsStateChip" id="wsStateChip">暖场未展示</span>
               </div>
-              <p class="wsNote" id="wsIntro">编辑时实时预览。点“上大屏”才展示，关闭窗口不影响正在展示的内容；文字与视频背景叠加在现有画面，不使用 AI 额度。</p>
+              <p class="wsNote" id="wsIntro">编辑时实时预览。点“上大屏”才展示，关闭窗口不影响正在展示的内容；文字与视频背景叠加在现有画面，不消耗积分。</p>
               <div class="wsBody">
                 <label class="wsTextLabel" for="wsText"><span>暖场文案</span>
                   <textarea id="wsText" rows="4" maxlength="280" placeholder="例如：欢迎光临，今晚一起嗨！"></textarea>
@@ -1062,7 +1064,7 @@
     <p class="giPickerHint">从当前曲库勾选开放给观众的歌曲，已选歌曲会显示在左侧列表。</p>
     <div class="giSongPriceRow">
       <label for="soSongPrice">单首点歌价格</label>
-      <span class="giSongPriceInput"><i>¥</i><input id="soSongPrice" type="number" min="0" step="1" value="0" /></span>
+      <span class="giSongPriceInput"><i>¥</i><input id="soSongPrice" type="number" min="1" step="1" value="1" /></span>
       <button type="button" id="soSavePriceBtn">保存价格</button>
       <span class="wsFeedback" id="soSettingsFeedback" role="status"></span>
     </div>
@@ -1085,10 +1087,15 @@
 <script src="/vendor/svga.min.js?v=20261216a"></script>
 <script src="/gift-overlay.js?v=20261216a"></script>
 <script src="/cloud-auth.js?v=20261223a"></script>
-<script src="/home.js?v=20261224f"></script>
+<script src="/live-playhead.js?v=20261228a"></script>
+<script src="/perf-guard.js?v=20261229b"></script>
+<script src="/home.js?v=20261231g"></script>
+<script src="/live-health-center.js?v=20261231d"></script>
+<script src="/lyrics-review.js?v=20261231d"></script>
+<script src="/control-center.js?v=20261231d"></script>
 <script src="/updater-ui.js?v=20261226a"></script>
-<script src="/interact-gifts.js?v=20261219c"></script>
-<script src="/track-sync.js?v=20261224c"></script>
+<script src="/interact-gifts.js?v=20261231b"></script>
+<script src="/track-sync.js?v=20261231a"></script>
 <script src="/guide-tour.js?v=20261224b"></script>
 <script src="/brand.js?v=20261222a"></script>
 </body>

@@ -21,5 +21,18 @@ contextBridge.exposeInMainWorld('yinshuNative', {
       ipcRenderer.on('yinshu:update:status', listener);
       return () => ipcRenderer.removeListener('yinshu:update:status', listener);
     },
+  },
+  shortcuts: {
+    onAction: (callback) => {
+      const listener = (_event, payload) => { try { callback && callback(payload); } catch (e) {} };
+      ipcRenderer.on('yinshu:shortcut', listener);
+      return () => ipcRenderer.removeListener('yinshu:shortcut', listener);
+    },
+    apply: (list) => ipcRenderer.invoke('yinshu:shortcuts:apply', Array.isArray(list) ? list : []),
+    list: () => [
+      'Alt+B 黑场开关', 'Alt+1/2/3/4 锁定 Deck A/B/C/D', 'Alt+0 恢复自动选盘',
+      'Alt+, 歌词提前 0.1s', 'Alt+. 歌词延后 0.1s', 'Alt+/ 重置本曲偏移',
+      'Alt+H 现场健康中心', 'Alt+L 歌词校对', 'Alt+C 中控面板'
+    ]
   }
 });

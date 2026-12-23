@@ -4,6 +4,9 @@ const $ = id => document.getElementById(id);
 
 let stageBC = null;
 try { stageBC = new BroadcastChannel('lyriclab-stage'); } catch {}
+// 预览 iframe 状态放在脚本顶部，避免早期渲染函数在声明前被调用
+let previewIframeEl = null;
+let previewIframeReady = false;
 function syncStage(msg) {
   try { stageBC && stageBC.postMessage(msg); } catch {}
 }
@@ -543,6 +546,98 @@ function syncCredits(account) {
 let materials = [];
 let zone = 'free';
 let mallTab = 'store';
+let materialPollTimer = null;
+const MATERIAL_QUALITY_KEY = 'yinshu.material.quality.v1';
+function materialQualityMap() {
+  try {
+    const v = JSON.parse(localStorage.getItem(MATERIAL_QUALITY_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch { return {}; }
+}
+function materialQualityFor(id) {
+  return materialQualityMap()[String(id || '')] === '1080' ? '1080' : 'original';
+}
+function setMaterialQualityPreference(id, mode) {
+  const map = materialQualityMap();
+  if (mode === '1080') map[String(id)] = '1080';
+  else delete map[String(id)];
+  try { localStorage.setItem(MATERIAL_QUALITY_KEY, JSON.stringify(map)); } catch {}
+}
+function materialFileUrl(mOrId, inline = true) {
+  const id = typeof mOrId === 'object' && mOrId ? mOrId.id : mOrId;
+  if (!id) return '';
+  const base = `/api/materials/${encodeURIComponent(id)}/file?inline=1`;
+  return materialQualityFor(id) === '1080' ? base + '&quality=1080' : base;
+}
+function materialPlayUrl(mOrId) {
+  const obj = typeof mOrId === 'object' && mOrId ? mOrId : null;
+  if (obj && obj.localReady === false) return '';
+  let url = obj && obj.playUrl ? obj.playUrl : materialFileUrl(mOrId, true);
+  if (obj && materialQualityFor(obj.id) === '1080' && !/[?&]quality=/.test(url)) {
+    url += (url.includes('?') ? '&' : '?') + 'quality=1080';
+  }
+  return url;
+}
+function materialActionState(m) {
+  if (!m) return '';
+  if (m.localReady) {
+    if (m.proxyReady) return materialQualityFor(m.id) === '1080' ? '1080p 流畅版播放中 · 可切回 4K 原画' : '4K 原画已存本地 · 可切换 1080p 流畅版';
+    if (m.has4k) return '4K 原画已存本地 · 播放只读本地';
+    return '已存本地 · 播放只读本地';
+  }
+  if (m.downloadStatus === 'downloading' || m.downloadStatus === 'queued') {
+    const stage = (m.downloadJob && m.downloadJob.stage) || '下载中';
+    return `${stage} ${Number(m.downloadProgress) || 0}%`;
+  }
+  if (m.downloadStatus === 'error') return '下载失败：' + (m.downloadError || '请重试');
+  if (m.owned) return '尚未下载到本地，下载完成后才能上屏';
+  return '';
+}
+function scheduleMaterialPoll() {
+  if (materialPollTimer) { clearTimeout(materialPollTimer); materialPollTimer = null; }
+  const active = materials.some(m =>
+    ['queued', 'downloading'].includes(m.downloadStatus) ||
+    ['queued', 'generating'].includes(m.proxyStatus));
+  if (!active) return;
+  materialPollTimer = setTimeout(() => { materialPollTimer = null; loadMaterials(); }, 1500);
+}
+async function requestMaterialDownload(id) {
+  const m = materials.find(x => x.id === id);
+  try {
+    toast('准备下载《' + ((m && m.title) || id) + '》到本地…');
+    const r = await api('/api/materials/' + encodeURIComponent(id) + '/download', { method: 'POST' });
+    if (!r.ok) throw new Error(r.error || '下载失败');
+    await loadMaterials();
+    toast(r.status === 'ready' ? '素材已在本地' : '已开始下载，完成后自动可用');
+  } catch (e) {
+    toast('下载失败：' + e.message);
+  }
+}
+async function requestMaterialProxy(id) {
+  try {
+    const r = await api('/api/materials/' + encodeURIComponent(id) + '/proxy', { method: 'POST' });
+    if (!r.ok) throw new Error(r.error || '生成失败');
+    await loadMaterials();
+    toast(r.status === 'ready' ? '1080p 流畅版已在本地' : '正在生成 1080p 流畅版，请稍候');
+  } catch (e) {
+    toast('生成 1080p 失败：' + e.message);
+  }
+}
+function toggleMaterialQuality(id) {
+  const next = materialQualityFor(id) === '1080' ? 'original' : '1080';
+  setMaterialQualityPreference(id, next);
+  const m = materials.find(x => x.id === id);
+  if (m && screenQueueCurrentId === id) {
+    screenQueueCurrentId = '';
+    if (!previewIframeActive() && !isPreviewLeanNow()) setPreviewBackgroundMaterial(m);
+  }
+  renderMall();
+  renderOwned();
+  renderLocal();
+  renderScreenMaterials();
+  if (typeof renderStyleOptions === 'function') { /* 样式选项不涉及素材清晰度 */ }
+  toast(next === '1080' ? '已切换为 1080p 流畅版（播放只读本地）' : '已切回 4K 原画（播放只读本地）');
+}
 function refreshStreamMatSelect() {
   const sel = $('streamMatSelect');
   if (!sel) return;
@@ -572,6 +667,7 @@ async function loadMaterials() {
     if (currentSubView === 'owned') renderOwned();
     refreshStreamMatSelect();
     if (typeof fillWelcomeVideoOptions === 'function') fillWelcomeVideoOptions();
+    scheduleMaterialPoll();
   } catch (e) {
     $('mallGrid').innerHTML = `<div class="mallCount">素材商城读取失败：${e.message}</div>`;
   }
@@ -714,26 +810,45 @@ function renderMall() {
   } else {
     $('mallGrid').innerHTML = list.map(m => {
       let action = '';
+      let proxyBtn = '';
       if (m.owned) {
-        action = `<div class="matActions">
-        <button type="button" class="claim done" disabled>已领取</button>
-        <button type="button" data-apply="${m.id}">应用</button>
-      </div>`;
+        const busy = ['queued', 'downloading'].includes(m.downloadStatus);
+        const failed = m.downloadStatus === 'error';
+        if (!m.localReady) {
+          action = `<div class="matActions">
+          <button type="button" class="${busy ? 'claim done' : ''}" data-download="${esc(m.id)}" ${busy ? 'disabled' : ''}>${busy ? '下载中 ' + (Number(m.downloadProgress) || 0) + '%' : (failed ? '重试下载' : '下载到本地')}</button>
+          <button type="button" disabled title="下载完成后才能应用到现场">应用</button>
+        </div>`;
+        } else {
+          action = `<div class="matActions">
+          <button type="button" class="claim done" disabled>已领取</button>
+          <button type="button" data-apply="${esc(m.id)}">应用</button>
+        </div>`;
+          if (m.has4k || m.proxyReady) {
+            const pxBusy = ['queued', 'generating'].includes(m.proxyStatus);
+            if (pxBusy) proxyBtn = `<button type="button" class="matWideBtn" disabled>1080p 流畅版生成中 ${Number(m.proxyProgress) || 0}%</button>`;
+            else if (m.proxyReady) proxyBtn = `<button type="button" class="matWideBtn" data-quality="${esc(m.id)}">${materialQualityFor(m.id) === '1080' ? '切回 4K 原画' : '使用 1080p 流畅版'}</button>`;
+            else proxyBtn = `<button type="button" class="matWideBtn" data-proxy="${esc(m.id)}">生成 1080p 流畅版（可选）</button>`;
+          }
+        }
       } else {
-        action = `<button type="button" data-buy="${m.id}">${m.price > 0 ? m.price + ' 积分购买' : '免费领取'}</button>`;
+        action = `<button type="button" data-buy="${esc(m.id)}">${m.price > 0 ? m.price + ' 积分购买' : '免费领取'}</button>`;
       }
       const expTip = m.badge === '体验素材'
         ? '<p class="matExpTip">免费体验素材，画质较低，正式演出建议使用商城高清素材</p>' : '';
-      return `<article class="material" data-id="${m.id}">
+      const stateTip = materialActionState(m);
+      return `<article class="material" data-id="${esc(m.id)}">
       <div class="thumb">
-        <img src="${m.thumbUrl || '/assets/live-bg.jpg'}" alt="" style="object-position:${m.pos || '50% 50%'};filter:saturate(1.15) brightness(.95)" />
-        <span class="badge">${m.badge}</span>
+        <img src="${esc(m.thumbUrl || '/assets/live-bg.jpg')}" alt="" style="object-position:${m.pos || '50% 50%'};filter:saturate(1.15) brightness(.95)" />
+        <span class="badge">${esc(m.badge || '素材')}</span>
         <span style="position:absolute;inset:0;background:${m.tint || 'transparent'}"></span>
       </div>
-      <h3 title="${m.title}">${m.title}</h3>
-      <p>${m.seconds} 秒 · ${m.style}</p>
+      <h3 title="${esc(m.title)}">${esc(m.title)}</h3>
+      <p>${m.seconds} 秒 · ${esc(m.style || '')}${m.has4k ? ' · 4K' : ''}</p>
+      ${stateTip ? `<p class="matState ${m.downloadStatus === 'error' ? 'err' : ''}">${esc(stateTip)}</p>` : ''}
       ${expTip}
       ${action}
+      ${proxyBtn}
     </article>`;
     }).join('');
   }
@@ -753,6 +868,10 @@ function applyMaterialToPreview(id) {
   const m = materials.find(x => x.id === id);
   const video = $('previewVideo');
   if (!video || !m) return;
+  if (m.localReady === false) {
+    toast('素材尚未下载到本地，请先下载完成后再应用');
+    return;
+  }
   const isVideo = isVideoMaterial(m);
   // 默认把当前应用的素材设为大屏素材队列（单选），后续可到大屏素材继续多选、排序
   screenQueue.ids = [m.id];
@@ -780,7 +899,7 @@ function isVideoMaterial(m) {
   return m.kind === 'video' || /\.(mp4|mov|mkv|webm|m4v)$/i.test(m.file || '') || /视频|video/i.test(m.style || '');
 }
 function getAvailableVideoMaterials() {
-  return (materials || []).filter(m => m && m.id && (m.source === 'upload' || m.owned) && isVideoMaterial(m));
+  return (materials || []).filter(m => m && m.id && (m.source === 'upload' || m.owned) && m.localReady !== false && isVideoMaterial(m));
 }
 function readScreenQueueStorage() {
   try {
@@ -849,7 +968,22 @@ function setPreviewBackgroundMaterial(m) {
   if (!m) return;
   const video = $('previewVideo');
   const bg = $('livePreview') && $('livePreview').querySelector('.previewBg');
-  const url = `/api/materials/${encodeURIComponent(m.id)}/file?inline=1`;
+  const url = materialPlayUrl(m);
+  if (!url) {
+    if (video && !video.paused) { try { video.pause(); } catch {} }
+    if (video) video.hidden = true;
+    if (bg) { bg.style.display = ''; bg.style.backgroundImage = ''; }
+    screenQueueCurrentId = '';
+    return;
+  }
+  // 预览已嵌入大屏同源渲染或进入防卡顿时，旧预览层不再解码视频/图片
+  if (previewIframeActive() || isPreviewLeanNow()) {
+    if (video && !video.paused) { try { video.pause(); } catch (e) {} }
+    if (video) video.hidden = true;
+    if (bg) { bg.style.display = ''; bg.style.backgroundImage = ''; }
+    screenQueueCurrentId = '';
+    return;
+  }
   if (isVideoMaterial(m)) {
     if (bg) { bg.style.display = 'none'; bg.style.backgroundImage = ''; }
     if (video) {
@@ -880,7 +1014,7 @@ function currentMusicBoundMaterial() {
 function startScreenQueuePreview(reset) {
   if (reset || !screenQueueBase) { screenQueueBase = performance.now(); screenQueueCurrentId = ''; }
   const tickQueue = () => {
-    if (!screenQueue.ids.length) return;
+    if (document.hidden || !screenQueue.ids.length) return;
     if (screenQueue.mode === 'music') {
       const m = currentMusicBoundMaterial();
       if (m) setPreviewBackgroundMaterial(m);
@@ -971,7 +1105,9 @@ function tsBeginRecognize(track) {
 function tsEndRecognize(track) {
   try { if (window.TrackSync && TrackSync.endRecognize) TrackSync.endRecognize({ track }); } catch {}
 }
-function clearPreviewLyricsForMusic() {
+let previewScreenSig = '';
+let previewScreenSyncSeq = 0;
+function clearPreviewLyricsLocal() {
   previewLyricsHidden = true;
   previewTimeline = null;
   previewIsDemo = false;
@@ -982,23 +1118,101 @@ function clearPreviewLyricsForMusic() {
   previewBaseAt = performance.now();
   previewRate = 1;
   previewPlaying = false;
-  syncStage({ type: 'timeline', timeline: null, title: '', audioId: '', projectId: '' });
-  try { postTrackToScreen({ clear: true }); } catch {}
-  syncStage({ type: 'state', playing: false, currentTimeMs: 0, rate: 1 });
+  syncStage({ type: 'timeline', preview: true, timeline: null, title: '', audioId: '', projectId: '' });
+  syncStage({ type: 'state', preview: true, source: 'preview', playing: false, currentTimeMs: 0, rate: 1 });
   const dom = $('previewLyric');
   if (dom) dom.style.display = 'none';
   const canvas = $('previewLyricCanvas');
   if (canvas) { try { canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height); } catch {} }
 }
-function showMusicBoundLyrics(tl, title, audioId, projectId, track, liveState) {
+function clearPreviewLyricsForMusic(opts) {
+  previewScreenSig = '';
+  clearPreviewLyricsLocal();
+  if (!opts || opts.postClear !== false) {
+    try { postTrackToScreen({ clear: true }); } catch {}
+  }
+}
+function scopedPreviewSigFor(tr, title, audioId, projectId) {
+  if (!tr) return [projectId || '', audioId || '', title || ''].join('|');
+  return [tr.trackKey || '', tr.projectId || projectId || '', tr.audioId || audioId || '', tr.title || title || ''].join('|');
+}
+function showBoundPreviewTimeline(tl, title, audioId, projectId, liveState, screenSig) {
+  previewScreenSig = screenSig || '';
   previewLyricsHidden = false;
   previewIsDemo = false;
+  previewTitle = title || '';
+  previewAudioId = audioId || '';
+  previewProjectId = projectId || '';
   setPreviewTimeline(tl, title, audioId, projectId);
   const dom = $('previewLyric');
   if (dom) dom.style.visibility = '';
   const canvas = $('previewLyricCanvas');
   if (canvas) canvas.hidden = false;
-  try { pushRemotePlayhead(liveState || lastLiveSnapshot); } catch {}
+  try { pushRemotePlayhead(lastLiveSnapshot || liveState || lastLivePayload); } catch {}
+}
+function showMusicBoundLyrics(tl, title, audioId, projectId, track, liveState, screenSig) {
+  showBoundPreviewTimeline(tl, title, audioId, projectId, liveState, screenSig || '');
+}
+async function fetchTimelineForScreenTrack(tr) {
+  let tl = (tr && tr._timeline && Array.isArray(tr._timeline.segments) && tr._timeline.segments.length) ? tr._timeline : null;
+  if (!tl && tr && tr.audioId) {
+    try {
+      const r = await fetch('/api/subtitles/' + encodeURIComponent(tr.audioId), { cache: 'no-store' });
+      if (r.ok) {
+        const d = await r.json();
+        if (d && Array.isArray(d.segments) && d.segments.length) tl = d;
+      }
+    } catch {}
+  }
+  if (!tl && tr && tr.projectId) {
+    try {
+      const r = await fetch('/api/projects/' + encodeURIComponent(tr.projectId), { cache: 'no-store' });
+      if (r.ok) {
+        const d = await r.json();
+        const p = d && d.project;
+        if (p && p.timeline && Array.isArray(p.timeline.segments) && p.timeline.segments.length) tl = p.timeline;
+      }
+    } catch {}
+  }
+  return tl;
+}
+/* 首页“现场预览”镜像服务端上屏曲目：无论上屏由本页、识别任务还是其他窗口触发，预览都跟随同一条时间轴。 */
+async function syncPreviewFromScreenTrack(tr) {
+  const active = !!(tr && tr.active !== false && (tr.audioId || tr.projectId));
+  if (!active) {
+    if (previewScreenSig) {
+      previewScreenSig = '';
+      previewScreenSyncSeq++;
+      clearPreviewLyricsLocal();
+    }
+    return;
+  }
+  const title = tr.title || '';
+  const audioId = tr.audioId || '';
+  const projectId = tr.projectId || '';
+  const sig = scopedPreviewSigFor(tr, title, audioId, projectId);
+  // 预览已经是同一首歌：不重置播放进度，只补齐标记和标题
+  if (previewTimeline && Array.isArray(previewTimeline.segments) && previewTimeline.segments.length &&
+      previewAudioId === audioId && previewProjectId === projectId) {
+    previewScreenSig = sig;
+    if (title && previewTitle !== title) {
+      previewTitle = title;
+      syncStage({ type: 'timeline', preview: true, timeline: previewTimeline, title: previewTitle, audioId: previewAudioId, projectId: previewProjectId });
+    }
+    return;
+  }
+  const seq = ++previewScreenSyncSeq;
+  const tl = await fetchTimelineForScreenTrack(tr);
+  if (seq !== previewScreenSyncSeq) return;
+  if (!tl || !Array.isArray(tl.segments) || !tl.segments.length) return;
+  const latest = screenState && screenState.track;
+  if (latest && screenTrackPreviewSig(latest) && screenTrackPreviewSig(latest) !== sig) return;
+  showBoundPreviewTimeline(tl, title, audioId, projectId, lastLiveSnapshot, sig);
+}
+function screenTrackPreviewSig(tr) {
+  if (!tr || tr.active === false) return '';
+  if (!(tr.audioId || tr.projectId)) return '';
+  return scopedPreviewSigFor(tr, tr.title || '', tr.audioId || '', tr.projectId || '');
 }
 function advanceMusicBoundMaterial(trackKey) {
   normalizeScreenQueue();
@@ -1008,6 +1222,34 @@ function advanceMusicBoundMaterial(trackKey) {
   }
   musicBoundMaterialKey = trackKey;
   applyScreenQueueToStage({ silent: true });
+}
+function applyPostedTrackPreview(posted, fallback, track, liveState) {
+  const fb = fallback || {};
+  const st = (posted && posted.screenTrack) || {};
+  const tl = (posted && posted.timeline && Array.isArray(posted.timeline.segments) && posted.timeline.segments.length)
+    ? posted.timeline
+    : ((st._timeline && Array.isArray(st._timeline.segments) && st._timeline.segments.length) ? st._timeline : fb.timeline);
+  if (!tl || !Array.isArray(tl.segments) || !tl.segments.length) return false;
+  const title = st.title || fb.title || (track && track.title) || '';
+  const audioId = st.audioId || (posted && posted.audioId) || fb.audioId || '';
+  const projectId = st.projectId || (posted && posted.projectId) || fb.projectId || '';
+  const sig = scopedPreviewSigFor(st, title, audioId, projectId);
+  // 屏幕 SSE 可能先于 POST 响应到达并已把预览切到同一首歌：此时只校准播放头，不重置歌词进度
+  if (previewTimeline && Array.isArray(previewTimeline.segments) && previewTimeline.segments.length &&
+      previewAudioId === audioId && previewProjectId === projectId) {
+    previewScreenSig = sig;
+    previewLyricsHidden = false;
+    previewIsDemo = false;
+    if (title && previewTitle !== title) previewTitle = title;
+    const dom = $('previewLyric');
+    if (dom) dom.style.visibility = '';
+    const canvas = $('previewLyricCanvas');
+    if (canvas) canvas.hidden = false;
+    try { pushRemotePlayhead(lastLiveSnapshot || liveState || lastLivePayload); } catch {}
+    return true;
+  }
+  showBoundPreviewTimeline(tl, title, audioId, projectId, liveState, sig);
+  return true;
 }
 async function syncMusicBoundLyrics(track, key, seq, liveState) {
   const display = [track.artist, track.title].filter(Boolean).join(' - ') || track.title || '现场曲目';
@@ -1020,12 +1262,14 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
     if (seq !== musicLyricsSeq) return;
     const p = m && m.project;
     if (p && p.timeline && Array.isArray(p.timeline.segments) && p.timeline.segments.length) {
-      showMusicBoundLyrics(p.timeline, p.name || track.title || '现场曲目', p.audioId || p.id || '', p.id || '', track, liveState);
-      setMusicBoundStatus('已匹配歌词工程并同步显示：' + (p.name || display), 'ok');
-      postTrackToScreen({
-        trackKey: (m.binding && m.binding.trackKey) || '',
+      const title = p.name || track.title || '现场曲目';
+      const audioId = p.audioId || p.id || '';
+      const projectId = p.id || '';
+      // 先等服务端确认上屏成功，再切换首页预览，避免“预览已切新歌、大屏仍是旧歌”
+      const posted = await postTrackToScreen({
+        trackKey: (m.binding && m.binding.trackKey) || track.trackKey || '',
         file: track.file || '',
-        title: p.name || track.title || display,
+        title,
         artist: track.artist || '',
         audioId: p.audioId || '',
         projectId: p.id || '',
@@ -1033,13 +1277,42 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
         styleKey: trackStyleInfoNow().styleKey,
         materialId: currentTrackMaterialIdNow()
       });
+      if (seq !== musicLyricsSeq) return;
+      if (!posted || !posted.ok) {
+        previewScreenSig = '';
+        clearPreviewLyricsLocal();
+        setMusicBoundStatus('歌词已匹配，但同步大屏失败：' + ((posted && (posted.error || posted.code)) || '网络错误'), 'err');
+        return;
+      }
+      applyPostedTrackPreview(posted, { timeline: p.timeline, title, audioId, projectId }, track, liveState);
+      setMusicBoundStatus('已匹配歌词工程并同步显示：' + (p.name || display), 'ok');
       if (window.TrackSync) TrackSync.refresh({ silent: true });
       return;
     }
     const cached = musicLyricsCache.get(key);
     if (cached) {
-      showMusicBoundLyrics(cached.timeline, cached.title, cached.audioId, cached.projectId || '', track, liveState);
+      // 命中缓存也必须重新写屏：之前这里只更新预览、不更新大屏，是预览/大屏不同步的直接原因之一
+      const posted = await postTrackToScreen({
+        trackKey: cached.trackKey || track.trackKey || '',
+        file: track.file || '',
+        title: cached.title || track.title || display,
+        artist: track.artist || '',
+        audioId: cached.audioId || '',
+        projectId: cached.projectId || '',
+        styleName: trackStyleInfoNow().styleName,
+        styleKey: trackStyleInfoNow().styleKey,
+        materialId: currentTrackMaterialIdNow()
+      });
+      if (seq !== musicLyricsSeq) return;
+      if (!posted || !posted.ok) {
+        previewScreenSig = '';
+        clearPreviewLyricsLocal();
+        setMusicBoundStatus('歌词缓存已命中，但同步大屏失败：' + ((posted && (posted.error || posted.code)) || '网络错误'), 'err');
+        return;
+      }
+      applyPostedTrackPreview(posted, cached, track, liveState);
       setMusicBoundStatus('已同步本曲歌词缓存：' + cached.title, 'ok');
+      if (window.TrackSync) TrackSync.refresh({ silent: true });
       return;
     }
     // 只有用户开启「未识别自动识别」时才自动识别（按分钟扣积分），否则只提示、等用户手动点。
@@ -1060,19 +1333,29 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
       clearRecogErrorIfAny();
       const title = (r.live && r.live.title) || track.title || display;
       const projectId = r.projectId || '';
-      musicLyricsCache.set(key, { timeline: r.timeline, title, audioId: r.audioId || '', projectId });
-      showMusicBoundLyrics(r.timeline, title, r.audioId || '', projectId, track, liveState);
-      postTrackToScreen({
-        trackKey: (r.binding && r.binding.trackKey) || '',
+      const audioId = r.audioId || '';
+      const trackKey = (r.binding && r.binding.trackKey) || track.trackKey || '';
+      musicLyricsCache.set(key, { timeline: r.timeline, title, audioId, projectId, trackKey });
+      const posted = await postTrackToScreen({
+        trackKey,
         file: track.file || '',
         title,
         artist: track.artist || '',
-        audioId: r.audioId || '',
+        audioId,
         projectId,
         styleName: trackStyleInfoNow().styleName,
         styleKey: trackStyleInfoNow().styleKey,
         materialId: currentTrackMaterialIdNow()
       });
+      if (seq !== musicLyricsSeq) { tsEndRecognize(track); return; }
+      if (!posted || !posted.ok) {
+        previewScreenSig = '';
+        clearPreviewLyricsLocal();
+        setMusicBoundStatus('歌词已识别，但同步大屏失败：' + ((posted && (posted.error || posted.code)) || '网络错误'), 'err');
+        tsEndRecognize(track);
+        return;
+      }
+      applyPostedTrackPreview(posted, { timeline: r.timeline, title, audioId, projectId }, track, liveState);
       if (window.TrackSync) TrackSync.refresh({ silent: true });
       if (r.credits && r.credits.balance != null) {
         const fmt = Number(r.credits.balance || 0).toLocaleString();
@@ -1129,12 +1412,15 @@ function handleMusicBoundTrack(s) {
   const track = getLiveTrackFromState(s);
   if (!track) {
     musicBoundLastKey = '';
+    if (previewScreenSig) { previewScreenSig = ''; previewScreenSyncSeq++; clearPreviewLyricsLocal(); }
     setMusicBoundStatus('等待现场歌曲…', '');
     return;
   }
   const key = track.file ? ('f:' + String(track.file).toLowerCase()) : normTrack((track.artist || '') + ' ' + (track.title || ''));
   if (!key || key === musicBoundLastKey) return;
   musicBoundLastKey = key;
+  // 切歌时旧歌词立即从预览隐藏，等待新歌确认上屏后再显示，避免短暂显示上一首
+  if (previewScreenSig) { previewScreenSig = ''; previewScreenSyncSeq++; clearPreviewLyricsLocal(); }
   advanceMusicBoundMaterial(key);
   const seq = ++musicLyricsSeq;
   syncMusicBoundLyrics(track, key, seq, s);
@@ -1152,13 +1438,147 @@ async function postTrackToScreen(payload) {
       body: JSON.stringify(payload || {})
     });
   } catch (e) {
-    return null;
+    return { ok: false, code: (e && e.code) || '', error: (e && e.message) || '同步大屏失败' };
   }
 }
 
 let trackAutoLastKey = '';
 let trackAutoSeq = 0;
 
+// 双盘预准备（Serato / rekordbox 通用）：切盘前拿到每个 Deck 的歌词准备状态，
+// 预取已就绪工程的歌词；非当前盘缺歌词且开启自动识别时加入后台预识别队列。
+const deckPrepState = { sig: '', at: 0, seq: 0, source: '', decks: [], byDeck: new Map(), inflight: new Map() };
+const prepQueueSent = new Map();
+function livePrepDeckSlots(s, source) {
+  if (!s || !s.connected) return null;
+  let raw = null;
+  if (source === 'serato') {
+    const rem = s.remote;
+    if (!(rem && rem.connected && Array.isArray(rem.decks))) return null;
+    raw = rem.decks;
+  } else if (source === 'rekordbox') {
+    if (!Array.isArray(s.decks)) return null;
+    raw = s.decks;
+  } else return null;
+  const slots = [];
+  for (let i = 0; i < 4; i++) {
+    const d = source === 'serato' ? (raw[i] || null) : (raw.find(x => x && Number(x.deckIndex) === i) || null);
+    slots.push(d || null);
+  }
+  return slots;
+}
+function liveSelectedDeck(s, source) {
+  if (!s) return null;
+  if (source === 'serato') return s.remote && Number.isInteger(Number(s.remote.deckIndex)) ? Number(s.remote.deckIndex) : null;
+  if (s.deck && Number.isInteger(s.deck.deckIndex)) return s.deck.deckIndex;
+  return Number.isInteger(s.deckIndex) ? s.deckIndex : null;
+}
+function liveDeckPrepSig(s, source) {
+  const slots = livePrepDeckSlots(s, source);
+  if (!slots) return '';
+  const sel = liveSelectedDeck(s, source);
+  const parts = slots.map(d => {
+    if (!d) return '';
+    const valid = source === 'serato' ? !!d.valid : !!(d.title || d.artist);
+    if (!valid) return '';
+    const dur = d.durationMs || (d.duration ? Math.round(Number(d.duration) * 1000) : 0);
+    return [d.file || '', d.title || '', d.artist || '', dur || ''].join('\u0001');
+  });
+  return source + '|' + (sel == null ? '' : sel) + '|' + parts.join('\u0002');
+}
+function ensureDeckPreparations(s) {
+  const source = liveSource === 'rekordbox' ? 'rekordbox' : 'serato';
+  const sig = liveDeckPrepSig(s, source);
+  if (!sig) {
+    if (deckPrepState.sig) { deckPrepState.sig = ''; deckPrepState.at = 0; deckPrepState.seq++; deckPrepState.byDeck.clear(); }
+    return;
+  }
+  if (sig === deckPrepState.sig && Date.now() - deckPrepState.at < 8000) return;
+  deckPrepState.sig = sig;
+  deckPrepState.source = source;
+  deckPrepState.at = Date.now();
+  const seq = ++deckPrepState.seq;
+  api('/api/decks/prepare?source=' + encodeURIComponent(source)).then(r => {
+    if (seq !== deckPrepState.seq || !r || !r.ok) return;
+    deckPrepState.decks = Array.isArray(r.decks) ? r.decks : [];
+    for (const d of deckPrepState.decks) {
+      const prep = (d && d.preparation) || {};
+      if (prep.status !== 'ready' || !prep.projectId) continue;
+      preloadDeckTimeline(d, prep, seq, source);
+    }
+    queueMissingDeckPreparations(r, source);
+  }).catch(() => {});
+}
+function queueMissingDeckPreparations(r, source) {
+  if (!(window.TrackSync && TrackSync.wantsAutoRecognize && TrackSync.wantsAutoRecognize())) return;
+  if (window.TrackSync && TrackSync.getState && TrackSync.getState().manual) return;
+  const missing = (r.decks || []).filter(d => d && d.valid && !d.selected
+    && d.preparation && d.preparation.status === 'missing'
+    && (d.file || d.title));
+  if (!missing.length) return;
+  const now = Date.now();
+  if (prepQueueSent.size > 80) {
+    for (const [k, t] of prepQueueSent) if (now - t > 10 * 60 * 1000) prepQueueSent.delete(k);
+  }
+  const todo = [];
+  for (const d of missing) {
+    const key = [source, d.file || '', d.title || '', d.artist || ''].join('|');
+    if (now - (prepQueueSent.get(key) || 0) < 5 * 60 * 1000) continue;
+    prepQueueSent.set(key, now);
+    todo.push({ index: d.index, file: d.file || '', title: d.title || '', artist: d.artist || '', durationMs: Number(d.durationMs) || 0 });
+  }
+  if (!todo.length) return;
+  api('/api/decks/prepare/queue', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, decks: todo })
+  }).then(res => {
+    if (!res || !res.ok) return;
+    // 让下一轮现场刷新尽快拿到 queued/recognizing 状态，避免重复入队。
+    if ((res.results || []).some(x => x && (x.status === 'queued' || x.status === 'recognizing'))) {
+      deckPrepState.at = 0;
+    }
+  }).catch(() => {});
+}
+function preloadDeckTimeline(d, prep, seq, source) {
+  const pid = prep.projectId;
+  let job = deckPrepState.inflight.get(pid);
+  if (!job) {
+    job = api('/api/projects/' + encodeURIComponent(pid))
+      .then(r => (r && r.project) ? r.project : null)
+      .catch(() => null)
+      .finally(() => { deckPrepState.inflight.delete(pid); });
+    deckPrepState.inflight.set(pid, job);
+  }
+  job.then(proj => {
+    if (seq !== deckPrepState.seq || !proj || !proj.timeline || !Array.isArray(proj.timeline.segments) || !proj.timeline.segments.length) return;
+    const file = String(d.file || '').trim().toLowerCase();
+    const title = String(d.title || '').trim();
+    const artist = String(d.artist || '').trim();
+    deckPrepState.byDeck.set((source || deckPrepState.source) + ':' + (Number(d.index) || 0), {
+      trackKey: prep.trackKey || '',
+      file,
+      title,
+      artist,
+      normKey: normTrack((artist || '') + ' ' + (title || '')),
+      projectId: proj.id || pid,
+      audioId: proj.audioId || prep.audioId || '',
+      name: proj.name || prep.name || title,
+      project: proj
+    });
+  });
+}
+function findPreloadedDeckProject(track) {
+  if (!track) return null;
+  const file = String(track.file || '').trim().toLowerCase();
+  const tk = String(track.trackKey || '');
+  const nt = normTrack((track.artist || '') + ' ' + (track.title || ''));
+  for (const e of deckPrepState.byDeck.values()) {
+    if (file && e.file && file === e.file) return e;
+    if (tk && e.trackKey && tk === e.trackKey) return e;
+    if (nt && e.normKey && nt === e.normKey) return e;
+  }
+  return null;
+}
 function liveTrackKeyFor(track) {
   if (!track) return '';
   return track.file ? ('f:' + String(track.file).toLowerCase()) : normTrack((track.artist || '') + ' ' + (track.title || ''));
@@ -1171,40 +1591,54 @@ async function handleTrackAutoFollow(s) {
   const key = liveTrackKeyFor(track);
   if (!key || key === trackAutoLastKey) return;
   trackAutoLastKey = key;
+  if (previewScreenSig) { previewScreenSig = ''; previewScreenSyncSeq++; clearPreviewLyricsLocal(); }
   const seq = ++trackAutoSeq;
   const display = [track.artist, track.title].filter(Boolean).join(' - ') || track.title || '现场曲目';
   if (window.TrackSync && TrackSync.setStatus) TrackSync.setStatus('正在跟随现场：' + display, '');
   const style = window.YinshuTrackBridge && window.YinshuTrackBridge.styleInfo ? window.YinshuTrackBridge.styleInfo() : {};
   const materialId = window.YinshuTrackBridge && window.YinshuTrackBridge.materialId ? window.YinshuTrackBridge.materialId() : '';
   try {
-    const q = new URLSearchParams({ title: track.title || '', artist: track.artist || '' });
-    if (track.file) q.set('file', track.file);
-    if (track.durationMs) q.set('durationMs', String(Math.round(Number(track.durationMs))));
-    const r = await api('/api/projects/match?' + q.toString());
+    const pre = findPreloadedDeckProject(track);
+    let r;
+    if (pre) {
+      r = {
+        ok: true,
+        project: { id: pre.projectId, name: pre.name, audioId: pre.audioId, timeline: pre.project.timeline },
+        binding: { trackKey: pre.trackKey || track.trackKey || '' },
+        preloaded: true
+      };
+    } else {
+      const q = new URLSearchParams({ title: track.title || '', artist: track.artist || '' });
+      if (track.file) q.set('file', track.file);
+      if (track.durationMs) q.set('durationMs', String(Math.round(Number(track.durationMs))));
+      r = await api('/api/projects/match?' + q.toString());
+    }
     if (seq !== trackAutoSeq) return;
     if (window.TrackSync && TrackSync.getState && TrackSync.getState().manual) return;
     if (r && r.project && r.project.timeline && Array.isArray(r.project.timeline.segments) && r.project.timeline.segments.length) {
       const p = r.project;
-      previewLyricsHidden = false;
-      previewIsDemo = false;
-      setPreviewTimeline(p.timeline, p.name || track.title || display, p.audioId || '', p.id || '');
-      try { pushRemotePlayhead(s); } catch {}
-      const domP = $('previewLyric');
-      if (domP) domP.style.visibility = '';
-      const canvasP = $('previewLyricCanvas');
-      if (canvasP) canvasP.hidden = false;
-      await postTrackToScreen({
-        trackKey: (r.binding && r.binding.trackKey) || '',
+      const title = p.name || track.title || display;
+      const audioId = p.audioId || '';
+      const projectId = p.id || '';
+      const posted = await postTrackToScreen({
+        trackKey: (r.binding && r.binding.trackKey) || track.trackKey || '',
         file: track.file || '',
-        title: p.name || track.title || display,
+        title,
         artist: track.artist || '',
-        audioId: p.audioId || '',
-        projectId: p.id || '',
+        audioId,
+        projectId,
         styleName: style.styleName || '',
         styleKey: style.styleKey || '',
         materialId
       });
       if (seq !== trackAutoSeq) return;
+      if (!posted || !posted.ok) {
+        previewScreenSig = '';
+        clearPreviewLyricsLocal();
+        if (window.TrackSync && TrackSync.setStatus) TrackSync.setStatus('歌词已匹配，但同步大屏失败：' + ((posted && (posted.error || posted.code)) || '网络错误'), 'err');
+        return;
+      }
+      applyPostedTrackPreview(posted, { timeline: p.timeline, title, audioId, projectId }, track, s);
       if (window.TrackSync && TrackSync.setStatus) TrackSync.setStatus('已跟随大屏：' + (p.name || display), 'ok');
       if (window.TrackSync && TrackSync.refresh) TrackSync.refresh({ silent: true });
       return;
@@ -1240,14 +1674,13 @@ async function handleTrackAutoFollow(s) {
       if (rr && rr.ok && rr.timeline && Array.isArray(rr.timeline.segments) && rr.timeline.segments.length) {
         clearNoFileHintIfAny();
         clearRecogErrorIfAny();
-        previewLyricsHidden = false;
-        previewIsDemo = false;
-        setPreviewTimeline(rr.timeline, rr.title || track.title || display, rr.audioId || '', rr.projectId || '');
-        try { pushRemotePlayhead(s); } catch {}
-        const domP = $('previewLyric');
-        if (domP) domP.style.visibility = '';
-        const canvasP = $('previewLyricCanvas');
-        if (canvasP) canvasP.hidden = false;
+        const rTitle = rr.title || track.title || display;
+        const rAudioId = rr.audioId || '';
+        const rProjectId = rr.projectId || '';
+        const rSig = scopedPreviewSigFor(rr.screenTrack || null, rTitle, rAudioId, rProjectId);
+        showBoundPreviewTimeline(rr.timeline, rTitle, rAudioId, rProjectId, s, rSig);
+        deckPrepState.at = 0;
+        if (lastLiveSnapshot) ensureDeckPreparations(lastLiveSnapshot);
         const bal = rr.account && rr.account.credits != null ? rr.account.credits : (rr.credits && rr.credits.balance);
         if (bal != null) {
           const fmt = Number(bal || 0).toLocaleString();
@@ -1335,7 +1768,7 @@ function renderScreenMaterials() {
     const thumb = m.thumbUrl || ('/api/materials/' + encodeURIComponent(m.id) + '/thumb');
     return `<button type="button" class="screenMatPickCard ${selected ? 'selected' : ''}" data-screen-card="${esc(m.id)}" aria-pressed="${selected}">
       <span class="screenMatPickThumb">
-        <video src="/api/materials/${encodeURIComponent(m.id)}/file?inline=1" muted loop preload="metadata" poster="${esc(thumb)}"></video>
+        <video src="${esc(materialPlayUrl(m))}" muted loop preload="metadata" poster="${esc(thumb)}"></video>
         <span>${Number(m.seconds) || 0} 秒</span>
       </span>
       <b title="${esc(m.title)}">${esc(m.title)}</b>
@@ -1387,8 +1820,8 @@ function renderLocal() {
       <button type="button" class="localSelect" data-local-sel="${m.id}" aria-pressed="${selected}">${selected ? '已选' : '选择'}</button>
       <div class="localThumb" data-local-apply="${m.id}">
         ${isVideo
-          ? `<video src="${m.downloadUrl}?inline=1" muted loop preload="metadata"></video>`
-          : `<img src="${m.thumbUrl}" alt="" />`}
+          ? `<video src="${esc(materialPlayUrl(m))}" muted loop preload="metadata"></video>`
+          : `<img src="${esc(m.thumbUrl)}" alt="" />`}
         <span class="localType">${isVideo ? '视频' : '图片'}</span>
       </div>
       <b title="${esc(m.title)}">${esc(m.title)}</b>
@@ -1409,17 +1842,39 @@ function renderOwned() {
     grid.innerHTML = '<div class="mallCount">还没有已购或已领取素材，去素材商城领取。</div>';
     return;
   }
-  grid.innerHTML = list.map(m => `<article class="ownedCard">
-    <div class="ownedThumb"><img src="${m.thumbUrl || '/assets/live-bg.jpg'}" alt="" /></div>
+  grid.innerHTML = list.map(m => {
+    const busy = ['queued', 'downloading'].includes(m.downloadStatus);
+    const failed = m.downloadStatus === 'error';
+    let actions = '';
+    if (!m.localReady) {
+      actions = busy
+        ? `<button type="button" class="claim done" disabled>下载中 ${Number(m.downloadProgress) || 0}%</button>
+           <button type="button" data-apply="${esc(m.id)}" disabled title="下载完成后才能应用">应用</button>`
+        : `<button type="button" data-download="${esc(m.id)}">${failed ? '重试下载' : '下载到本地'}</button>
+           <button type="button" data-apply="${esc(m.id)}" disabled title="下载完成后才能应用">应用</button>`;
+    } else {
+      actions = `<a class="claim done" href="${esc(m.downloadUrl)}">导出文件</a>
+        <button type="button" data-apply="${esc(m.id)}">应用</button>`;
+      if (m.has4k || m.proxyReady) {
+        const pxBusy = ['queued', 'generating'].includes(m.proxyStatus);
+        if (pxBusy) actions += `<button type="button" disabled>1080p ${Number(m.proxyProgress) || 0}%</button>`;
+        else if (m.proxyReady) actions += `<button type="button" data-quality="${esc(m.id)}">${materialQualityFor(m.id) === '1080' ? '用 4K 原画' : '用 1080p 流畅'}</button>`;
+        else actions += `<button type="button" data-proxy="${esc(m.id)}">生成 1080p</button>`;
+      }
+    }
+    const stateTip = materialActionState(m);
+    return `<article class="ownedCard">
+    <div class="ownedThumb"><img src="${esc(m.thumbUrl || '/assets/live-bg.jpg')}" alt="" /></div>
     <div class="ownedMain">
       <b title="${esc(m.title)}">${esc(m.title)}</b>
-      <span>${m.badge || '素材'} · ${m.seconds} 秒 · ${m.style || ''}</span>
+      <span>${esc(m.badge || '素材')} · ${m.seconds} 秒 · ${esc(m.style || '')}${m.has4k ? ' · 4K' : ''}</span>
+      ${stateTip ? `<small class="ownedState ${m.downloadStatus === 'error' ? 'err' : ''}">${esc(stateTip)}</small>` : ''}
     </div>
     <div class="ownedActions">
-      <a class="claim done" href="${m.downloadUrl}">下载</a>
-      <button type="button" data-apply="${m.id}">应用</button>
+      ${actions}
     </div>
-  </article>`).join('');
+  </article>`;
+  }).join('');
 }
 
 /* ---------- actionBar：礼物 / 点歌 / 跑马灯 置反开关 ---------- */
@@ -1662,6 +2117,24 @@ $('mallDuration').addEventListener('change', renderMall);
 $('mallStyle').addEventListener('change', renderMall);
 
 $('mallGrid').addEventListener('click', async e => {
+  const dl = e.target.closest('[data-download]');
+  if (dl) {
+    if (dl.disabled) return;
+    await requestMaterialDownload(dl.dataset.download);
+    return;
+  }
+  const px = e.target.closest('[data-proxy]');
+  if (px) {
+    if (px.disabled) return;
+    px.disabled = true;
+    await requestMaterialProxy(px.dataset.proxy);
+    return;
+  }
+  const ql = e.target.closest('[data-quality]');
+  if (ql) {
+    toggleMaterialQuality(ql.dataset.quality);
+    return;
+  }
   const buy = e.target.closest('[data-buy]');
   if (buy) {
     buy.disabled = true;
@@ -1670,7 +2143,7 @@ $('mallGrid').addEventListener('click', async e => {
       if (!r.ok) throw new Error(r.error || '领取失败');
       syncCredits(r.account);
       await loadMaterials();
-      toast(r.already ? '已拥有该素材' : (r.cost ? `购买成功，扣除 ${r.cost} 积分` : '领取成功，可下载'));
+      toast(r.already ? '已拥有该素材' : (r.cost ? `购买成功，扣除 ${r.cost} 积分，正在下载到本地` : '领取成功，正在自动下载到本地'));
     } catch (err) {
       buy.disabled = false;
       toast(err.message);
@@ -1972,9 +2445,15 @@ function bindLocalView() {
 }
 bindLocalView();
 
-$('ownedGrid').addEventListener('click', e => {
+$('ownedGrid').addEventListener('click', async e => {
+  const dl = e.target.closest('[data-download]');
+  if (dl) { if (!dl.disabled) await requestMaterialDownload(dl.dataset.download); return; }
+  const px = e.target.closest('[data-proxy]');
+  if (px) { if (!px.disabled) { px.disabled = true; await requestMaterialProxy(px.dataset.proxy); } return; }
+  const ql = e.target.closest('[data-quality]');
+  if (ql) { toggleMaterialQuality(ql.dataset.quality); return; }
   const apply = e.target.closest('[data-apply]');
-  if (apply) applyMaterialToPreview(apply.dataset.apply);
+  if (apply) { if (!apply.disabled) applyMaterialToPreview(apply.dataset.apply); }
 });
 $('ownedSearch').addEventListener('input', renderOwned);
 document.querySelectorAll('[data-subback]').forEach(b => b.addEventListener('click', () => {
@@ -1985,8 +2464,8 @@ document.querySelectorAll('[data-subback]').forEach(b => b.addEventListener('cli
     window.yinshuHomeAction('home');
   }
 }));
-$('mallHelpBtn').addEventListener('click', () => toast('素材使用说明：领取/购买后在商城或「已购素材」中下载，应用到现场预览即作为大屏背景。'));
-$('localHelpBtn').addEventListener('click', () => toast('本地素材说明：原文件保持不变，支持 MP4 / MOV / MKV / JPG / PNG，可整文件夹拖入。'));
+$('mallHelpBtn').addEventListener('click', () => toast('素材使用说明：领取/购买后自动下载到本地，播放只读本地文件；4K 素材可另生成 1080p 流畅版按需切换。'));
+$('localHelpBtn').addEventListener('click', () => toast('本地素材说明：支持 MP4 / MOV / MKV / WEBM / M4V 与常见图片；视频上传后自动转为兼容 MP4（保持原分辨率），可整批拖入。'));
 $('btnAccountRail').addEventListener('click', openAccountModal);
 
 /* ---------- 预览 / 交互 ---------- */
@@ -2009,8 +2488,10 @@ let liveSource = 'serato';
 let liveSourceAuto = true;        // true = 跟随当前打开的软件；false = 用户手动选择
 let autoConnectedSource = '';     // 已自动连接过的软件，避免重复调用
 let lastLivePayload = null;
+let lastLiveServerNow = 0;
 let liveUiSource = '';            // 上一次刷新时实际使用的软件
 let liveWasConnected = false;     // 上一次刷新时是否处于已连接状态
+let liveMinimizedNotified = false; // rekordbox 最小化只提示一次，恢复后重置
 
 function clearManualLiveSource() {
   liveSourceAuto = true;
@@ -2030,15 +2511,25 @@ function renderSourceLights(payload) {
   document.querySelectorAll('.srcBtn').forEach(btn => {
     const kind = btn.dataset.source;
     const st = info[kind] || {};
+    const conn = st.connection || {};
     const running = !!st.running;
     const on = !!st.connected;
-    const kindText = !running ? '已断开' : (on ? '已连接' : '待连接');
-    const stateClass = !running ? 'is-off' : (on ? 'is-connected' : 'is-waiting');
-    btn.classList.remove('is-off', 'is-connected', 'is-running');
+    let kindText = '已断开';
+    if (on) kindText = '已连接';
+    else if (conn.phase === 'stopped') kindText = '已停止';
+    else if (running) {
+      if (conn.phase === 'waiting-activate') kindText = '等待激活';
+      else if (conn.phase === 'connecting') kindText = '连接中';
+      else if (conn.phase === 'reconnecting') kindText = '重连中';
+      else if (conn.phase === 'failed') kindText = '连接异常';
+      else kindText = '待连接';
+    }
+    const stateClass = on ? 'is-connected' : ((!running || conn.phase === 'stopped' || conn.phase === 'failed') ? 'is-off' : 'is-waiting');
+    btn.classList.remove('is-off', 'is-connected', 'is-running', 'is-waiting');
     btn.classList.add(stateClass);
     // 已连接 → 同时作为 tab 选中态（高亮）；未连接则取消高亮
     btn.classList.toggle('selected', on);
-    btn.setAttribute('title', sourceLabel(kind) + ' · ' + kindText + '（点击手动锁定）');
+    btn.setAttribute('title', sourceLabel(kind) + ' · ' + kindText + (conn.reason ? '：' + conn.reason : '') + (on ? '（点击手动锁定）' : '（点击连接 / 重连）'));
     const label = btn.querySelector('[data-src-state]');
     if (label) label.textContent = kindText;
   });
@@ -2091,24 +2582,49 @@ function setLiveSource(kind, fromUser) {
   });
 }
 
-/** 自动连接：软件刚打开时调一次 connect；失败后 6 秒冷却再重试 */
+/** 自动连接：连接服务未启动时才调一次 connect；等待激活/连接异常不重复 POST，也不提前报“已连接” */
 const autoConnectFailAt = { serato: 0, rekordbox: 0 };
+const autoConnectNoticeAt = { serato: 0, rekordbox: 0 };
 async function autoConnectIfNeeded(kind, payload) {
-  if (!kind || autoConnectedSource === kind) return;
+  if (!kind) return;
   const st = (payload && payload[kind]) || {};
-  if (!st.running) return;
+  const conn = st.connection || {};
+  if (!st.running) {
+    if (autoConnectedSource === kind) autoConnectedSource = '';
+    return;
+  }
   if (st.connected) { autoConnectedSource = kind; return; }
+  if (conn.phase === 'stopped') return;   // 用户主动停止：不自动拉起
+  // Remote 广播已经在跑：连接服务已就绪，只需等待用户在 External Control 激活
+  if (kind === 'serato' && st.remote && (st.remote.running || st.remote.listening)) {
+    if (autoConnectedSource === kind) return;
+    autoConnectedSource = kind;
+    if (conn.phase === 'waiting-activate' && Date.now() - (autoConnectNoticeAt[kind] || 0) > 30000) {
+      autoConnectNoticeAt[kind] = Date.now();
+      toast('Serato 已就绪：正在自动连接（旧版未连上时到 External Control 激活 YINSHU）');
+    }
+    return;
+  }
   if (Date.now() - (autoConnectFailAt[kind] || 0) < 6000) return;
-  autoConnectedSource = kind;
+  autoConnectFailAt[kind] = Date.now();
   try {
     const r = await api('/api/' + kind + '/connect', { method: 'POST' });
-    if (r && r.ok) {
+    const sres = (r && r.serato) || {};
+    const c = sres.connection || {};
+    const isConnected = kind === 'serato' ? !!sres.connected : !!(r && r.ok);
+    if (isConnected) {
+      autoConnectedSource = kind;
       toast('已自动连接 ' + sourceLabel(kind));
       refreshLive();
-    } else {
-      autoConnectedSource = '';
-      autoConnectFailAt[kind] = Date.now();
+      return;
     }
+    // 未真正连接：清空状态保留后续重试机会，只提示下一步而不是假成功
+    if (autoConnectedSource === kind) autoConnectedSource = '';
+    if (c.phase === 'waiting-activate' && Date.now() - (autoConnectNoticeAt[kind] || 0) > 30000) {
+      autoConnectNoticeAt[kind] = Date.now();
+      toast(c.reason || 'Serato 已就绪，请在 External Control 激活 YINSHU');
+    }
+    refreshLive();
   } catch (e) {
     autoConnectedSource = '';
     autoConnectFailAt[kind] = Date.now();
@@ -2139,7 +2655,10 @@ async function followTrack(s) {
     else if (s.deck && s.deck.file) q.set('file', s.deck.file);
     const durMs = Number(s.durationMs) || (s.deck && s.deck.duration ? Math.round(Number(s.deck.duration) * 1000) : 0);
     if (durMs) q.set('durationMs', String(durMs));
-    const r = await api('/api/projects/match?' + q.toString());
+    const pre = findPreloadedDeckProject({ title, artist: s.artist || '', file: s.file || (s.deck && s.deck.file) || '', durationMs: durMs });
+    const r = pre
+      ? { project: { id: pre.projectId, name: pre.name, audioId: pre.audioId, timeline: pre.project.timeline } }
+      : await api('/api/projects/match?' + q.toString());
     if (!r.project || !r.project.timeline) {
       setPreviewTimeline(null, '', '', '');
       $('followState').textContent = '自动跟随：未找到「' + title + '」的歌词工程';
@@ -2289,27 +2808,45 @@ function renderDeck(s) {
   if (!deck) { if ($('deckInfo')) $('deckInfo').textContent = ''; return; }
   const side = 'ABCD'[Number.isInteger(s.deckIndex) ? s.deckIndex : 0] || 'A';
   const rate = Number.isFinite(deck.rate) ? deck.rate.toFixed(2) + 'x' : '—';
-  $('deckInfo').textContent = `Deck ${side} ${fmtClock(deck.position)} · ${rate}`;
+  const sel = s.selection || {};
+  const modeText = sel.selectionMode === 'manual' ? '手动' : '自动';
+  $('deckInfo').textContent = `Deck ${side}（${modeText}） ${fmtClock(deck.position)} · ${rate}`;
+  $('deckInfo').title = [sel.selectionMessage || sel.reason || '', sel.mixerMessage || ''].filter(Boolean).join('\n');
 }
 
 function pushRemotePlayhead(s) {
-  if (typeof previewIsDemo !== 'undefined' && previewIsDemo) {
-    const demoStream = !!(styleState.streamOn && styleState.streamDemo);
-    const nowP = performance.now();
-    syncStage({ type: 'state', playing: true, currentTimeMs: demoStream ? Math.max(0, nowP - previewBaseAt) : currentPreviewMs(nowP), rate: 1 });
+  const liveReady = !!(s && s.connected && s.deck && s.deck.ready);
+  if (!liveReady) {
+    if (typeof previewIsDemo !== 'undefined' && previewIsDemo) {
+      const demoStream = !!(styleState.streamOn && styleState.streamDemo);
+      const nowP = performance.now();
+      syncStage({ type: 'state', preview: true, source: 'preview', playing: true, currentTimeMs: demoStream ? Math.max(0, nowP - previewBaseAt) : currentPreviewMs(nowP), rate: 1 });
+    }
     return;
   }
-  if (!s || !s.connected || !s.deck || !s.deck.ready) return;
-  const rate = Number(s.deck.rate) || 0;
-  previewBaseMs = (Number(s.deck.position) || 0) * 1000;
+  // 读盘软件在线时始终以现场状态为准，不能被演示预览的 playing:true 覆盖（即使当前只是演示时间轴）
+  const nowWall = Date.now();
+  const sentAt = (s === lastLiveSnapshot && lastLiveServerNow) ? lastLiveServerNow : nowWall;
+  const ph = window.LivePlayhead && LivePlayhead.resolveLivePlayhead
+    ? LivePlayhead.resolveLivePlayhead(s, { sentAt, now: nowWall })
+    : (() => {
+        const rate = Number(s.deck.rate) || 0;
+        const playing = Math.abs(rate) > 0.001;
+        return { playing, rate: playing ? rate : 1, positionMs: (Number(s.deck.position) || 0) * 1000 };
+      })();
+  previewBaseMs = Math.max(0, Number(ph.positionMs) || 0);
   previewBaseAt = performance.now();
-  previewRate = Math.abs(rate) > 0.001 ? rate : 1;
-  previewPlaying = Math.abs(rate) > 0.001;
+  previewRate = ph.playing ? (Number(ph.rate) || 1) : 1;
+  previewPlaying = !!ph.playing;
   syncStage({
     type: 'state',
+    source: 'live',
     playing: previewPlaying,
     currentTimeMs: previewBaseMs,
-    rate: previewRate
+    rate: previewRate,
+    playState: ph.playState || '',
+    clockStale: !!ph.clockStale,
+    serverNow: sentAt
   });
 }
 
@@ -2320,6 +2857,7 @@ function applyScreenFromSse(scr) {
     if (!screenState || Number(scr.updatedAt || 0) >= Number(screenState.updatedAt || 0)) {
       applyScreenState(scr);
       syncStageOverlay();
+      try { syncPreviewFromScreenTrack(scr.track); } catch {}
     }
   } catch {}
 }
@@ -2468,6 +3006,7 @@ async function refreshLive() {
     if (__sseLive) { r = Object.assign({ ok: true }, __sseLive); __sseLive = null; }
     else r = await api('/api/live');
     lastLivePayload = r;
+    lastLiveServerNow = Number(r.serverNow) || Date.now();
 
     // 手动锁定但选中的软件已退出/断开 → 解除锁定，按当前运行的软件自动切换
     let selectedState = r[liveSource] || {};
@@ -2509,7 +3048,8 @@ async function refreshLive() {
     renderSourceLights(r);
 
     if (!liveConnected) {
-      if ($('statusConn')) $('statusConn').textContent = '未连接';
+      liveMinimizedNotified = false;
+      if ($('statusConn')) $('statusConn').textContent = (s && s.connection && s.connection.text) || '未连接';
       if ($('seratoTrack')) $('seratoTrack').textContent = '';
       syncNoFileHintTop();
       renderDeck({ connected: false });
@@ -2529,15 +3069,25 @@ async function refreshLive() {
     $('seratoTrack').textContent = track ? `正在播放：${track}` : '';
     if (liveSource === 'rekordbox' && s.running) {
       let hint = '';
-      if (s.windowEmpty && !track) hint = s.windowEmptyTip;
-    else if (s.permissionHint && !track) hint = s.permissionTip || '未读到曲目：请在系统设置中允许本软件读取读盘软件界面';
+      if (s.minimized) hint = s.windowEmptyTip || 'rekordbox 窗口已最小化，无法实时读取曲目；请恢复窗口，恢复后会自动继续同步';
+      else if (s.windowEmpty && !track) hint = s.windowEmptyTip || 'rekordbox 窗口未就绪，暂时无法读取曲目';
+      else if (s.permissionHint && !track) hint = s.permissionTip || '未读到曲目：请在系统设置中允许本软件读取读盘软件界面';
       else if (s.scanError) hint = '正在重新检测 rekordbox…';
       else if (!track && s.probeStatus === 'pending') hint = '正在读取曲目…';
-      $('seratoTrack').textContent = track ? `正在播放：${track}` : (hint || 'rekordbox 已运行，等待播放歌曲');
-      if (track && hint) $('seratoTrack').textContent += ' · ' + hint;
+      if (hint) {
+        $('seratoTrack').textContent = track ? `正在播放：${track} · ⚠ ${hint}` : `⚠ ${hint}`;
+        if (s.minimized && !liveMinimizedNotified) {
+          liveMinimizedNotified = true;
+          toast('⚠ ' + hint);
+        }
+      } else {
+        $('seratoTrack').textContent = track ? `正在播放：${track}` : 'rekordbox 已运行，等待播放歌曲';
+      }
+      if (!s.minimized) liveMinimizedNotified = false;
     }
     syncNoFileHintTop();
     renderDeck(s);
+    ensureDeckPreparations(s);
     const remote = s && s.remote;
     const decks = (remote && remote.connected && Array.isArray(remote.decks) ? remote.decks : []).filter(x => x && x.valid && x.title);
     const cur = decks.find(x => remote.deck && x.title === remote.deck.title && x.artist === remote.deck.artist) || decks[0] || null;
@@ -2554,9 +3104,33 @@ async function refreshLive() {
   } catch {}
 }
 
-document.querySelectorAll('.srcBtn').forEach(b => b.addEventListener('click', () => {
+async function seratoConnectAction() {
+  const st = (lastLivePayload && lastLivePayload.serato) || {};
+  const conn = st.connection || {};
+  const useReconnect = conn.phase === 'waiting-activate' || conn.phase === 'reconnecting' || conn.phase === 'failed';
+  try {
+    const r = await api('/api/serato/' + (useReconnect ? 'reconnect' : 'connect'), { method: 'POST' });
+    const c = (r && r.serato && r.serato.connection) || {};
+    if (r && r.serato && r.serato.connected) toast('已连接 Serato');
+    else if (c.phase === 'waiting-activate') toast(c.reason || '请在 Serato 的 External Control 激活 YINSHU');
+    else if (c.phase === 'stopped') toast(c.reason || '已停止 Serato 跟随');
+    else if (r && r.ok) toast(c.reason || c.text || '已启动 Serato 连接');
+    else toast((r && r.error) || c.reason || '连接失败');
+  } catch (e) {
+    toast(e.message || '连接 Serato 失败');
+  }
+  await refreshLive();
+}
+
+document.querySelectorAll('.srcBtn').forEach(b => b.addEventListener('click', async () => {
   const kind = b.dataset.source || 'serato';
   const st = (lastLivePayload && lastLivePayload[kind]) || {};
+  const conn = st.connection || {};
+  // 未连接时，顶部按钮作为「连接 / 重连」入口；已连接时继续用于手动锁定音源
+  if (!st.connected && (kind === 'serato' || conn.phase === 'waiting-activate' || conn.phase === 'reconnecting' || conn.phase === 'failed')) {
+    await seratoConnectAction();
+    return;
+  }
   if (!(st.running || st.connected)) {
     const active = autoDetectSource(lastLivePayload);
     if (active && active !== kind) {
@@ -2859,7 +3433,7 @@ function welcomeVideoSrc(idOrUrl) {
   const v = String(idOrUrl || '').trim();
   if (!v) return '';
   if (/^(https?:|\/)/i.test(v)) return v;
-  return '/api/materials/' + encodeURIComponent(v) + '/file?inline=1';
+  return materialFileUrl(v, true);
 }
 function syncWelcomePreviewVideo() {
   const v = $('wsVideoPreview');
@@ -3075,14 +3649,31 @@ document.querySelectorAll('.interactTabs [data-interact-tab]').forEach(b => {
   b.addEventListener('click', () => setInteractTab(b.dataset.interactTab));
 });
 
+let overlayPreviewResumeTimer = 0;
 function overlayPreviewLoop(nowPerf) {
+  // 页面隐藏时暂停画布预览绘制，只保留低频唤醒，回到前台再恢复 60fps
+  if (document.hidden) {
+    try { homePerfGuard && homePerfGuard.suspend(); } catch (e) {}
+    clearTimeout(overlayPreviewResumeTimer);
+    overlayPreviewResumeTimer = setTimeout(() => requestAnimationFrame(overlayPreviewLoop), 1000);
+    return;
+  }
+  try {
+    if (homePerfGuard) {
+      const heap = window.PerfGuard && typeof window.PerfGuard.readHeap === 'function' ? window.PerfGuard.readHeap() : null;
+      const res = homePerfGuard.sample(nowPerf, heap);
+      if (res && res.changed && !lagEco) setHomeAutoLean(res.lean, res.changedReason || res.reason || 'lag');
+    }
+  } catch (e) {}
   try {
     const now = Date.now();
     const wcv = $('previewWelcomeCanvas');
     const bcv = $('previewBlessingCanvas');
+    const legacyPaint = !previewIframeActive() && !isPreviewLeanNow();
     if (black) {
-      clearCanvas(wcv); clearCanvas(bcv);
-    } else {
+      if (wcv) clearCanvas(wcv);
+      if (bcv) clearCanvas(bcv);
+    } else if (legacyPaint) {
       try { paintWelcomeLive(wcv, screenState && screenState.welcome, now); } catch (e) { try { document.body.dataset.ovErr = 'welcome:' + e.message; } catch {} }
       try { paintBlessingLive(bcv, screenState && screenState.blessing, now); } catch (e) { try { document.body.dataset.ovErr = 'blessing:' + e.message; } catch {} }
     }
@@ -3971,44 +4562,146 @@ $('screenMode').addEventListener('change', e => {
   toast(screenMode === 'cover' ? '大屏显示：铺满（裁边）' : '大屏显示：适应（保持比例）');
 });
 
-let lagEco = true;
-// 防卡顿/省资源：把小窗预览的视频停掉（只播其他元素：歌词、文字、图片等）
-function applyEcoPreviewVideo() {
-  const v = $('previewVideo');
-  if (!v) return;
-  if (lagEco) {
-    // 记住原本该显示的视频状态：暂停并隐藏，不销毁
-    if (!v.paused) { try { v.pause(); } catch {} }
-    v.dataset.ecoPaused = '1';
-    v.hidden = true;
-  } else {
-    if (v.dataset.ecoPaused === '1') {
-      delete v.dataset.ecoPaused;
-      v.hidden = false;
-      v.play().catch(() => {});
+const ECO_PREF_KEY = 'yinshu.lagEco.v1';
+let lagEco = false;
+try { lagEco = localStorage.getItem(ECO_PREF_KEY) === '1'; } catch (e) {}
+let homeAutoLean = false;
+let homeAutoReason = '';
+let stageAutoLean = false;
+let stageAutoReason = '';
+const stageLeanReports = new Map();
+let homePerfGuard = (window.PerfGuard && typeof window.PerfGuard.createGuard === 'function')
+  ? window.PerfGuard.createGuard() : null;
+let homePerfObserver = null;
+try {
+  if (homePerfGuard && window.PerformanceObserver && PerformanceObserver.supportedEntryTypes
+      && PerformanceObserver.supportedEntryTypes.indexOf('longtask') >= 0) {
+    homePerfObserver = new PerformanceObserver(list => {
+      for (const e of list.getEntries()) homePerfGuard.recordLongTask(e.duration);
+    });
+    homePerfObserver.observe({ entryTypes: ['longtask'] });
+  }
+} catch (e) {}
+
+function isAutoLean() { return !!(homeAutoLean || stageAutoLean); }
+function currentAutoLeanReason() { return homeAutoLean ? (homeAutoReason || 'lag') : (stageAutoLean ? (stageAutoReason || 'lag') : ''); }
+
+function refreshEcoButtonUI() {
+  const effective = isPreviewLeanNow();
+  const auto = isAutoLean();
+  const reason = currentAutoLeanReason();
+  const btn = $('btnEco');
+  if (btn) {
+    btn.classList.toggle('on', effective);
+    btn.setAttribute('aria-pressed', String(effective));
+    btn.textContent = effective
+      ? (auto && !lagEco ? '自动防卡顿' : '防卡顿 · 开')
+      : '防卡顿 · 关';
+    btn.title = auto
+      ? ('已自动开启预览极简歌词：' + (reason === 'memory' ? '内存占用较高' : '检测到画面卡顿') + '，仅首页预览只保留歌词同步；大屏保持完整画面，点击可关闭')
+      : (lagEco ? '已开启：只在首页预览保留歌词同步，大屏保持完整画面' : '点击开启：卡顿时只在首页预览只保留歌词，大屏保持完整画面');
+  }
+  const toggle = $('btnLagToggle');
+  if (toggle) {
+    toggle.classList.toggle('on', effective);
+    toggle.setAttribute('aria-pressed', String(effective));
+    toggle.innerHTML = `<i></i> 防卡顿：${effective ? '已开' : '已关'}`;
+  }
+}
+
+function syncLeanControlToStage(resetAuto) {
+  syncStage({
+    type: 'control',
+    lagEco: !!lagEco,
+    autoLean: isAutoLean(),
+    leanReason: currentAutoLeanReason(),
+    resetAuto: !!resetAuto
+  });
+}
+
+function setManualEco(on, silent) {
+  lagEco = !!on;
+  try { localStorage.setItem(ECO_PREF_KEY, lagEco ? '1' : '0'); } catch (e) {}
+  let resetAuto = false;
+  if (!lagEco) {
+    // 用户手动关闭：同时清掉自动防卡顿，让画面立即恢复；自动检测会在冷却后重新评估
+    if (isAutoLean() || stageLeanReports.size) resetAuto = true;
+    homeAutoLean = false;
+    homeAutoReason = '';
+    stageAutoLean = false;
+    stageAutoReason = '';
+    stageLeanReports.clear();
+    try { homePerfGuard && homePerfGuard.reset(performance.now()); } catch (e) {}
+  }
+  refreshEcoButtonUI();
+  applyEcoPreviewVideo();
+  syncLeanControlToStage(resetAuto);
+  if (!silent) {
+    if (lagEco) toast('防卡顿已开启：仅首页预览只保留歌词，大屏保持完整画面');
+    else toast('防卡顿已关闭：预览已恢复完整画面与视频同步');
+  }
+}
+
+function setHomeAutoLean(on, reason, silent) {
+  const next = !!on;
+  const why = next ? (reason || 'lag') : '';
+  if (next === homeAutoLean && (!next || why === homeAutoReason)) return;
+  homeAutoLean = next;
+  homeAutoReason = why;
+  refreshEcoButtonUI();
+  applyEcoPreviewVideo();
+  syncLeanControlToStage();
+  if (!silent && !lagEco) {
+    if (homeAutoLean && !stageAutoLean) {
+      toast('自动防卡顿已开启：' + (homeAutoReason === 'memory' ? '内存占用较高' : '检测到画面卡顿') + '，仅在首页预览保留歌词同步（大屏保持完整）');
+    } else if (!homeAutoLean && !stageAutoLean) {
+      toast('自动防卡顿已恢复：已恢复完整画面');
     }
   }
 }
-const btnLagToggleEl = $('btnLagToggle');
-if (btnLagToggleEl) btnLagToggleEl.addEventListener('click', () => {
-  lagEco = !lagEco;
-  btnLagToggleEl.classList.toggle('on', lagEco);
-  btnLagToggleEl.setAttribute('aria-pressed', String(lagEco));
-  btnLagToggleEl.innerHTML = `<i></i> 防卡顿：${lagEco ? '已开' : '已关'}`;
-  syncStage({ type: 'control', lagEco });
+
+function setStageAutoLean(on, reason) {
+  const next = !!on;
+  const why = next ? (reason || 'lag') : '';
+  if (next === stageAutoLean && (!next || why === stageAutoReason)) return;
+  const prev = stageAutoLean;
+  stageAutoLean = next;
+  stageAutoReason = why;
+  refreshEcoButtonUI();
   applyEcoPreviewVideo();
-  toast(lagEco ? '防卡顿已开启：预览帧率降至约 30fps，并暂停预览小窗视频' : '防卡顿已关闭：恢复 60fps 预览');
-});
-$('btnEco').addEventListener('click', () => {
-  lagEco = true;
-  if (btnLagToggleEl) {
-    btnLagToggleEl.classList.add('on');
-    btnLagToggleEl.innerHTML = '<i></i> 防卡顿：已开';
+  syncLeanControlToStage();
+  if (!lagEco && !homeAutoLean) {
+    if (stageAutoLean) toast('预览检测到卡顿，已仅在首页预览开启极简歌词（大屏保持完整画面）');
+    else if (prev) toast('预览已恢复，极简歌词模式已关闭');
   }
-  syncStage({ type: 'control', lagEco: true });
-  applyEcoPreviewVideo();
-  toast('已切换省资源模式：关闭高开销预览，优先保证歌词与大屏稳定');
-});
+}
+
+function handleStageLeanReport(id, lean, reason) {
+  if (!id) return;
+  const now = Date.now();
+  for (const [k, r] of stageLeanReports) {
+    if (now - (r.at || 0) > 12000) stageLeanReports.delete(k);
+  }
+  if (lean) stageLeanReports.set(id, { lean: true, reason: reason || 'lag', at: now });
+  else stageLeanReports.delete(id);
+  let on = false, why = '';
+  for (const r of stageLeanReports.values()) {
+    if (r.lean) { on = true; why = r.reason || why; break; }
+  }
+  setStageAutoLean(on, why);
+}
+
+function handleEcoButtonClick() {
+  // 自动防卡顿状态下点击按钮表示关闭并清除自动锁定；否则切换手动防卡顿
+  if (!lagEco && isAutoLean()) { setManualEco(false); return; }
+  setManualEco(!lagEco);
+}
+const btnLagToggleEl = $('btnLagToggle');
+if (btnLagToggleEl) btnLagToggleEl.addEventListener('click', handleEcoButtonClick);
+if ($('btnEco')) $('btnEco').addEventListener('click', handleEcoButtonClick);
+refreshEcoButtonUI();
+applyEcoPreviewVideo();
+syncLeanControlToStage();
 
 $('btnCast').addEventListener('click', openCast);
 $('btnCastClose').addEventListener('click', () => { $('castModal').hidden = true; });
@@ -4068,7 +4761,7 @@ function pickMp4ForStage() {
         if (!m || !m.id) throw new Error('上传未返回素材信息');
         const v = $('previewVideo');
         if (v) {
-          v.src = '/api/materials/' + encodeURIComponent(m.id) + '/file?inline=1';
+          v.src = materialPlayUrl(m);
           v.muted = true;
           if (typeof lagEco !== 'undefined' && lagEco) {
             v.hidden = true;   // 防卡顿：不播预览小窗视频
@@ -4410,6 +5103,69 @@ function loadStyleState() {
   return normalizeStyleState({});
 }
 let styleState = loadStyleState();
+/* ---------- 本曲歌词偏移：按歌曲持久化，切歌自动恢复；与全局偏移叠加生效 ---------- */
+let trackOffsetMs = 0;
+let trackOffsetCtxSig = '';
+let trackOffsetSeq = 0;
+function totalLyricOffsetMs() { return (Number(styleState.offset) || 0) + (Number(trackOffsetMs) || 0); }
+function updateTrackOffsetView() {
+  if ($('trackOffsetVal')) $('trackOffsetVal').textContent = ((Number(trackOffsetMs) || 0) / 1000).toFixed(1) + ' 秒';
+}
+function currentTrackOffsetCtx() {
+  const live = (lastLiveSnapshot && getLiveTrackFromState(lastLiveSnapshot)) || null;
+  return {
+    projectId: previewProjectId || '',
+    trackKey: (live && live.trackKey) || '',
+    file: (live && live.file) || '',
+    title: previewTitle || (live && live.title) || '',
+    artist: (live && live.artist) || ''
+  };
+}
+async function loadTrackOffsetFor(ctx) {
+  const c = ctx || {};
+  const sig = [c.projectId || '', c.trackKey || '', c.file || '', c.title || ''].join('|');
+  if (!sig.replace(/\|/g, '')) { trackOffsetMs = 0; trackOffsetCtxSig = ''; updateTrackOffsetView(); return; }
+  if (sig === trackOffsetCtxSig) return;
+  trackOffsetCtxSig = sig;
+  const seq = ++trackOffsetSeq;
+  try {
+    const q = new URLSearchParams();
+    if (c.projectId) q.set('projectId', c.projectId);
+    if (c.trackKey) q.set('trackKey', c.trackKey);
+    if (c.file) q.set('file', c.file);
+    if (c.title) q.set('title', c.title);
+    if (c.artist) q.set('artist', c.artist);
+    const r = await api('/api/live/offset?' + q.toString());
+    if (seq !== trackOffsetSeq) return;
+    trackOffsetMs = Number(r && r.offsetMs) || 0;
+    updateTrackOffsetView();
+    syncStageSettings(true);
+  } catch {
+    if (seq !== trackOffsetSeq) return;
+    trackOffsetMs = 0;
+    updateTrackOffsetView();
+  }
+}
+function resetTrackOffset() {
+  trackOffsetCtxSig = '';
+  trackOffsetMs = 0;
+  updateTrackOffsetView();
+}
+async function saveTrackOffset(nextMs) {
+  const ctx = currentTrackOffsetCtx();
+  const c = nextMs == null ? 0 : Math.max(-3000, Math.min(3000, Math.round(Number(nextMs) / 10) * 10));
+  try {
+    const r = await api('/api/live/offset', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...ctx, offsetMs: c })
+    });
+    if (!r || !r.ok) throw new Error((r && r.error) || '保存失败');
+    trackOffsetMs = Number(r.offsetMs) || 0;
+    updateTrackOffsetView();
+    syncStageSettings(true);
+    toast(`本曲偏移：${(trackOffsetMs / 1000).toFixed(1)} 秒（已保存，下次切到本曲自动生效）`);
+  } catch (e) { toast('本曲偏移保存失败：' + (e && e.message ? e.message : '网络错误')); }
+}
 function saveStyleState() {
   try { localStorage.setItem(STYLE_STORAGE_KEY, JSON.stringify(styleState)); } catch {}
   const st = $('styleSaveStatus');
@@ -4639,7 +5395,7 @@ function syncStageSettings(immediate) {
     try { localStorage.setItem('lyriclab.stage.screenMode', screenMode || 'contain'); } catch {}
     syncStage({ type: 'style', settings: merged });
     syncStage({ type: 'stream', streamMode: buildStreamConfig() });
-    syncStage({ type: 'control', screenMode: screenMode || 'contain', offsetMs: Number(styleState.offset) || 0, lagEco: lagEco !== false });
+    syncStage({ type: 'control', screenMode: screenMode || 'contain', offsetMs: totalLyricOffsetMs(), lagEco: !!lagEco, autoLean: isAutoLean(), leanReason: currentAutoLeanReason() });
   };
   if (immediate) { clearTimeout(stageStyleTick); run(); return; }
   clearTimeout(stageStyleTick);
@@ -4661,7 +5417,7 @@ function replayPreviewEffectDemo() {
     previewPlaying = true;
     previewRate = 1;
     canvasPreviewLastPaint = 0;
-    syncStage({ type: 'state', playing: true, currentTimeMs: 60, rate: 1 });
+    syncStage({ type: 'state', preview: true, source: 'preview', playing: true, currentTimeMs: 60, rate: 1 });
     return;
   }
   // 真实工程也重播当前句的特效入场：把预览定位到当前句开头 40ms，不换句、不打乱歌词
@@ -4677,7 +5433,7 @@ function replayPreviewEffectDemo() {
   previewPlaying = true;
   previewRate = 1;
   canvasPreviewLastPaint = 0;
-  syncStage({ type: 'state', playing: true, currentTimeMs: previewBaseMs, rate: 1 });
+  syncStage({ type: 'state', preview: true, source: 'preview', playing: true, currentTimeMs: previewBaseMs, rate: 1 });
 }
 function previewLinesForCanvas() {
   if (previewLyricsHidden) return [];
@@ -4701,6 +5457,15 @@ function setPreviewTimeline(tl, title, audioId, projectId) {
     previewBaseMs = 0;
     previewBaseAt = performance.now();
     previewRate = 1;
+    // 切到本曲时自动恢复上次保存的「本曲偏移」；没有保存过则为 0
+    const liveForOffset = (lastLiveSnapshot && getLiveTrackFromState(lastLiveSnapshot)) || null;
+    loadTrackOffsetFor({
+      projectId: projectId || '',
+      trackKey: (liveForOffset && liveForOffset.trackKey) || '',
+      file: (liveForOffset && liveForOffset.file) || '',
+      title: title || (liveForOffset && liveForOffset.title) || '',
+      artist: (liveForOffset && liveForOffset.artist) || ''
+    });
   } else {
     previewTimeline = makeDemoTimeline();
     previewTitle = title || '';
@@ -4711,9 +5476,10 @@ function setPreviewTimeline(tl, title, audioId, projectId) {
     previewBaseAt = performance.now();
     previewRate = 1;
     previewPlaying = true;
+    resetTrackOffset();
   }
   syncStage({
-    type: 'timeline', timeline: previewTimeline, title: previewTitle,
+    type: 'timeline', preview: true, timeline: previewTimeline, title: previewTitle,
     audioId: previewAudioId, projectId: previewProjectId
   });
   sendStageSnapshot();
@@ -4723,12 +5489,16 @@ function sendStageSnapshot() {
   try { merged = JSON.parse(localStorage.getItem(STAGE_SETTINGS_KEY) || '{}'); } catch {}
   syncStage({ type: 'style', settings: merged });
   syncStage({ type: 'stream', streamMode: buildStreamConfig() });
-  syncStage({ type: 'control', screenMode: screenMode || 'contain', offsetMs: Number(styleState.offset) || 0, brightness: Number(styleState.brightness) || 100, blackout: !!black, lagEco: lagEco !== false });
+  syncStage({ type: 'control', screenMode: screenMode || 'contain', offsetMs: totalLyricOffsetMs(), brightness: Number(styleState.brightness) || 100, blackout: !!black, lagEco: !!lagEco, autoLean: isAutoLean(), leanReason: currentAutoLeanReason() });
   if (previewTimeline && previewTimeline.segments) {
-    syncStage({ type: 'timeline', timeline: previewTimeline, title: previewTitle, audioId: previewAudioId, projectId: previewProjectId });
+    syncStage({ type: 'timeline', preview: true, timeline: previewTimeline, title: previewTitle, audioId: previewAudioId, projectId: previewProjectId });
   }
   const now = performance.now();
-  syncStage({ type: 'state', playing: previewPlaying, currentTimeMs: currentPreviewMs(now), rate: previewRate || 1 });
+  syncStage({
+    type: 'state', preview: true, source: 'preview', playing: previewPlaying,
+    currentTimeMs: currentPreviewMs(now), rate: previewRate || 1,
+    title: previewTitle, audioId: previewAudioId, projectId: previewProjectId
+  });
   syncStageOverlay();
 }
 function trackStyleInfoNow() {
@@ -4775,7 +5545,7 @@ window.YinshuTrackBridge = {
       previewBaseAt = performance.now();
       previewPlaying = true;
       previewRate = 1;
-      syncStage({ type: 'state', playing: true, currentTimeMs: previewBaseMs, rate: 1 });
+      syncStage({ type: 'state', preview: true, source: 'preview', playing: true, currentTimeMs: previewBaseMs, rate: 1 });
     }
     return true;
   },
@@ -4802,9 +5572,87 @@ try {
       saveStyleState();
       refreshActionToggles();
       if (typeof renderTickerPreview === 'function') { try { renderTickerPreview($('previewTicker')); } catch {} }
+    } else if (m.type === 'brightness') {
+      const n = Math.max(20, Math.min(100, Math.round(Number(m.brightness) || 100)));
+      if (typeof styleState !== 'undefined' && styleState) styleState.brightness = n;
+      const bEl = $('brightness'), bVal = $('brightnessVal');
+      if (bEl) bEl.value = n;
+      if (bVal) bVal.textContent = n + '%';
+      const bg = $('livePreview') && $('livePreview').querySelector('.previewBg');
+      if (bg) bg.style.filter = `brightness(${n / 100})`;
+      try { saveStyleState(); } catch {}
+      syncStage({ type: 'control', brightness: n });
+    } else if (m.type === 'lean-state') {
+      handleStageLeanReport(m.id, !!m.autoLean, m.reason || 'lag');
     }
   };
 } catch {}
+
+/* ---------- 现场预览：与大屏同源渲染（嵌入 stage.html?embed=1） ---------- */
+const PREVIEW_STAGE_URL = '/stage.html?embed=1';
+
+function previewIframeActive() {
+  const host = $('livePreview');
+  return !!(previewIframeEl && host && host.classList.contains('iframePreview'));
+}
+
+function ensurePreviewStageFrame() {
+  const host = $('livePreview');
+  if (!host) return null;
+  if (previewIframeEl) return previewIframeEl;
+  const frame = document.createElement('iframe');
+  frame.id = 'previewStageFrame';
+  frame.className = 'previewStageFrame';
+  frame.title = '现场预览（与大屏同步）';
+  frame.setAttribute('aria-label', '现场预览（与大屏同步）');
+  frame.tabIndex = -1;
+  frame.addEventListener('load', () => {
+    previewIframeReady = true;
+    host.classList.add('iframePreview');
+    host.dataset.previewMode = 'iframe';
+    try { if (typeof applyStylePreview === 'function') applyStylePreview(); } catch (e) {}
+    applyEcoPreviewVideo();
+    // iframe 的 stage 会自行发 hello；这里补发一次快照，避免首屏竞态
+    setTimeout(() => { try { sendStageSnapshot(); } catch (e) {} }, 60);
+  });
+  frame.addEventListener('error', () => {
+    previewIframeReady = false;
+    previewIframeEl = null;
+    host.classList.remove('iframePreview');
+    host.dataset.previewMode = 'legacy';
+    try { applyEcoPreviewVideo(); } catch (e) {}
+  });
+  host.classList.add('iframePreview');
+  host.dataset.previewMode = 'iframe';
+  previewIframeEl = frame;
+  frame.src = PREVIEW_STAGE_URL;
+  host.appendChild(frame);
+  try { applyEcoPreviewVideo(); } catch (e) {}
+  return frame;
+}
+
+function isPreviewLeanNow() {
+  return !!(lagEco || isAutoLean());
+}
+
+function applyEcoPreviewVideo() {
+  const v = $('previewVideo');
+  const host = $('livePreview');
+  const lean = isPreviewLeanNow();
+  if (host) host.classList.toggle('lean-preview', lean);
+  if (!v) return;
+  if (lean || previewIframeActive()) {
+    if (!v.paused) { try { v.pause(); } catch (e) {} }
+    v.dataset.ecoPaused = '1';
+    v.hidden = true;
+  } else if (v.dataset.ecoPaused === '1') {
+    delete v.dataset.ecoPaused;
+    v.hidden = false;
+    v.play().catch(() => {});
+  }
+}
+
+try { ensurePreviewStageFrame(); } catch (e) {}
 
 /* ---------- 样式预览（Canvas + DOM 兜底 + 预览图层） ---------- */
 function applyStylePreview() {
@@ -4894,7 +5742,9 @@ function applyStylePreview() {
       logo.src = s.logo;
       logo.style.left = s.logoX + '%';
       logo.style.top = s.logoY + '%';
-      logo.style.width = Math.max(3, Math.min(45, s.logoSize * 0.85)) + '%';
+      logo.style.width = (previewIframeActive()
+        ? Math.max(5, Math.min(30, Number(s.logoSize) || 12))
+        : Math.max(3, Math.min(45, (Number(s.logoSize) || 12) * 0.85))) + '%';
       logo.style.opacity = String(s.logoOpacity / 100);
       const anim = Math.max(0, Math.min(100, Number(s.logoAnim) || 0));
       logo.classList.toggle('anim-on', anim > 0);
@@ -4907,7 +5757,8 @@ function applyStylePreview() {
   syncStreamPanelControls();
   renderTickerPreview($('previewTicker'));
   applyQrPreview();
-  if ($('offsetVal')) $('offsetVal').textContent = (s.offset / 100).toFixed(1) + ' 秒';
+  if ($('offsetVal')) $('offsetVal').textContent = (s.offset / 1000).toFixed(1) + ' 秒';
+  updateTrackOffsetView();
   if (typeof renderRunPresets === 'function' && $('l3PresetList')) renderRunPresets();
   syncStageSettings(false);
 }
@@ -5058,6 +5909,7 @@ function renderTemplateGrids() {
 
 /* ---------- 源项目 Canvas 歌词引擎（60fps 实时预览） ---------- */
 let canvasPreviewRaf = 0;
+let canvasPreviewResumeTimer = 0;
 let canvasPreviewFrames = 0;
 let canvasPreviewLastTick = 0;
 let canvasPreviewError = false;
@@ -5146,7 +5998,7 @@ function drawPreviewTitleCard(canvas, timeMs) {
 
 function streamPreviewInput(baseMs) {
   const eng = window.FanyuStreamEngine;
-  const off = (Number(styleState.offset) || 0) / 1000;
+  const off = totalLyricOffsetMs() / 1000;
   if (previewIsDemo) {
     if (!styleState.streamDemo) return { lines: [], time: 0 };
     let lines = eng.DEMO_LINES;
@@ -5160,22 +6012,23 @@ function streamPreviewInput(baseMs) {
   return { lines: previewLinesForCanvas(), time: Math.max(0, baseMs / 1000 - off) };
 }
 function paintCanvasPreviewOnce(nowMs) {
+  if (previewIframeActive()) return true;
   const canvas = $('previewLyricCanvas');
   if (!canvas || !window.FanyuLiveEffects || !window.FanyuLiveStyle || !window.FanyuLyricPreview) return false;
   if (canvasPreviewError) return false;
   const rawDemoMs = Math.max(0, nowMs - previewBaseAt);
   const baseMs = previewIsDemo ? rawDemoMs % 8000 : currentPreviewMs(nowMs);
-  const time = Math.max(0, baseMs / 1000 - (Number(styleState.offset) || 0) / 1000);
+  const time = Math.max(0, baseMs / 1000 - totalLyricOffsetMs() / 1000);
   try {
     if (styleState.streamOn && window.FanyuStreamEngine) {
       const input = streamPreviewInput(previewIsDemo ? rawDemoMs : baseMs);
       window.FanyuStreamEngine.paintStreamCanvas(canvas, input.lines, input.time, buildStreamConfig());
-      drawPreviewTitleCard(canvas, baseMs);
+      if (!isPreviewLeanNow()) drawPreviewTitleCard(canvas, baseMs);
       return true;
     }
     const { prefs, style } = buildCanvasStyle();
     window.FanyuLiveEffects.paint(canvas, previewLinesForCanvas(), style, time, prefs, window.FanyuLyricPreview);
-    drawPreviewTitleCard(canvas, baseMs);
+    if (!isPreviewLeanNow()) drawPreviewTitleCard(canvas, baseMs);
     return true;
   } catch (e) {
     canvasPreviewError = true;
@@ -5194,21 +6047,24 @@ function startCanvasPreviewLoop() {
   canvasPreviewLastTick = previewBaseAt;
   canvasPreviewFrames = 0;
   const tick = now => {
-    if (!document.hidden) {
-      const minGap = (typeof lagEco !== 'undefined' && lagEco === false) ? 0 : 16;
-      if (!minGap || now - canvasPreviewLastPaint >= minGap) {
-        canvasPreviewLastPaint = now;
-        const ok = paintCanvasPreviewOnce(now);
-        if (!ok && canvasPreviewError) { canvasPreviewRaf = 0; return; }
-        canvasPreviewFrames++;
-      }
-      if (now - canvasPreviewLastTick >= 600) {
-        const fps = Math.round(canvasPreviewFrames * 1000 / (now - canvasPreviewLastTick));
-        const badge = $('canvasBadge');
-        if (badge) badge.innerHTML = `<i></i> ${fps >= 45 ? (fps + 'fps · ') : ''}Canvas 实时预览${lagEco === false ? ' · 省资源' : ''}`;
-        canvasPreviewFrames = 0;
-        canvasPreviewLastTick = now;
-      }
+    if (document.hidden) {
+      clearTimeout(canvasPreviewResumeTimer);
+      canvasPreviewResumeTimer = setTimeout(() => { canvasPreviewRaf = requestAnimationFrame(tick); }, 1000);
+      return;
+    }
+    const minGap = isPreviewLeanNow() ? 32 : 0;
+    if (!minGap || now - canvasPreviewLastPaint >= minGap) {
+      canvasPreviewLastPaint = now;
+      const ok = paintCanvasPreviewOnce(now);
+      if (!ok && canvasPreviewError) { canvasPreviewRaf = 0; return; }
+      canvasPreviewFrames++;
+    }
+    if (now - canvasPreviewLastTick >= 600) {
+      const fps = Math.round(canvasPreviewFrames * 1000 / (now - canvasPreviewLastTick));
+      const badge = $('canvasBadge');
+      if (badge) badge.innerHTML = `<i></i> ${fps >= 45 ? (fps + 'fps · ') : ''}Canvas 实时预览${isPreviewLeanNow() ? ' · 极简歌词' : ''}`;
+      canvasPreviewFrames = 0;
+      canvasPreviewLastTick = now;
     }
     canvasPreviewRaf = requestAnimationFrame(tick);
   };
@@ -5824,12 +6680,18 @@ function initLiveStylePanel() {
   }
   // 4 款动效卡片实时缩略图（仅直播面板可见时绘制）
   let streamThumbStarted = false;
+  let streamThumbResumeTimer = 0;
   function startStreamThumbs() {
     if (streamThumbStarted || !window.FanyuStreamEngine) return;
     streamThumbStarted = true;
     const tick = now => {
+      if (document.hidden) {
+        clearTimeout(streamThumbResumeTimer);
+        streamThumbResumeTimer = setTimeout(() => requestAnimationFrame(tick), 1000);
+        return;
+      }
       const pane = panel.querySelector('.stylePane[data-pane="stream"]');
-      const visible = pane && !pane.hidden && !document.hidden;
+      const visible = pane && !pane.hidden;
       if (visible) {
         const canvases = pane.querySelectorAll('canvas.streamThumb');
         const t = ((now || performance.now()) / 1000) % (window.FanyuStreamEngine.DEMO_CYCLE_SEC || 16);
@@ -5859,7 +6721,13 @@ function initLiveStylePanel() {
     const off = b.dataset.offset === '0' ? 0 : styleState.offset + Number(b.dataset.offset);
     styleState.offset = Math.max(-3000, Math.min(3000, off));
     saveStyleState(); applyStylePreview(); syncStageSettings(true);
-    toast(`全局偏移：${(styleState.offset / 100).toFixed(1)} 秒`);
+    toast(`全局偏移：${(styleState.offset / 1000).toFixed(1)} 秒`);
+  }));
+  // 本曲偏移（按歌曲保存到服务端，切歌自动恢复；与全局偏移叠加）
+  panel.querySelectorAll('[data-track-offset]').forEach(b => b.addEventListener('click', () => {
+    const step = Number(b.dataset.trackOffset) || 0;
+    const next = step === 0 ? 0 : (Number(trackOffsetMs) || 0) + step;
+    saveTrackOffset(next);
   }));
   panel.querySelectorAll('.preCheck').forEach(b => b.addEventListener('click', async () => {
     try {
@@ -6012,8 +6880,9 @@ try {
 setTimeout(sendStageSnapshot, 700);
 setInterval(() => { if (!document.hidden) loadHistory(); }, 120000);
 setInterval(() => { if (!document.hidden) loadAccount(); }, 180000);
-setInterval(() => { if (!__sseOk) refreshLive(); }, 1000); // SSE 断线兜底（1 秒，保证切歌仍能及时跟随）
+setInterval(() => { if (!document.hidden && !__sseOk) refreshLive(); }, 1000); // SSE 断线兜底（1 秒，保证切歌仍能及时跟随）
 setInterval(() => {
+  if (document.hidden) return;
   const now = Date.now();
   if (__sseES && __sseOk && __sseLastAt && now - __sseLastAt > 12000) {
     __sseOk = false;
@@ -6066,14 +6935,14 @@ async function fetchShowSummaryMetrics(rec) {
     api('/api/interaction/income').catch(() => null),
     api('/api/orders').catch(() => null)
   ]);
-  let giftDjShare = 0, songDjShare = 0, revenueSharePct = 0, currency = '¥', consumeCount = 0;
+  let giftDjShare = 0, songDjShare = 0, giftRevenueSharePct = 30, songRevenueSharePct = 30, currency = '¥', consumeCount = 0;
   let giftCount = 0, songCount = 0;
   const senders = new Set();
   if (income && income.ok) {
     const totals = income.totals || {};
     currency = (income.pricing && income.pricing.currency) || '¥';
-    revenueSharePct = Number.isFinite(Number(totals.revenueSharePct)) ? Number(totals.revenueSharePct) : 0;
-    const rate = Math.max(0, 1 - revenueSharePct / 100);
+    giftRevenueSharePct = Number.isFinite(Number(totals.giftRevenueSharePct)) ? Number(totals.giftRevenueSharePct) : (Number(totals.revenueSharePct) || 0);
+    songRevenueSharePct = Number.isFinite(Number(totals.songRevenueSharePct)) ? Number(totals.songRevenueSharePct) : giftRevenueSharePct;
     const items = Array.isArray(income.items) ? income.items : [];
     const inRange = it => {
       const at = Number(it.at) || 0;
@@ -6082,6 +6951,9 @@ async function fetchShowSummaryMetrics(rec) {
     if (start) {
       for (const it of items) {
         if (!inRange(it)) continue;
+        const kindPct = it.kind === 'song' ? songRevenueSharePct : giftRevenueSharePct;
+        const itemPct = Number.isFinite(Number(it.revenueSharePct)) ? Number(it.revenueSharePct) : kindPct;
+        const rate = Math.max(0, 1 - itemPct / 100);
         const djRaw = Number(it.djShare);
         const dj = Number.isFinite(djRaw) ? djRaw : Math.round(Math.max(0, Number(it.amount) || 0) * rate * 100) / 100;
         if (it.kind === 'song') { songDjShare += dj; songCount++; } else { giftDjShare += dj; giftCount++; }
@@ -6114,7 +6986,9 @@ async function fetchShowSummaryMetrics(rec) {
     interactPeople: senders.size,
     giftDjShare: Math.round(giftDjShare * 100) / 100,
     songDjShare: Math.round(songDjShare * 100) / 100,
-    revenueSharePct,
+    giftRevenueSharePct,
+    songRevenueSharePct,
+    revenueSharePct: giftRevenueSharePct,
     currency
   };
 }
@@ -6126,12 +7000,14 @@ function renderPerformance(rec, metrics) {
   const songsCount = rec ? (rec.songs || []).length : 0;
   const matchedCount = rec ? (rec.recognized || []).length : 0;
   const pct = Number(m.revenueSharePct) || 0;
+  const giftPct = Number.isFinite(Number(m.giftRevenueSharePct)) ? Number(m.giftRevenueSharePct) : pct;
+  const songPct = Number.isFinite(Number(m.songRevenueSharePct)) ? Number(m.songRevenueSharePct) : pct;
   const cards = [
     { label: '播放歌曲', value: songsCount, unit: '首', sub: `匹配歌词 ${matchedCount} 首`, tone: 'cyan' },
     { label: '消费数量', value: Number(m.consumeCount) || 0, unit: '次', sub: '本场识别 / 消费扣费', tone: 'blue' },
     { label: '互动人数', value: Number(m.interactPeople) || 0, unit: '人', sub: `礼物 ${Number(m.giftCount) || 0} 次 · 点歌 ${Number(m.songCount) || 0} 首`, tone: 'purple' },
-    { label: '礼物收入', value: escHtml(fmtMoney(m.giftDjShare, cur)), unit: '', sub: `已扣 ${pct}% 平台抽成 · 应结算 DJ`, tone: 'gold' },
-    { label: '点歌收入', value: escHtml(fmtMoney(m.songDjShare, cur)), unit: '', sub: `已扣 ${pct}% 平台抽成 · 应结算 DJ`, tone: 'green' },
+    { label: '礼物收入', value: escHtml(fmtMoney(m.giftDjShare, cur)), unit: '', sub: `已扣 ${giftPct}% 平台抽成 · 应结算 DJ`, tone: 'gold' },
+    { label: '点歌收入', value: escHtml(fmtMoney(m.songDjShare, cur)), unit: '', sub: `已扣 ${songPct}% 平台抽成 · 应结算 DJ`, tone: 'green' },
     { label: '互动收入合计', value: escHtml(fmtMoney((Number(m.giftDjShare) || 0) + (Number(m.songDjShare) || 0), cur)), unit: '', sub: '扣除平台抽成后 DJ 应得', tone: 'rose' }
   ];
   const cardsHtml = `<div class="summaryCards">${cards.map(c => `<div class="summaryCard ${c.tone || ''}">
@@ -6165,14 +7041,16 @@ function performanceCanvas(rec) {
   const m = performanceMetrics || { consumeCount: 0, giftCount: 0, songCount: 0, interactPeople: 0, giftDjShare: 0, songDjShare: 0, revenueSharePct: 0, currency: '¥' };
   const cur = m.currency || '¥';
   const pct = Number(m.revenueSharePct) || 0;
+  const giftPct = Number.isFinite(Number(m.giftRevenueSharePct)) ? Number(m.giftRevenueSharePct) : pct;
+  const songPct = Number.isFinite(Number(m.songRevenueSharePct)) ? Number(m.songRevenueSharePct) : pct;
   const songsCount = (rec.songs || []).length;
   const matchedCount = (rec.recognized || []).length;
   const cards = [
     ['播放歌曲', `${songsCount} 首`, `匹配歌词 ${matchedCount} 首`, '#71e8cb'],
     ['消费数量', `${Number(m.consumeCount) || 0} 次`, '本场识别 / 消费扣费', '#7cc4ff'],
     ['互动人数', `${Number(m.interactPeople) || 0} 人`, `礼物 ${Number(m.giftCount) || 0} 次 · 点歌 ${Number(m.songCount) || 0} 首`, '#c4a1ff'],
-    ['礼物收入', fmtMoney(m.giftDjShare, cur), `已扣 ${pct}% 平台抽成 · 应结算 DJ`, '#ffd576'],
-    ['点歌收入', fmtMoney(m.songDjShare, cur), `已扣 ${pct}% 平台抽成 · 应结算 DJ`, '#7be3a8'],
+    ['礼物收入', fmtMoney(m.giftDjShare, cur), `已扣 ${giftPct}% 平台抽成 · 应结算 DJ`, '#ffd576'],
+    ['点歌收入', fmtMoney(m.songDjShare, cur), `已扣 ${songPct}% 平台抽成 · 应结算 DJ`, '#7be3a8'],
     ['互动收入合计', fmtMoney((Number(m.giftDjShare) || 0) + (Number(m.songDjShare) || 0), cur), '扣除平台抽成后 DJ 应得', '#ff9ab5']
   ];
   const c = document.createElement('canvas');
@@ -6250,7 +7128,7 @@ window.yinshuPlayRequestedSong = async function (projectId, fallbackTitle) {
     previewBaseAt = performance.now();
     previewRate = 1;
     previewPlaying = true;
-    syncStage({ type: 'state', playing: true, currentTimeMs: 0, rate: 1 });
+    syncStage({ type: 'state', preview: true, source: 'preview', playing: true, currentTimeMs: 0, rate: 1 });
     sendStageSnapshot();
     return { ok: true, title };
   } catch (e) {

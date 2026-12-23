@@ -4,9 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>现场大屏 · 音术 Super DJ Mix</title>
+<script>try{if(/[?&]embed=1(?:&|$)/.test(location.search))document.documentElement.classList.add('stage-embed');}catch(e){}</script>
 <link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
 <link rel="stylesheet" href="/fonts/fonts.css" />
-<link rel="stylesheet" href="/stage.css?v=20261219b" />
+<link rel="stylesheet" href="/stage.css?v=20261231e" />
 </head>
 <body>
 <div id="stage" class="stage">
@@ -80,6 +81,7 @@
     <span id="statusText">未连接</span>
     <span class="title" id="titleText"></span>
   </div>
+  <div class="liveWarn" id="liveWarn" hidden></div>
 
   <!-- 样式面板 -->
   <div class="stylePanel" id="stylePanel" hidden>
@@ -92,12 +94,14 @@
       </div>
       <div class="sp-tplGallery" id="stTplGallery"></div>
       <div class="sp-templateDesc" id="stTemplateDesc">点选模板卡片即可套用字体、配色、版式和入退场动画。</div>
+      <div class="sp-mainHint">大屏这里只调整歌词样式。现场背景 / 照片轮播、标题卡、竖屏直播、顶部滚条、二维码、跑场方案请到「主控制」设置；未上传的相册、祝福、DJ 形象等在大屏点击时会给出提示。</div>
 
       <div class="sp-secTitle">歌词版式</div>
       <label class="sp-item"><span>版式</span><select id="stLayout"></select></label>
       <label class="sp-item wide"><span>动画强度 <b id="vIntensity">80%</b></span>
         <input type="range" id="stIntensity" min="0" max="1" step="0.05" /></label>
 
+      <div class="sp-mainOnly" hidden>
       <div class="sp-secTitle">现场背景 / 照片轮播</div>
       <label class="sp-item sp-check"><input type="checkbox" id="stBgOn" /> <span>开启现场背景（图片/视频）</span></label>
       <div class="sp-fileRow">
@@ -157,6 +161,7 @@
       <div class="sp-fileRow">
         <button id="stPortraitOpen" class="sp-reset" type="button">打开竖屏窗口</button>
         <span>另开 9:16 窗口给直播软件采集；当前窗口不受影响</span>
+      </div>
       </div>
 
       <div class="sp-secTitle">字体与扫色</div>
@@ -221,6 +226,7 @@
         <input type="range" id="stNextOffsetY" min="-20" max="20" step="1" /></label>
       <button id="stOffsetReset" class="sp-reset" type="button">位置归零</button>
 
+      <div class="sp-mainOnly" hidden>
       <div class="sp-secTitle">顶部滚条</div>
       <label class="sp-item sp-check"><input type="checkbox" id="stTickerOn" /> <span>开启大屏顶部滚动条</span></label>
       <div class="sp-checks">
@@ -294,8 +300,9 @@
         <button id="presetDelete" class="sp-reset danger" type="button">删除</button>
       </div>
       <span class="sp-status" id="presetStatus"></span>
+      </div>
 
-      <button id="stReset" class="sp-reset" type="button">恢复默认</button>
+      <button id="stReset" class="sp-reset" type="button">恢复默认歌词样式</button>
     </div>
   </div>
 
@@ -335,9 +342,9 @@
     <button id="btnTickerToggle" class="stageSwitch" type="button" title="顶部跑马灯：开启 / 关闭">跑马灯 · 开</button>
     <button id="btnDjToggle" class="stageSwitch" type="button" title="DJ 形象卡片：显示 / 隐藏">DJ 形象 · 关</button>
     <span class="sep"></span>
-    <button id="btnStyle" type="button" title="样式设置">✦ 样式</button>
-    <button id="btnLyric" type="button" title="现场快速改词 (L)">✎ 歌词</button>
-    <button id="btnFull" type="button" title="全屏 (F)">⛶ 全屏</button>
+    <button id="btnStyle" type="button" title="歌词样式设置">样式</button>
+    <button id="btnLyric" type="button" title="现场快速改词 (L)">改词</button>
+    <button id="btnFull" type="button" title="全屏 (F)">全屏</button>
     <button id="btnBlack" type="button" title="黑场 (B)">黑场</button>
     <button id="btnHide" type="button" title="隐藏歌词 (H)">隐藏歌词</button>
     <span class="sep"></span>
@@ -347,12 +354,26 @@
     <button id="btnFontDown" type="button" title="字号减小">A−</button>
     <button id="btnFontUp" type="button" title="字号增大">A+</button>
     <span class="sep"></span>
-    <a class="preview" href="/fonts-preview" target="_blank" title="打开字体预览页">字体预览</a>
+    <span class="qGroup" title="Logo 显示 / 隐藏；显示后可在画面中拖动调整位置">
+      <button id="btnLogo" type="button" title="显示 / 隐藏 Logo；显示后可在画面中拖动位置">Logo · 关</button>
+      <label for="qLogoSize">大小</label>
+      <input id="qLogoSize" type="range" min="5" max="30" step="1" />
+      <b id="qLogoSizeVal">12%</b>
+      <label for="qLogoOpacity">透明</label>
+      <input id="qLogoOpacity" type="range" min="30" max="100" step="1" />
+      <b id="qLogoOpacityVal">96%</b>
+    </span>
+    <span class="sep"></span>
+    <span class="qGroup" title="调节现场画面亮度，不压歌词">
+      <label for="qBrightness">亮度</label>
+      <input id="qBrightness" type="range" min="20" max="100" step="1" />
+      <b id="qBrightnessVal">100%</b>
+    </span>
     <span class="keys"><kbd>F</kbd> 全屏 · <kbd>B</kbd> 黑场 · <kbd>H</kbd> 隐藏歌词 · <kbd>M</kbd> 隐藏操作板 · <kbd>S</kbd> 样式</span>
   </div>
 </div>
 <script src="/stage-style.js?v=20261215c"></script>
-<script src="/stage-clock.js"></script>
+<script src="/stage-clock.js?v=20261228a"></script>
 <script src="/render-core.js?v=20261215c"></script>
 <script src="/track-title-cleaner300.js"></script>
 <script src="/stream-mode-engine.js"></script>
@@ -364,7 +385,11 @@
 <script src="/vendor/svga.min.js?v=20261216a"></script>
 <script src="/gift-overlay.js?v=20261216a"></script>
 <script src="/file-picker.js?v=20261219c"></script>
-<script src="/stage.js?v=20261224e"></script>
+<script src="/stage-track-match.js?v=20261224a"></script>
+<script src="/stage-control-priority.js?v=20261227a"></script>
+<script src="/live-playhead.js?v=20261228a"></script>
+<script src="/perf-guard.js?v=20261229b"></script>
+<script src="/stage.js?v=20261231f"></script>
 <script src="/brand.js?v=20261222a"></script>
 </body>
 </html>

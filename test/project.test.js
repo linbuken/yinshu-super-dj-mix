@@ -141,6 +141,22 @@ test('remoteUrl 会被保留（在线链接工程）', () => {
   assert.strictEqual(store.load(p.id).audio.remoteUrl, 'https://example.com/a.mp3');
 });
 
+test('引用原音频：findAudio 指向原文件，删除工程绝不删除用户原文件', () => {
+  const extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyriclab-ext-'));
+  const ext = path.join(extDir, 'song.wav');
+  fs.writeFileSync(ext, 'original-audio');
+  const id = 'bbbbbbbb-1111-1111-1111-111111111111';
+  store.rememberAudio(id, ext);
+  const reopened = makeStore(TMP);
+  assert.strictEqual(reopened.findAudio(id), ext, '路径映射应持久化');
+  const p = store.save({ id, audioId: id, name: '外部音频', timeline: TL });
+  assert.ok(store.list().some(x => x.id === p.id && x.hasAudio));
+  store.remove(id, true);
+  assert.ok(fs.existsSync(ext), '删除工程不能删除用户原文件');
+  assert.strictEqual(store.findAudio(id), null);
+  try { fs.rmSync(extDir, { recursive: true, force: true }); } catch {}
+});
+
 try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
 
 console.log(`\n结果：${passed} 通过，${failed} 失败\n`);

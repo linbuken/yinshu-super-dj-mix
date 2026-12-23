@@ -235,7 +235,7 @@
 
   function updateExportSummary() {
     const box = $('exportBarSummary');
-    if (!box) return;
+    if (!box || !box.offsetParent) return;
     let n = 0;
     try { if (typeof timeline !== 'undefined' && timeline && timeline.segments) n = timeline.segments.length; } catch {}
     const audioReady = (() => { try { return !!(typeof currentAudioId !== 'undefined' && currentAudioId); } catch { return false; } })();
@@ -579,5 +579,5 @@
   /* 初始化 */
   loadStateFromStorage();
   applyAll(false);
-  setInterval(updateExportSummary, 1200);
+  setInterval(() => { if (!document.hidden) updateExportSummary(); }, 1500);
 })();

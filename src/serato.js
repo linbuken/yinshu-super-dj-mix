@@ -109,6 +109,8 @@ function parseTasklist(raw) {
       return {
         running: true,
         pid: Number(cols[1]) || null,
+        // 精简 tasklist（不带 /v）没有窗口标题列，Remote 已连接时会直接提供曲名/艺人；
+        // 兼容旧版 /v 输出时仍尽量读取第 9 列。
         windowTitle: (cols[8] || '').replace(/^"|"$/g, '')
       };
     }
@@ -159,7 +161,10 @@ function scan() {
   if (process.platform === 'darwin') return macScanSync();
   let raw = '';
   try {
-    raw = execFileSync('tasklist', ['/v', '/fo', 'csv', '/nh'], {
+    // 注意：Windows 上 `tasklist /v` 在进程较多时会报 "ERROR: Quota violation"，
+    // 导致 Serato 明明在运行却被判定为未启动。这里改用精简列表，只取进程名与 PID；
+    // 曲名/艺人/进度由 Serato Remote（OSC）提供，不再依赖窗口标题。
+    raw = execFileSync('tasklist', ['/fo', 'csv', '/nh'], {
       encoding: 'utf8', timeout: 5000, windowsHide: true, maxBuffer: 8 * 1024 * 1024
     });
   } catch {
@@ -172,7 +177,7 @@ function scan() {
 /** 异步扫描：避免 tasklist 同步调用阻塞 Node 事件循环导致本地接口整体卡顿 */
 function scanAsync(cb) {
   if (process.platform === 'darwin') { macScanAsync(cb); return; }
-  execFile('tasklist', ['/v', '/fo', 'csv', '/nh'], {
+  execFile('tasklist', ['/fo', 'csv', '/nh'], {
     encoding: 'utf8', timeout: 5000, windowsHide: true, maxBuffer: 8 * 1024 * 1024
   }, (err, stdout) => {
     if (err) { cb({ running: false, windowTitle: '', pid: null, scanOk: false }); return; }
@@ -342,4 +347,4 @@ function createBridge(opts = {}) {
   return { refresh, connect, disconnect, snapshot, history: (limit) => history(limit) };
 }
 
-module.exports = { createBridge, scan, parseTrack, history, parseHistoryFile, historyDir };
+module.exports = { createBridge, scan, parseTrack, parseTasklist, history, parseHistoryFile, historyDir };

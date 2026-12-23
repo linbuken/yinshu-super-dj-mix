@@ -185,6 +185,12 @@ body.controls-on .controls { opacity: 1; pointer-events: auto; }
 .controls button.on { border-color: var(--accent); color: var(--accent); }
 .controls .sep { width: 1px; height: 18px; background: #2a2f3a; }
 .controls .keys { font-size: 11px; color: #5b6472; }
+.controls .qGroup {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; color: #8b93a1; white-space: nowrap;
+}
+.controls .qGroup input[type=range] { width: 72px; accent-color: var(--accent); margin: 0; }
+.controls .qGroup b { min-width: 34px; font-size: 11px; color: #cfd5df; font-family: ui-monospace, Consolas, monospace; font-weight: 600; }
 .controls .ctl {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: 11.5px; color: #8b93a1;
@@ -205,6 +211,28 @@ kbd {
 /* 黑场 */
 body.blackout .lyrics,
 body.blackout .status { opacity: 0 !important; }
+.liveWarn {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  max-width: min(92vw, 860px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, .65);
+  background: rgba(20, 16, 6, .88);
+  color: #fde68a;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.liveWarn[hidden] { display: none !important; }
+body.blackout .liveWarn { display: none !important; }
 body.hide-lyrics .lyrics { opacity: 0 !important; }
 body.controls-off .controls { opacity: 0 !important; pointer-events: none !important; }
 body.controls-off { cursor: none; }
@@ -328,6 +356,12 @@ body.controls-off { cursor: none; }
 .sp-tickerField { grid-column: span 3; }
 .sp-tickerText { grid-column: 1 / -1; }
 .sp-templateDesc { grid-column: 1 / -1; color: #8b93a1; font-size: 11.5px; line-height: 1.5; padding: 0 2px 2px; }
+.sp-mainHint {
+  grid-column: 1 / -1; padding: 8px 10px; border: 1px solid rgba(52,211,153,.22);
+  border-radius: 8px; background: rgba(52,211,153,.06);
+  color: #9fb0c2; font-size: 11.5px; line-height: 1.55;
+}
+.sp-mainOnly[hidden] { display: none !important; }
 .sp-templateBar { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; }
 .sp-tplTab, .sp-tplClear {
   appearance: none; border: 1px solid #2b303a; background: #14171d; color: #aeb5c2;
@@ -576,3 +610,45 @@ body.external-display{cursor:none;}
 .djCardMeta span{font-size:15px;opacity:.86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .djCardMeta em{font-style:normal;font-size:14px;opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.controls-locked .djCard{bottom:2.4%}
+
+/* ---------- 首页预览嵌入模式：只保留画面，隐藏操作条与空状态 ---------- */
+html.stage-embed, html.stage-embed body { background:#000; overflow:hidden; }
+html.stage-embed .status,
+html.stage-embed .controls,
+html.stage-embed .stylePanel,
+html.stage-embed .waiting,
+html.stage-embed .liveWarn { display:none !important; }
+html.stage-embed .stage { cursor:default; }
+
+/* ---------- 防卡顿极简歌词模式：除歌词同步外全部隐藏 ---------- */
+body.lean-mode .tickerBar,
+body.lean-mode .qrCard,
+body.lean-mode .stageLogo,
+body.lean-mode .djCard,
+body.lean-mode .welcomeOverlay,
+body.lean-mode .blessingWall,
+body.lean-mode .giftOverlay,
+body.lean-mode .songRequestOverlay,
+body.lean-mode .portraitSafe,
+body.lean-mode .status,
+body.lean-mode .liveWarn,
+body.lean-mode .controls,
+body.lean-mode .stylePanel,
+body.lean-mode .waiting,
+body.lean-mode #warmupVideo,
+body.lean-mode #stageLogoVideo {
+  display: none !important;
+}
+body.lean-mode .stage,
+body.lean-mode.portrait.green-screen .stage { background: #000 !important; }
+
+/* 大屏操作提示（不依赖第三方 toast） */
+.stageToast {
+  position: fixed; left: 50%; top: 24px; transform: translate(-50%, -8px);
+  z-index: 120; max-width: min(680px, 88vw); padding: 10px 16px;
+  border-radius: 10px; border: 1px solid rgba(255,255,255,.16);
+  background: rgba(15,18,26,.95); color: #eef2f8; font-size: 13px;
+  line-height: 1.5; box-shadow: 0 14px 40px rgba(0,0,0,.5);
+  opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+}
+.stageToast.show { opacity: 1; transform: translate(-50%, 0); }

@@ -325,3 +325,60 @@ button{cursor:pointer;}
 .giSongPriceInput input{width:70px;height:26px;border:0;outline:0;background:transparent;color:var(--text,#e8ecf5);font-size:12px;}
 .giSongPriceRow button{min-height:30px;padding:4px 12px;border-radius:8px;border:1px solid rgba(117,73,218,.55);background:rgba(117,73,218,.22);color:#d8ccff;font-size:12px;font-weight:700;cursor:pointer;}
 .giSongPriceRow button:hover{background:rgba(117,73,218,.36);color:#fff;}
+
+/* ---------- 现场预览同源嵌入（与大屏完全一致） ---------- */
+.livePreview .previewStageFrame{
+  position:absolute;inset:0;width:100%;height:100%;border:0;z-index:2;
+  pointer-events:none;background:#000;display:block;
+}
+.livePreview.iframePreview > .previewBg,
+.livePreview.iframePreview > .streamBgLayer,
+.livePreview.iframePreview > #previewVideo,
+.livePreview.iframePreview > #previewTicker,
+.livePreview.iframePreview > #previewLyric,
+.livePreview.iframePreview > #previewBlessingCanvas,
+.livePreview.iframePreview > #previewWelcomeCanvas,
+.livePreview.iframePreview > .welcomeCard,
+.livePreview.iframePreview > #previewQrCard,
+.livePreview.iframePreview > .liveGuide{
+  display:none !important;
+}
+/* 保留拖拽热区：透明歌词画布 + 透明 Logo 图层 */
+.livePreview.iframePreview > #previewLyricCanvas{
+  display:block !important;visibility:visible !important;opacity:0 !important;
+  z-index:4;pointer-events:none;background:transparent;
+}
+.livePreview.iframePreview.streamDrag > #previewLyricCanvas,
+.livePreview.iframePreview.lyricDraggable > #previewLyricCanvas{
+  pointer-events:auto;
+}
+.livePreview.iframePreview > #logoOverlay{
+  display:block;opacity:0 !important;visibility:visible !important;z-index:4;max-height:none !important;
+}
+.livePreview.iframePreview > #logoOverlay[hidden]{display:none !important;}
+.livePreview.iframePreview > #streamBoxEditor{z-index:5;pointer-events:none;}
+
+/* 极简歌词模式（旧预览兜底）：只保留歌词 */
+.livePreview.lean-preview > .previewBg,
+.livePreview.lean-preview > .streamBgLayer,
+.livePreview.lean-preview > #previewVideo,
+.livePreview.lean-preview > #previewBlessingCanvas,
+.livePreview.lean-preview > #previewWelcomeCanvas,
+.livePreview.lean-preview > .welcomeCard,
+.livePreview.lean-preview > #previewQrCard,
+.livePreview.lean-preview > #logoOverlay,
+.livePreview.lean-preview > #previewTicker,
+.livePreview.lean-preview > .liveGuide{
+  display:none !important;
+}
+.livePreview.lean-preview{background:#000 !important;}
+.livePreview.lean-preview > #previewLyricCanvas{z-index:3;}
+
+/* 素材本地下载状态 / 4K 与 1080p 流畅版 */
+.material .matState{margin:4px 0 0;font-size:10.5px;line-height:1.4;color:var(--muted);}
+.material .matState.err,.ownedState.err{color:#ff8a8a !important;}
+.matWideBtn{width:100%;margin-top:5px;min-height:28px;border-radius:5px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);font-size:11px;cursor:pointer;}
+.matWideBtn:hover{background:rgba(130,98,255,.18);}
+.matWideBtn:disabled{opacity:.6;cursor:default;}
+.ownedActions{flex-wrap:wrap;justify-content:flex-end;max-width:62%;}
+.ownedState{font-size:10px;line-height:1.4;color:var(--muted);}

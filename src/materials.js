@@ -184,25 +184,50 @@ function makeStore(dataDir, publicDir) {
   }
   function find(id) { return all().find(x => x.id === id) || null; }
 
-  function fileOf(id) {
+  function variantFileName(m, quality) {
+    if (!m) return '';
+    const q = String(quality || '').toLowerCase();
+    if (!q || q === 'original' || q === '4k') return m.file || '';
+    if (q === '1080' || q === '1080p') return m.proxyFile || '';
+    return '';
+  }
+
+  function fileOf(id, opts = {}) {
     const m = find(id);
     if (!m) return null;
-    const f = path.resolve(DIR, m.file);
-    if (!f.startsWith(path.resolve(DIR)) || !fs.existsSync(f)) return null;
+    const name = variantFileName(m, opts.quality);
+    if (!name) return null;
+    const base = path.resolve(DIR);
+    const f = path.resolve(base, name);
+    if (f !== base && !f.startsWith(base + path.sep)) return null;
+    if (!fs.existsSync(f)) return null;
     return f;
+  }
+
+  function fileStamp(id, quality) {
+    const f = fileOf(id, { quality });
+    if (!f) return '';
+    try { return String(Math.floor(fs.statSync(f).mtimeMs)); } catch { return ''; }
   }
 
   function list(filter = {}) {
     const s = readState();
     let items = all().map(m => {
       const owned = !!m.custom || s.owned.includes(m.id);
+      const isCloudCustom = !!(m.custom && m.source === 'cloud');
+      const localReady = !!fileOf(m.id);
+      const proxyReady = !!(m.proxyFile && fileOf(m.id, { quality: '1080p' }));
       return {
         ...m,
         owned,
         downloadable: owned || m.price === 0,
+        localReady,
+        has4k: Number(m.height) >= 2000 || Number(m.width) >= 3500,
+        proxyReady,
         downloadUrl: `/api/materials/${m.id}/file`,
+        playUrl: localReady ? `/api/materials/${m.id}/file?inline=1` : '',
         thumbUrl: m.thumb ? `/assets/materials/${m.thumb}` : '/assets/live-bg.jpg',
-        source: m.custom ? 'upload' : 'default'
+        source: isCloudCustom ? 'cloud' : (m.custom ? 'upload' : 'default')
       };
     });
     if (Array.isArray(s.order) && s.order.length) {
@@ -254,12 +279,98 @@ function makeStore(dataDir, publicDir) {
       style: meta.style || '本地',
       file: meta.file,
       thumb: meta.thumb || '',
+      codec: meta.codec || '',
+      fps: meta.fps || null,
       pos: '50% 50%',
       tint: 'rgba(133,82,238,.10)'
     };
     custom.unshift(item);
     writeCustom(custom);
     return list().find(x => x.id === id);
+  }
+
+  /**
+   * 把已购/已领取的云端素材登记为本地素材（落盘后调用）。
+   * - 默认目录已有同 id 时只补记拥有状态，避免重复条目；
+   * - 云端独占素材写入自定义目录，source='cloud'，之后播放只读本地文件。
+   */
+  function addCloudLocal(meta) {
+    const id = String(meta && meta.id || '').trim();
+    if (!id) {
+      const e = new Error('素材 id 不能为空');
+      e.code = 'bad-id';
+      throw e;
+    }
+    const s = readState();
+    if (CATALOG.some(x => x.id === id)) {
+      if (!s.owned.includes(id)) {
+        s.owned.push(id);
+        writeState(s);
+      }
+      return list().find(x => x.id === id);
+    }
+    const custom = readCustom();
+    const item = {
+      id,
+      title: String(meta.title || id).slice(0, 80),
+      seconds: Math.max(1, Math.round(Number(meta.seconds) || 1)),
+      width: Number(meta.width) || 0,
+      height: Number(meta.height) || 0,
+      codec: meta.codec || '',
+      fps: meta.fps || null,
+      badge: meta.badge || '云端素材',
+      zone: meta.zone || 'cloud',
+      price: Math.max(0, Number(meta.price) || 0),
+      style: meta.style || '云端',
+      file: meta.file,
+      thumb: meta.thumb || '',
+      pos: meta.pos || '50% 50%',
+      tint: meta.tint || 'rgba(133,82,238,.10)',
+      source: 'cloud',
+      cloud: true,
+      proxyFile: meta.proxyFile || ''
+    };
+    const idx = custom.findIndex(x => x.id === id);
+    if (idx >= 0) custom[idx] = { ...custom[idx], ...item, proxyFile: item.proxyFile || custom[idx].proxyFile || '' };
+    else custom.unshift(item);
+    writeCustom(custom);
+    return list().find(x => x.id === id);
+  }
+
+  /** 保存本地生成的 1080p 流畅版信息 */
+  function setLocalVariant(id, quality, data) {
+    const q = String(quality || '').toLowerCase();
+    if (q !== '1080p' && q !== '1080') {
+      const e = new Error('仅支持 1080p 流畅版');
+      e.code = 'bad-quality';
+      throw e;
+    }
+    const custom = readCustom();
+    const idx = custom.findIndex(x => x.id === id);
+    if (idx < 0) {
+      const e = new Error('只能为已下载到本地的素材生成流畅版');
+      e.code = 'not-local';
+      throw e;
+    }
+    custom[idx] = {
+      ...custom[idx],
+      proxyFile: data.file,
+      proxyWidth: Number(data.width) || 0,
+      proxyHeight: Number(data.height) || 0
+    };
+    writeCustom(custom);
+    return list().find(x => x.id === id);
+  }
+
+  /** 清除已失效的 1080p 流畅版记录（重下载素材时调用） */
+  function clearLocalVariant(id) {
+    const custom = readCustom();
+    const idx = custom.findIndex(x => x.id === id);
+    if (idx < 0) return;
+    const old = custom[idx].proxyFile;
+    custom[idx] = { ...custom[idx], proxyFile: '', proxyWidth: 0, proxyHeight: 0 };
+    writeCustom(custom);
+    if (old) { try { fs.unlinkSync(path.join(DIR, old)); } catch {} }
   }
 
   /**
@@ -277,10 +388,15 @@ function makeStore(dataDir, publicDir) {
       s.owned = s.owned.filter(x => x !== id);
       s.order = (s.order || []).filter(x => x !== id);
       writeState(s);
-      for (const name of [hit.file, hit.thumb].filter(Boolean)) {
+      for (const name of [hit.file, hit.thumb, hit.proxyFile].filter(Boolean)) {
         try { fs.unlinkSync(path.join(DIR, name)); } catch {}
       }
-      return { kind: 'upload', id, title: hit.title, requiresRepurchase: false };
+      const isCloud = hit.source === 'cloud';
+      return {
+        kind: isCloud ? 'cloud' : 'upload',
+        id, title: hit.title,
+        requiresRepurchase: isCloud && Number(hit.price) > 0
+      };
     }
     const cat = CATALOG.find(x => x.id === id);
     if (!cat) {
@@ -329,7 +445,7 @@ function makeStore(dataDir, publicDir) {
     return clean;
   }
 
-  return { CATALOG, FILE, CATALOG_FILE, DIR, list, find, fileOf, purchase, addUploaded, remove, reorder, applyCloudOwned };
+  return { CATALOG, FILE, CATALOG_FILE, DIR, list, find, fileOf, fileStamp, purchase, addUploaded, addCloudLocal, remove, reorder, applyCloudOwned, setLocalVariant, clearLocalVariant };
 }
 
 module.exports = { makeStore, CATALOG };

@@ -1,5 +1,7 @@
 # 功能对齐差距分析（LyricLab vs 泛娱词动·现场版 3.2.0）
 
+> **更新说明（0.1.17，2026-12-31）**：本文早期总览表中的「Rekordbox / Serato 联动 ❌」「串烧 ❌」「导入 LRC/SRT/ASS ❌」「歌词编辑器/大屏/导出待做」等结论已过期。当前版本已完成 Serato Remote / rekordbox 双盘联动与曲库定位、人工串烧与本地人声分离、歌词导入导出、AI 识别与缓存、现场健康中心、热键/MIDI/Stream Deck 中控、低置信度歌词校对助手、点歌审核与队列治理。最新能力与状态请以 `FEATURES.md` 末尾「当前版本新增能力（0.1.17）」为准；本文仅保留作为早期差距分析的历史参考。仍有差距的主要是：真实现场 30 分钟稳定性实测、`server.js`/超大前端文件的完整模块拆分、以及部分高级视觉模板细节。
+
 对比依据：
 - 原软件：`D:\soft\FanyuCidongLive\app` 的界面文案与模块（`public/index.html`、`live.html`、`karaoke.js`、`live-lyric-editor.js`、`medley-*`、`rekordbox-*`、`serato-live.js` 等）
 - 我们：`D:\tools\lyriclab` 当前实现

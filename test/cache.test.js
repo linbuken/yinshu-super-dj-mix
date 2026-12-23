@@ -125,5 +125,22 @@ test('list 按创建时间倒序', () => {
   assert.ok(list[0].createdAt >= list[1].createdAt);
 });
 
+test('路径快查哈希：命中、重启后仍有效、文件变化后失效', () => {
+  const dir = tmp();
+  const f = path.join(dir, 'song.wav');
+  fs.writeFileSync(f, 'original-audio');
+  const c = makeCache(dir, { audioExists: () => true });
+  const st = fs.statSync(f);
+  assert.strictEqual(c.lookupPath(f, st), '');
+  c.rememberPath(f, st, sha);
+  assert.strictEqual(c.lookupPath(f, st), sha);
+  const c2 = makeCache(dir, { audioExists: () => true });
+  assert.strictEqual(c2.lookupPath(f, fs.statSync(f)), sha, '重启后仍能按路径+大小+mtime 快查');
+  fs.writeFileSync(f, 'original-audio-changed');
+  const st2 = fs.statSync(f);
+  assert.notStrictEqual(st2.size + '|' + Math.round(st2.mtimeMs), st.size + '|' + Math.round(st.mtimeMs));
+  assert.strictEqual(c2.lookupPath(f, st2), '', '文件修改后快查失效');
+});
+
 console.log(`\n结果：${passed} 通过，${failed} 失败\n`);
 process.exitCode = failed ? 1 : 0;

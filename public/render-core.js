@@ -1742,12 +1742,16 @@
     const tokens = timeline.tokens || [];
     const convert = typeof scene.convert === 'function' ? scene.convert : (x => x);
     const t = Math.max(0, Number(tMs) || 0);
+    const lean = !!opts.lean;
 
-    // 背景
+    // 背景（极简歌词模式强制纯黑，减少背景/装饰开销）
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const bg = scene.background || { type: 'color', color: '#000000' };
-    if (bg.type !== 'none') {
+    if (lean) {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, W, H);
+    } else if (bg.type !== 'none') {
       ctx.fillStyle = bg.type === 'color' && /^#[0-9a-f]{6}$/i.test(bg.color || '') ? bg.color : '#000000';
       ctx.fillRect(0, 0, W, H);
     }
@@ -1755,7 +1759,7 @@
 
     if (!segs.length) return;
 
-    drawKtvCountdown(ctx, segs, t, style, W, H);
+    if (!lean) drawKtvCountdown(ctx, segs, t, style, W, H);
 
     // 当前句（句间空隙归前一句，和大屏一致）
     let idx = -1;
@@ -1788,8 +1792,10 @@
 
     // 入场动画
     const enterP = clamp((t - seg.startMs) / (style.fadeInMs || opts.enterMs || 450), 0, 1);
-    drawTemplateBackdrop(ctx, style, W, H, t, segs, idx, basePx, enterP);
-    drawTitleCard(ctx, style, W, H, t);
+    if (!lean) {
+      drawTemplateBackdrop(ctx, style, W, H, t, segs, idx, basePx, enterP);
+      drawTitleCard(ctx, style, W, H, t);
+    }
     const tr = enterTransform(style.enter, enterP, style.intensity);
 
     // 退出动画（换句后的短残影）

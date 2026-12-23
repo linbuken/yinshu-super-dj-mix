@@ -17,13 +17,14 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 默认素材目录 | ✅ | 5 条：3 免费 / 1 低价 50 / 1 高价 800 |
-| 上传素材 | ✅ | multipart 上传、ffprobe 时长/分辨率、ffmpeg 缩略图 |
-| 本地素材列表 | ✅ | 「本地素材 (n)」分区，可删除上传素材 |
-| 已购素材列表 | ✅ | 左侧「已购素材」切到 owned 分区 |
-| 免费领取 / 积分购买 | ✅ | 扣积分、防重复、余额不足 402 |
-| 真实下载 | ✅ | `GET /api/materials/:id/file`，`video/mp4` + attachment |
-| 应用到预览 | ✅ | 已购素材点「应用」，预览区播放真实 MP4 |
+| 默认素材目录 | ✅ | 25 条默认素材（免费 / 低价 / 高价），已购云端素材会落盘到本地 |
+| 上传素材 | ✅ | multipart 上传（上限 2GB）、自动转 H.264/AAC MP4（保持原分辨率，支持 4K）、缩略图 |
+| 本地素材列表 | ✅ | 「本地素材 (n)」分区，可删除上传素材；已购云端素材在「已购素材」显示本地状态 |
+| 已购素材列表 | ✅ | 左侧「已购素材」切到 owned 分区，显示本地下载/4K 流畅版状态 |
+| 免费领取 / 积分购买 | ✅ | 扣积分、防重复、余额不足 402；购买后自动下载到本地 |
+| 真实下载 | ✅ | 播放只读本地 `GET /api/materials/:id/file`（Range + private 缓存）；云端仅下载任务 |
+| 4K / 1080p 流畅版 | ✅ | 原画保持 4K；另可按需生成并切换 1080p 流畅版（`POST /api/materials/:id/proxy`） |
+| 应用到预览 | ✅ | 已购且已下载到本地的素材点「应用」，预览区播放本地 MP4 |
 | 删除上传素材 | ✅ | `DELETE /api/materials/:id`，同时清文件/缩略图/已购 |
 | 名称/时长/风格筛选 | ✅ | 名称/时长/风格均生效 |
 | 上传进度 | ✅ | XHR 上传百分比 + 文件大小 |
@@ -99,3 +100,21 @@
 | 主应用局域网保护 | ✅ | 局域网只能访问祝福页与大屏状态，主页面 403 |
 | 真实登录 | ⚪ | 仍为本地 Mock 账号，未接真实登录服务 |
 
+
+---
+
+## 当前版本新增能力（0.1.17 · 2026-12-31）
+
+| 阶段 | 项 | 状态 | 说明 |
+|---|---|---|---|
+| 一 | 预识别队列持久化 | ✅ | `data/prep-queue.json`，重启恢复 queued/recognizing，防抖写入 |
+| 一 | Serato `master.sqlite` 曲库定位 | ✅ | 只读 `asset/location`，按标题/艺人/时长/路径定位，换盘符按相对路径重定位 |
+| 一 | 现场健康中心 + 统一状态快照 | ✅ | `/api/live/health`、`/api/live` 内 `health`；首页「现场健康」按钮，`Alt+H` |
+| 一 | 过期文档与错误提示修正 | ✅ | README/FEATURES/GAP/FIXES 增补当前说明；无文件/未识别提示改为可操作指引 |
+| 二 | 识别分段计时与缓存治理 | ✅ | `/api/cache/stats` 返回命中率与 p50/p95；默认 300 条 / 256MB LRU 淘汰、`/api/cache/clear` |
+| 二 | 曲库去重 / 批量编辑 / 智能歌单 | ✅ | `/api/library/duplicates|dedupe`、扩展 `/api/library/meta`、`/api/library/playlists`；曲库页「曲库工具」 |
+| 二 | 大文件拆分（第一批） | 🟡 | 已抽出 serato-library / prep-queue-store / live-health / recognition-metrics / lyrics-review / request-governance 等独立模块；`server.js` 与三个超大前端文件尚未完整拆分 |
+| 三 | 全局热键 / MIDI / Stream Deck | ✅ | Electron `globalShortcut`（Alt+B、Alt+1-4、Alt+0、Alt+,/./、Alt+H）；Web MIDI Note 36-44；`/api/control/action` + 控制 Key |
+| 三 | 低置信度歌词校对助手 | ✅ | `/api/lyrics/review`、`/api/lyrics/review/apply`；首页「歌词校对」按风险排序编辑 |
+| 三 | 点歌审核与互动队列治理 | ✅ | 重复/刷屏/广告/屏蔽词/曲库未收录/超上限标注；批量接受/忽略、一键忽略高风险；`data/request-governance.json` |
+| 一 | 30 分钟真实现场实测 | ⏳ | 需真实 Serato/rekordbox 播放与切歌，运行 `node other/soak-monitor.js --minutes=30`；代码侧测试不等于真机结论 |

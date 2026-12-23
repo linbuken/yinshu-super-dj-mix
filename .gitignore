@@ -8,6 +8,7 @@ out/
 # 构建产物与本地临时文件
 release/
 other/
+.analysis/
 *.log
 package.json.bak-*
 

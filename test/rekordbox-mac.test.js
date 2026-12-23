@@ -288,10 +288,10 @@ function deckGroup(id, children) {
     s = bridge.snapshot();
     assert.equal(s.title, '夜曲');
     assert.equal(s.holding, true);
-    assert.equal(s.clockFreshness, 'holding');
-    assert.equal(s.playing, true);
+    assert.equal(s.clockFreshness, 'stale', '超过 2 秒没有新观测必须标记进度 stale');
+    assert.equal(s.playing, false, 'stale 期间不能继续显示播放中');
     assert.equal(s.permissionHint, false, '字段暂时不可读不得误报缺权限');
-    assert.ok(s.deck.position > 65.5 && s.deck.position < 67.5, '断读期间本地时钟应按上一速率继续走: ' + s.deck.position);
+    assert.ok(s.deck.position > 57.4 && s.deck.position < 58.0, '曲名继续保留，但进度最多外推 2 秒后冻结: ' + s.deck.position);
     assert.ok(s.holdRemainingMs > 0);
     assert.ok(s.windowEmptyTip.includes('暂时读不到') || s.windowEmptyTip.includes('保留上一首'));
 

@@ -117,7 +117,7 @@
         <button id="btnPickScanRoot" class="ghost" type="button" data-yinshu-pick="folder" data-pick-target="scanRoot" data-pick-title="选择音乐文件夹">选择文件夹</button>
         <button id="btnScan" class="purple">扫描目录</button>
         <button id="btnRekordbox" class="ghost">导出 rekordbox XML</button>
-        <button id="btnSeratoCrate" class="purple" title="把勾选的歌曲（未勾选则把已识别歌曲）写回 Serato crate 曲库">写回 Serato crate</button>
+        <button id="btnSeratoCrate" class="purple" title="仅导出 Serato .crate 文件（不直接写入 Serato 4/5 的 SQLite 曲库）；是否在 Serato 中显示以实际重启导入结果为准">导出 Serato crate 文件</button>
         <input id="libSearch" type="text" placeholder="搜索歌名 / 路径" spellcheck="false" />
         <select id="filterStatus">
           <option value="all">全部状态</option>
@@ -394,7 +394,8 @@
 </style>
 <link rel="stylesheet" href="/medley-studio304-ys.css?v=20261225a2" />
 <script src="/medley-studio304.js?v=20261225a2"></script>
-<script src="/library.js?v=20261226a"></script>
+<script src="/library.js?v=20261231b"></script>
+<script src="/library-tools.js?v=20261231a"></script>
 <script src="/guide-tour.js?v=20261224b"></script>
 <script src="/brand.js?v=20261222a"></script>
 </body>

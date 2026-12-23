@@ -283,6 +283,13 @@ class RemoteServer extends node_events_1.default {
     }
     handleConnection(socket) {
         socket.setNoDelay(true);
+        // 只允许本机回环/本机网卡地址接入，避免为兼容新版 Serato 绑定全网卡后暴露给局域网。
+        try {
+            if (typeof this.options.shouldAccept === 'function' && !this.options.shouldAccept(socket.remoteAddress, socket)) {
+                socket.destroy();
+                return;
+            }
+        } catch { /* 地址校验异常时不放行 */ try { socket.destroy(); } catch {} return; }
         // 检测 Serato 端异常掉线（休眠/切网/进程僵死），让会话及时回收并触发重新广播。
         try { socket.setKeepAlive(true, 10000); } catch { /* best-effort */ }
         const session = new RemoteSession({

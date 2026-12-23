@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const { makeSeratoRemote, findDnsSd } = require('../src/serato-remote');
 
 let passed = 0, failed = 0;
+const wait = ms => new Promise(r => setTimeout(r, ms));
 const test = async (name, fn) => {
   try { await fn(); console.log('  ✓', name); passed++; }
   catch (e) { console.log('  ✗', name, '\n     ', e.message); failed++; }
@@ -69,8 +70,13 @@ const test = async (name, fn) => {
     deck(0, 'A');
     deck(1, 'B');
     r._receive('/Status/Video/Mixer/Crossfader', [0.8]);
+    r.snapshot(); // 第一次发现横切变化，进入 300ms 确认窗口，避免交接区抖动
+    assert.strictEqual(r.snapshot().deckIndex, 0);
+    await wait(320);
     assert.strictEqual(r.snapshot().deckIndex, 1);
     r._receive('/Status/Video/Mixer/Crossfader', [0.2]);
+    r.snapshot();
+    await wait(320);
     assert.strictEqual(r.snapshot().deckIndex, 0);
   });
 
@@ -109,6 +115,8 @@ const test = async (name, fn) => {
       r._receive('/Status/Deck/Playhead', [i, 10, 1]);
     }
     r._receive('/Status/Video/Mixer/Crossfader', [0.9]);
+    r.snapshot();
+    await wait(320);
     assert.strictEqual(r.snapshot().deckIndex, 1);
     assert.strictEqual(r.select(0).deckIndex, 0);
     r._receive('/Status/Video/Mixer/Crossfader', [0.9]);

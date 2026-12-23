@@ -385,14 +385,13 @@ function Visit-UiaElement($el, [int]$depth, $ctx, [bool]$isRoot, $winInfo) {
     # - HelpText 只给推子/分组/弹窗（推子描述、字段标签）
     # - BoundingRectangle 对布局容器 AXPane 与无关按钮没有意义
     # - 按钮只在「主控/播放暂停」时才读 Toggle 状态
-    $relevantButton = ($role -eq 'AXButton' -and $name -match '^(?i)(master|播放／暂停|play/pause)$')
     $automationId = ''
-    if ($role -ne 'AXSlider' -and $role -ne 'AXImage' -and $role -ne 'AXScrollBar' -and $role -ne 'AXButton' -and $role -ne 'AXRadioButton') {
-        try { $automationId = [string]$cur.AutomationId } catch {}
-        if ($null -eq $automationId) { $automationId = '' }
-    }
+    try { $automationId = [string]$cur.AutomationId } catch {}
+    if ($null -eq $automationId) { $automationId = '' }
+    $isTransportId = ($automationId -match '(?i)(play.?pause|playpause|transport.?play|playback)')
+    $relevantButton = ($role -eq 'AXButton' -and (($name -match '(?i)^(master|播放\s*[／/]?\s*暂停|播放|暂停|play\s*[／/]?\s*pause|playpause|play_pause|play|pause)$') -or $isTransportId))
     $help = ''
-    if ($role -eq 'AXSlider' -or $role -eq 'AXGroup' -or $role -eq 'AXSplitGroup' -or $role -eq 'AXWindow' -or $role -eq 'AXDialog' -or $role -eq 'AXPopUpButton' -or $role -eq 'AXMenuButton' -or $role -eq 'AXComboBox') {
+    if ($role -eq 'AXSlider' -or $role -eq 'AXGroup' -or $role -eq 'AXSplitGroup' -or $role -eq 'AXWindow' -or $role -eq 'AXDialog' -or $role -eq 'AXPopUpButton' -or $role -eq 'AXMenuButton' -or $role -eq 'AXComboBox' -or $relevantButton) {
         try { $help = [string]$cur.HelpText } catch {}
         if ($null -eq $help) { $help = '' }
     }
@@ -589,7 +588,9 @@ public static class YinshuUiaFast {
         public Stopwatch Watch = Stopwatch.StartNew();
     }
     static readonly Regex LayoutRe = new Regex(@"^(performance|export|edit|lighting|[24]deck(\s+(horizontal|vertical))?)$", RegexOptions.IgnoreCase);
-    static readonly Regex RelevantButtonRe = new Regex(@"^(master|播放／暂停|play/pause)$", RegexOptions.IgnoreCase);
+    // 播放/暂停按钮兼容中文全/半角斜杠、英文、纯 Play/Pause 文案，以及 AutomationId 里的 play/pause 语义
+    static readonly Regex RelevantButtonRe = new Regex(@"^(master|播放\s*[／/]?\s*暂停|播放|暂停|play\s*[／/]?\s*pause|playpause|play_pause|play|pause)$", RegexOptions.IgnoreCase);
+    static readonly Regex TransportIdRe = new Regex(@"play.?pause|playpause|transport.?play|playback", RegexOptions.IgnoreCase);
     static readonly Regex NumberRe = new Regex(@"^-?[0-9]+(?:\.[0-9]+)?$");
 
     public static Hashtable CaptureWindow(int hwnd, Hashtable winInfo, int maxNodes, int maxMs) {
@@ -750,14 +751,12 @@ public static class YinshuUiaFast {
         }
         if (role == "AXStaticText" && LayoutRe.IsMatch(name)) role = "AXPopUpButton";
 
-        bool relevantButton = role == "AXButton" && RelevantButtonRe.IsMatch(name);
         string automationId = "";
-        if (role != "AXSlider" && role != "AXImage" && role != "AXScrollBar" && role != "AXButton" && role != "AXRadioButton") {
-            try { automationId = cur.Cached.AutomationId ?? ""; } catch {}
-        }
+        try { automationId = cur.Cached.AutomationId ?? ""; } catch {}
+        bool relevantButton = role == "AXButton" && (RelevantButtonRe.IsMatch(name) || RelevantButtonRe.IsMatch(automationId) || TransportIdRe.IsMatch(automationId));
         string help = "";
         if (role == "AXSlider" || role == "AXGroup" || role == "AXSplitGroup" || role == "AXWindow" || role == "AXDialog" ||
-            role == "AXPopUpButton" || role == "AXMenuButton" || role == "AXComboBox") {
+            role == "AXPopUpButton" || role == "AXMenuButton" || role == "AXComboBox" || relevantButton) {
             try { help = cur.Cached.HelpText ?? ""; } catch {}
         }
 
