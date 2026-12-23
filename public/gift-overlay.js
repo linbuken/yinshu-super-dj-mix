@@ -91,7 +91,8 @@
       var pos = s.position || 'center';
       if (overlay) overlay.style.opacity = String(clamp(s.opacity, 10, 100, 100) / 100);
       if (effect) {
-        effect.style.width = scale + '%';
+        // 大屏实际显示放大 1.5 倍（scale 配置口径保持 80~120，默认 80 → 实际 120% 视口宽）
+        effect.style.width = (scale * 1.5) + '%';
         if (pos === 'top') {
           effect.style.left = '50%'; effect.style.top = '6%'; effect.style.right = 'auto'; effect.style.bottom = 'auto';
           effect.style.transform = 'translateX(-50%)';

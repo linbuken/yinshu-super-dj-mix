@@ -3350,6 +3350,53 @@ function initHomeDynamics() {
 let activityPopupData = null;
 let activityPopupLoaded = false;
 let activityPopupBound = false;
+const ACTIVITY_POPUP_SEEN_KEY = 'lyriclab.activityPopup.seen.v1';
+
+function activityPopupToday() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+function activityPopupFingerprint(a) {
+  const raw = [a.title || '', a.image || '', a.buttonText || '', a.link || '', a.frequency || ''].join('|');
+  let h = 0;
+  for (let i = 0; i < raw.length; i++) h = ((h << 5) - h + raw.charCodeAt(i)) | 0;
+  return 'sig_' + (h >>> 0).toString(36) + '_' + raw.length;
+}
+
+function readActivityPopupSeen() {
+  try {
+    const raw = localStorage.getItem(ACTIVITY_POPUP_SEEN_KEY);
+    const obj = raw ? JSON.parse(raw) : null;
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch { return {}; }
+}
+
+function shouldShowActivityPopup(a) {
+  const freq = ['always', 'daily', 'once'].includes(a && a.frequency) ? a.frequency : 'always';
+  if (freq === 'always') return { show: true, freq };
+  const sig = activityPopupFingerprint(a || {});
+  const today = activityPopupToday();
+  const seen = readActivityPopupSeen();
+  if (freq === 'once' && seen.onceSig === sig) return { show: false, freq, sig, today };
+  if (freq === 'daily' && seen.dailySig === sig && seen.dailyDate === today) return { show: false, freq, sig, today };
+  return { show: true, freq, sig, today };
+}
+
+function markActivityPopupShown(a, decision) {
+  if (!decision || decision.freq === 'always') return;
+  const seen = readActivityPopupSeen();
+  if (decision.freq === 'once') {
+    seen.onceSig = decision.sig;
+    seen.onceAt = Date.now();
+  } else if (decision.freq === 'daily') {
+    seen.dailySig = decision.sig;
+    seen.dailyDate = decision.today;
+    seen.dailyAt = Date.now();
+  }
+  try { localStorage.setItem(ACTIVITY_POPUP_SEEN_KEY, JSON.stringify(seen)); } catch {}
+}
 
 function closeActivityPopup() {
   const modal = $('activityPopupModal');
@@ -3397,9 +3444,13 @@ async function loadActivityPopup() {
     const image = String(a.image || '').trim();
     const buttonText = String(a.buttonText || '').trim() || '立即参与';
     const link = String(a.link || '').trim() || '/invite.html';
+    const frequency = ['always', 'daily', 'once'].includes(String(a.frequency || '')) ? String(a.frequency) : 'always';
     // 启用但没有任何活动内容时不打扰用户
     if (!image && !String(a.title || '').trim()) return;
-    activityPopupData = { title, image, buttonText, link };
+    const popupData = { title, image, buttonText, link, frequency };
+    const decision = shouldShowActivityPopup(popupData);
+    if (!decision.show) return;
+    activityPopupData = popupData;
     const titleEl = $('activityPopupTitle');
     if (titleEl) { titleEl.textContent = title; titleEl.hidden = false; }
     const wrap = $('activityPopupImgWrap');
@@ -3419,7 +3470,10 @@ async function loadActivityPopup() {
     const btn = $('activityPopupBtn');
     if (btn) btn.textContent = buttonText;
     const modal = $('activityPopupModal');
-    if (modal) modal.hidden = false;
+    if (modal) {
+      modal.hidden = false;
+      markActivityPopupShown(popupData, decision);
+    }
   } catch {}
 }
 

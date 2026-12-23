@@ -5275,6 +5275,8 @@ async function handle(req, res, settings) {
     const enabled = enabledRaw === true || Number(enabledRaw) === 1 || String(enabledRaw) === '1';
     const imageRaw = pick('activity_popup_image');
     const image = imageRaw ? (/^data:/i.test(imageRaw) ? imageRaw : cloudAssetUrl(imageRaw)) : '';
+    const freqRaw = pick('activity_popup_frequency');
+    const frequency = ['always', 'daily', 'once'].includes(freqRaw) ? freqRaw : 'always';
     return json(res, 200, {
       ok: true,
       activity: {
@@ -5282,6 +5284,7 @@ async function handle(req, res, settings) {
         title: pick('activity_popup_title'),
         image,
         buttonText: pick('activity_popup_button_text') || '立即参与',
+        frequency,
         link: pick('activity_popup_link') || '/invite.html'
       }
     });
