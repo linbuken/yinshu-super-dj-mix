@@ -86,10 +86,12 @@
       var idText = r.item && r.item.id ? '（记录 #' + r.item.id + '）' : '';
       toastMsg('日志已上传到云端' + idText + '，已同时保存一份到本地');
     } catch (e) {
-      triggerDownload();
-      if (modal) modal.hidden = true;
-      if (e && e.code === 'cloud-login-required') toastMsg('未登录云端账号，已仅保存到本地；登录后可再次导出并上传', true);
-      else toastMsg('云端上传失败：' + ((e && e.message) || '网络异常') + '，已保存到本地', true);
+      if (modal) {
+        modal.hidden = false;
+        if (statusEl) statusEl.textContent = '上传失败：' + ((e && e.message) || '网络异常') + '。可重试，或点击“仅下载到本地”。';
+      }
+      if (e && e.code === 'cloud-login-required') toastMsg('未登录云端账号，请先登录后再上传；也可以选择仅下载到本地', true);
+      else toastMsg('云端上传失败：' + ((e && e.message) || '网络异常'), true);
     } finally {
       if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = '允许上传并导出'; }
     }
