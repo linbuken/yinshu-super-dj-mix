@@ -56,7 +56,20 @@
     <div class="pageGrid3" style="margin-bottom:14px">
       <div class="pageCard statCard"><span>礼物支付金额</span><b id="ordGiftIncome">—</b><small id="ordGiftCount">观众打赏合计</small></div>
       <div class="pageCard statCard"><span>点歌支付金额</span><b id="ordSongIncome">—</b><small id="ordSongCount">观众点歌合计</small></div>
-      <div class="pageCard statCard"><span>实际到账（已扣点）</span><b id="ordDjShare">—</b><small id="ordShareHint">扣除平台抽成后实际到账</small></div>
+      <div class="pageCard statCard">
+        <span>实际到账（已扣点）</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <b id="ordDjShare">—</b>
+          <button class="btn primary" id="ordWithdrawBtn" type="button">提现</button>
+        </div>
+        <small id="ordShareHint">扣除平台抽成后实际到账</small>
+        <div class="withdrawQrLine">
+          <img id="ordQrThumb" alt="收款二维码" class="withdrawQrThumb" hidden />
+          <span id="ordWithdrawableText" class="pageHint">可提现 —</span>
+          <button class="btn" id="ordQrBtn" type="button">上传收款二维码</button>
+          <input type="file" id="ordQrFile" accept="image/png,image/jpeg,image/webp" style="display:none" />
+        </div>
+      </div>
     </div>
 
     <section class="pageCard" style="margin-bottom:14px">
@@ -68,6 +81,14 @@
         </div>
       </div>
       <div class="pageTable" id="ordIncomeList"><div class="emptyBox">正在读取收入流水…</div></div>
+    </section>
+
+    <section class="pageCard" style="margin-bottom:14px">
+      <div class="sectionHead">
+        <div><h2>提现记录</h2><p class="pageHint" id="ordWithdrawMeta">提现申请、审核与打款流水</p></div>
+        <button class="btn" id="ordWithdrawRefresh" type="button">刷新提现</button>
+      </div>
+      <div class="pageTable" id="ordWithdrawList"><div class="emptyBox">暂无提现记录</div></div>
     </section>
 
     <section class="pageCard">
@@ -87,6 +108,32 @@
     </section>
   </main>
 </div>
+<div id="ordWithdrawMask" class="withdrawMask" hidden>
+  <div class="withdrawDialog">
+    <h3>收入提现</h3>
+    <p class="pageHint">可提现收入：<b id="ordWdAvailable">—</b></p>
+    <label class="withdrawField">提现金额
+      <input id="ordWdAmount" type="number" min="0.01" step="0.01" placeholder="请输入提现金额" />
+    </label>
+    <p class="pageHint">提交后进入后台审核，审核通过默认打款到您上传的收款二维码账户。</p>
+    <div class="withdrawDialogActions">
+      <button class="btn" id="ordWdCancel" type="button">取消</button>
+      <button class="btn primary" id="ordWdConfirm" type="button">提交提现</button>
+    </div>
+  </div>
+</div>
+<style>
+.withdrawQrLine { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.withdrawQrThumb { width: 44px; height: 44px; object-fit: contain; border-radius: 6px; border: 1px solid rgba(255,255,255,.18); background: #fff; cursor: pointer; }
+.withdrawMask { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.withdrawMask[hidden] { display: none; }
+.withdrawDialog { width: min(420px, 100%); background: #101827; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 20px; color: #e5e7eb; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+.withdrawDialog h3 { margin: 0 0 12px; font-size: 17px; color: #fff; }
+.withdrawField { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: 13px; color: #cbd5e1; }
+.withdrawField input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: #0b1220; color: #fff; font-size: 15px; outline: none; }
+.withdrawField input:focus { border-color: #7c8cff; }
+.withdrawDialogActions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+</style>
 <script src="/subpage.js?v=20261224a"></script>
 <script>
 (function(){
@@ -164,6 +211,105 @@
       if ($('ordIncomeList')) $('ordIncomeList').innerHTML = '<div class="emptyBox">收入读取失败：' + SP.esc(e.message) + '</div>';
     }
   }
+  /* ---------- 收入提现 / 收款二维码 ---------- */
+  var withdrawState = { qrcode_url: '', summary: {}, items: [], logs: [] };
+  function statusLabel(s){ return { pending: '待审核', paid: '已打款', rejected: '已驳回' }[s] || s || '-'; }
+  function statusBadge(s){ return s === 'paid' ? 'ok' : s === 'rejected' ? 'warn' : 'purple'; }
+  function renderWithdraw(d){
+    withdrawState = Object.assign(withdrawState, d || {});
+    var sum = withdrawState.summary || {};
+    if ($('ordWithdrawableText')) $('ordWithdrawableText').textContent = '可提现 ' + money(sum.withdrawable || 0) + (Number(sum.pending_amount) > 0 ? (' · 审核中 ' + money(sum.pending_amount)) : '');
+    var qr = withdrawState.qrcode_url || '';
+    if ($('ordQrThumb')) {
+      $('ordQrThumb').hidden = !qr;
+      if (qr) $('ordQrThumb').src = qr;
+    }
+    if ($('ordQrBtn')) $('ordQrBtn').textContent = qr ? '更换收款二维码' : '上传收款二维码';
+    var list = withdrawState.items || [];
+    if ($('ordWithdrawMeta')) $('ordWithdrawMeta').textContent = '累计收入 ' + money(sum.income_total || 0) + ' · 已提现 ' + money(sum.paid_amount || 0) + ' · 待审核 ' + money(sum.pending_amount || 0);
+    var box = $('ordWithdrawList');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = '<div class="emptyBox">还没有提现记录，点击上方「提现」即可申请。</div>'; return; }
+    box.innerHTML = list.map(function(it){
+      return '<div class="pageRow">' +
+        '<div class="grow"><span class="nm">提现 ' + SP.esc(money(it.amount || 0)) + '</span>' +
+        '<span class="meta">' + SP.esc(it.order_no || '—') + ' · ' + SP.esc(SP.fmtTime(it.created_at)) + (it.paid_at ? (' · 到账 ' + SP.esc(SP.fmtTime(it.paid_at))) : '') + (it.remark ? (' · ' + SP.esc(it.remark)) : '') + '</span></div>' +
+        '<span class="badge ' + statusBadge(it.status) + '">' + SP.esc(it.status_label || statusLabel(it.status)) + '</span>' +
+        '<b style="min-width:96px;text-align:right;color:#a5b4fc;font-size:12.5px">' + SP.esc(money(it.amount || 0)) + '</b>' +
+        '</div>';
+    }).join('');
+  }
+  async function loadWithdraw(){
+    try {
+      var d = await SP.api('/api/host/withdraw');
+      renderWithdraw(d);
+    } catch(e) {
+      if ($('ordWithdrawableText')) $('ordWithdrawableText').textContent = '登录后可使用提现';
+      if ($('ordWithdrawList')) $('ordWithdrawList').innerHTML = '<div class="emptyBox">提现信息读取失败：' + SP.esc(e.message) + '</div>';
+    }
+  }
+  function promptQrUpload(){
+    SP.toast('提现前请先上传收款二维码');
+    if ($('ordQrFile')) $('ordQrFile').click();
+  }
+  async function uploadQrFile(file){
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) { SP.toast('二维码图片不能超过 4MB'); return; }
+    try {
+      SP.toast('正在上传收款二维码…', 1800);
+      var dataUrl = await SP.fileToDataUrl(file);
+      var d = await SP.api('/api/host/withdraw/qrcode', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: dataUrl })
+      });
+      withdrawState.qrcode_url = d.qrcode_url || withdrawState.qrcode_url;
+      renderWithdraw(withdrawState);
+      SP.toast('收款二维码已保存');
+      loadWithdraw();
+    } catch(e) {
+      SP.toast('二维码上传失败：' + (e.message || '请重试'));
+    }
+  }
+  async function openWithdrawDialog(){
+    try {
+      var d = await SP.api('/api/host/withdraw');
+      renderWithdraw(d);
+    } catch(e) {
+      SP.toast(e.message || '请先登录云端账号');
+      return;
+    }
+    if (!withdrawState.qrcode_url) { promptQrUpload(); return; }
+    var avail = Number((withdrawState.summary || {}).withdrawable) || 0;
+    if (avail <= 0) { SP.toast('暂无可提现收入'); return; }
+    if ($('ordWdAvailable')) $('ordWdAvailable').textContent = money(avail);
+    if ($('ordWdAmount')) { $('ordWdAmount').max = avail.toFixed(2); $('ordWdAmount').value = avail.toFixed(2); }
+    if ($('ordWithdrawMask')) $('ordWithdrawMask').hidden = false;
+  }
+  async function submitWithdraw(){
+    var input = $('ordWdAmount');
+    var amount = Number(input && input.value);
+    var avail = Number((withdrawState.summary || {}).withdrawable) || 0;
+    if (!Number.isFinite(amount) || amount <= 0) { SP.toast('请输入正确的提现金额'); return; }
+    if (amount > avail + 0.001) { SP.toast('提现金额不能超过可提现收入'); return; }
+    var btn = $('ordWdConfirm');
+    if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+    try {
+      var d = await SP.api('/api/host/withdraw/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: Math.round(amount * 100) / 100 })
+      });
+      if ($('ordWithdrawMask')) $('ordWithdrawMask').hidden = true;
+      SP.toast('提现申请已提交，等待后台审核');
+      if (d && d.summary) renderWithdraw(Object.assign({}, withdrawState, { summary: d.summary, items: [d.item].concat(withdrawState.items || []) }));
+      loadWithdraw();
+    } catch(e) {
+      SP.toast(e.message || '提现申请失败');
+      if (String(e.message || '').indexOf('二维码') >= 0) {
+        if ($('ordWithdrawMask')) $('ordWithdrawMask').hidden = true;
+        promptQrUpload();
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '提交提现'; }
+    }
+  }
   async function load(){
     try {
       var r = await SP.api('/api/orders');
@@ -181,7 +327,15 @@
   }
   document.addEventListener('DOMContentLoaded', function(){
     $('ordRefresh').addEventListener('click', function(){ load(); SP.toast('订单已刷新'); });
-    if ($('ordIncomeRefresh')) $('ordIncomeRefresh').addEventListener('click', function(){ loadIncome(); SP.toast('收入已刷新'); });
+    if ($('ordIncomeRefresh')) $('ordIncomeRefresh').addEventListener('click', function(){ loadIncome(); loadWithdraw(); SP.toast('收入已刷新'); });
+    if ($('ordWithdrawRefresh')) $('ordWithdrawRefresh').addEventListener('click', function(){ loadWithdraw(); SP.toast('提现记录已刷新'); });
+    if ($('ordWithdrawBtn')) $('ordWithdrawBtn').addEventListener('click', openWithdrawDialog);
+    if ($('ordQrBtn')) $('ordQrBtn').addEventListener('click', function(){ if ($('ordQrFile')) $('ordQrFile').click(); });
+    if ($('ordQrThumb')) $('ordQrThumb').addEventListener('click', function(){ if (withdrawState.qrcode_url) window.open(withdrawState.qrcode_url, '_blank'); });
+    if ($('ordQrFile')) $('ordQrFile').addEventListener('change', function(e){ var f = e.target.files && e.target.files[0]; uploadQrFile(f); e.target.value = ''; });
+    if ($('ordWdCancel')) $('ordWdCancel').addEventListener('click', function(){ if ($('ordWithdrawMask')) $('ordWithdrawMask').hidden = true; });
+    if ($('ordWithdrawMask')) $('ordWithdrawMask').addEventListener('click', function(e){ if (e.target === $('ordWithdrawMask')) $('ordWithdrawMask').hidden = true; });
+    if ($('ordWdConfirm')) $('ordWdConfirm').addEventListener('click', submitWithdraw);
     $('ordTabs').addEventListener('click', function(e){
       var btn = e.target.closest('[data-ord-cat]');
       if (!btn) return;
@@ -191,6 +345,7 @@
     });
     load();
     loadIncome();
+    loadWithdraw();
   });
 })();
 </script>

@@ -5531,6 +5531,45 @@ async function handle(req, res, settings) {
     return json(res, 200, { ok: true, pricing: pr, ...summarizeIncome(income, pr) });
   }
 
+  /* ---------- 主播收入提现 / 收款二维码 ---------- */
+  if (req.method === 'GET' && p === '/api/host/withdraw') {
+    if (!cloudReady()) return json(res, 401, { ok: false, error: '请先登录云端账号后再查看提现信息', code: 'cloud-login-required' });
+    try {
+      const data = await cloud.request('GET', 'yinshu/withdraw/index');
+      return json(res, 200, { ok: true, ...(data || {}) });
+    } catch (e) {
+      return cloudError(res, e);
+    }
+  }
+  if (req.method === 'POST' && p === '/api/host/withdraw/qrcode') {
+    if (!cloudReady()) return json(res, 401, { ok: false, error: '请先登录云端账号后再上传收款二维码', code: 'cloud-login-required' });
+    try {
+      const raw = await readBody(req, 8 * 1024 * 1024);
+      let body = {};
+      try { body = JSON.parse(raw.toString('utf8') || '{}'); } catch (e) { return json(res, 400, { ok: false, error: '请求格式错误' }); }
+      const image = String(body.image || '').trim();
+      if (!image) return json(res, 400, { ok: false, error: '请选择收款二维码图片' });
+      const data = await cloud.request('POST', 'yinshu/withdraw/qrcode', { body: { image }, timeoutMs: 30000 });
+      return json(res, 200, { ok: true, ...(data || {}) });
+    } catch (e) {
+      return cloudError(res, e);
+    }
+  }
+  if (req.method === 'POST' && p === '/api/host/withdraw/apply') {
+    if (!cloudReady()) return json(res, 401, { ok: false, error: '请先登录云端账号后再申请提现', code: 'cloud-login-required' });
+    try {
+      const raw = await readBody(req, 256 * 1024);
+      let body = {};
+      try { body = JSON.parse(raw.toString('utf8') || '{}'); } catch (e) { return json(res, 400, { ok: false, error: '请求格式错误' }); }
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) return json(res, 400, { ok: false, error: '请输入正确的提现金额' });
+      const data = await cloud.request('POST', 'yinshu/withdraw/apply', { body: { amount: Math.round(amount * 100) / 100 }, timeoutMs: 20000 });
+      return json(res, 200, { ok: true, ...(data || {}) });
+    } catch (e) {
+      return cloudError(res, e);
+    }
+  }
+
   if (req.method === 'GET' && p === '/api/diagnostics/bundle') {
     const { buf } = await buildDiagnosticsBundle();
     res.writeHead(200, {
