@@ -31,7 +31,10 @@ jobs:
         run: |
           set -e
           npm ci --include=optional
-          npm install --no-save --ignore-scripts @napi-rs/canvas-darwin-arm64@1.2.1
+          npm pack @napi-rs/canvas-darwin-arm64@1.2.1 --pack-destination "$RUNNER_TEMP"
+          mkdir -p node_modules/@napi-rs/canvas-darwin-arm64
+          tar -xzf "$RUNNER_TEMP"/napi-rs-canvas-darwin-arm64-1.2.1.tgz \
+            -C node_modules/@napi-rs/canvas-darwin-arm64 --strip-components=1
 
       - name: Verify bundled macOS arm64 ffmpeg
         run: |
