@@ -1,0 +1,193 @@
+name: Build macOS arm64 Package (Intel cross-build)
+
+on:
+  push:
+    tags:
+      - "arm64c-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-arm64-cross-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos-arm64:
+    name: macOS arm64 (cross)
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          set -e
+          npm ci --include=optional
+          npm install --no-save --ignore-scripts @napi-rs/canvas-darwin-arm64@1.2.1
+
+      - name: Verify bundled macOS arm64 ffmpeg
+        run: |
+          set -e
+          test -f "bin/mac-arm64/ffmpeg"
+          test -f "bin/mac-arm64/ffprobe"
+          chmod +x "bin/mac-arm64/ffmpeg" "bin/mac-arm64/ffprobe"
+          file "bin/mac-arm64/ffmpeg" "bin/mac-arm64/ffprobe" | grep -q "arm64"
+
+      - name: Fetch bundled AI separation model
+        run: |
+          set -euo pipefail
+          MODEL_DIR="assets/models/demucs/hub/checkpoints"
+          MODEL="$MODEL_DIR/955717e8-8726e21a.th"
+          mkdir -p "$MODEL_DIR"
+          if [ ! -f "$MODEL" ]; then
+            curl -fL --retry 5 --retry-delay 3 --connect-timeout 20 -o "$MODEL" \
+              "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th"
+          fi
+          echo "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4  $MODEL" | shasum -a 256 -c -
+
+      - name: Build bundled macOS arm64 AI separation runtime (cross)
+        run: |
+          set -euo pipefail
+          RT="runtime/demucs-mac-arm64"
+          rm -rf "$RT"
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          # 主机侧解析器（x64），仅用于生成 arm64 目标环境的 wheel 集合
+          uv python install 3.11
+          HOST_PY="$(uv python find --python-preference only-managed 3.11)"
+          # 下载 arm64 独立 Python，直接复制进应用包
+          UV_PYTHON_ARCH=aarch64 uv python install 3.11
+          PY_ROOT="$(find "$HOME/.local/share/uv/python" -maxdepth 1 -type d -name '*macos-aarch64-none' | sort | tail -n 1)"
+          test -n "$PY_ROOT"
+          echo "Standalone arm64 Python: $PY_ROOT"
+          mkdir -p runtime "$RT"
+          cp -R "$PY_ROOT/." "$RT/"
+          test -d "$RT" && test ! -L "$RT"
+          if [ ! -e "$RT/bin/python3" ]; then
+            CAND="$(ls "$RT"/bin/python3.* | head -n 1)"
+            ln -sf "$(basename "$CAND")" "$RT/bin/python3"
+          fi
+          chmod +x "$RT/bin/"python*
+          find "$RT" -name EXTERNALLY-MANAGED -delete
+          file "$RT/bin/python3" | grep -q "arm64"
+          SITE="$RT/lib/python3.11/site-packages"
+          mkdir -p "$SITE"
+          # 交叉安装 arm64 依赖（只选取 aarch64-apple-darwin 平台的二进制 wheel）
+          uv pip install --python "$HOST_PY" --target "$SITE" --python-platform aarch64-apple-darwin \
+            "numpy==1.26.4" "torch==2.2.2" "torchaudio==2.2.2" "demucs==4.0.1" "soundfile==0.12.1"
+          # 校验关键原生库确为 arm64
+          file "$SITE"/torch/_C*.so | grep -q "arm64"
+          file "$SITE"/soundfile/*.so 2>/dev/null | grep -q "arm64" || true
+          test -d "$SITE/demucs"
+          test -d "$SITE/torch"
+          test -d "$SITE/torchaudio"
+          test -d "$SITE/numpy"
+          du -sh "$RT"
+
+      - name: Build macOS arm64 rekordbox UI Automation probe
+        run: |
+          set -e
+          mkdir -p "bin/mac-arm64"
+          swiftc -O -target arm64-apple-macos11 tools/rekordbox-probe-mac.swift -o "bin/mac-arm64/rekordbox-probe"
+          chmod +x "bin/mac-arm64/rekordbox-probe"
+          codesign --force --sign - "bin/mac-arm64/rekordbox-probe"
+          file "bin/mac-arm64/rekordbox-probe" | grep -q "arm64"
+
+      - name: Build macOS arm64 rekordbox Accessibility addon
+        run: |
+          set -e
+          NODE_INC="$(node -p "require('path').resolve(path.dirname(process.execPath), '..', 'include', 'node')")"
+          test -f "$NODE_INC/node_api.h"
+          clang++ -std=c++17 -arch arm64 -target arm64-apple-macos11.0 -x objective-c++ -fPIC -shared -undefined dynamic_lookup -fobjc-arc \
+            -I"$NODE_INC" -framework Foundation -framework ApplicationServices \
+            tools/rekordbox-ax-mac.mm -o "bin/mac-arm64/rekordbox-ax.node"
+          codesign --force --sign - "bin/mac-arm64/rekordbox-ax.node"
+          file "bin/mac-arm64/rekordbox-ax.node" | grep -q "arm64"
+
+      - name: Prepare macOS code signing certificate
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$MAC_CSC_LINK"
+          test -n "$MAC_CSC_KEY_PASSWORD"
+          CERT="$RUNNER_TEMP/yinshu-sign.p12"
+          PEM="$RUNNER_TEMP/yinshu-sign.pem"
+          printf '%s' "$MAC_CSC_LINK" | base64 --decode > "$CERT"
+          openssl pkcs12 -in "$CERT" -clcerts -nokeys -passin "pass:$MAC_CSC_KEY_PASSWORD" -out "$PEM"
+          openssl x509 -in "$PEM" -noout -subject -fingerprint -sha1
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$PEM"
+          security verify-cert -c "$PEM" -p codeSign || echo "verify-cert warning; continuing, post-build signature check remains the gate"
+          echo "CSC_LINK=$CERT" >> "$GITHUB_ENV"
+          echo "CSC_KEY_PASSWORD=$MAC_CSC_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "CSC_NAME=Yinshu Super DJ Mix Code Signing" >> "$GITHUB_ENV"
+
+      - name: Build macOS arm64 package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "true"
+        run: |
+          set -e
+          test -n "${CSC_LINK:-}" || { echo "❌ 缺少 CSC_LINK"; exit 1; }
+          test -n "${CSC_NAME:-}" || { echo "❌ 缺少 CSC_NAME"; exit 1; }
+          npm run pack:mac:arm64 -- --publish never
+
+      - name: Verify macOS code signature and designated requirement
+        run: |
+          set -euo pipefail
+          APP="$(find release -maxdepth 3 -name '*.app' -type d | head -n 1)"
+          test -n "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
+          grep -q "Authority=Yinshu Super DJ Mix Code Signing" "$RUNNER_TEMP/codesign.txt"
+          codesign -d -r- "$APP" 2>&1 | tee "$RUNNER_TEMP/designated-requirement.txt"
+          grep -Eq 'certificate (leaf|root) = H"' "$RUNNER_TEMP/designated-requirement.txt"
+          grep -q 'fdbb72166b937cad678de085e5909d666f9aab52' "$RUNNER_TEMP/designated-requirement.txt"
+          ! grep -q 'cdhash' "$RUNNER_TEMP/designated-requirement.txt"
+
+      - name: Verify packaged macOS arm64 runtime
+        run: |
+          set -euo pipefail
+          APP="$(find release -maxdepth 3 -name '*.app' -type d | head -n 1)"
+          test -n "$APP"
+          echo "App: $APP"
+          file "$APP/Contents/MacOS/"* | head -n 12
+          file "$APP/Contents/MacOS/"* | grep -q "arm64"
+          APPRES="$APP/Contents/Resources/app"
+          PY="$APPRES/runtime/demucs-mac-arm64/bin/python3"
+          test -f "$PY"
+          test -f "$APPRES/assets/models/demucs/hub/checkpoints/955717e8-8726e21a.th"
+          test ! -d "$APPRES/runtime/demucs"
+          test ! -d "$APPRES/assets/models/demucs/hub/hub"
+          test -d "$APPRES/runtime/demucs-mac-arm64/lib/python3.11/site-packages/torch"
+          test -d "$APPRES/runtime/demucs-mac-arm64/lib/python3.11/site-packages/demucs"
+          file "$APPRES/runtime/demucs-mac-arm64/bin/python3" | grep -q "arm64"
+          file "$APPRES/runtime/demucs-mac-arm64/lib/python3.11/site-packages/torch/_C"*.so | grep -q "arm64"
+          test -f "$APPRES/bin/mac-arm64/rekordbox-probe"
+          test -f "$APPRES/bin/mac-arm64/rekordbox-ax.node"
+          file "$APPRES/bin/mac-arm64/rekordbox-probe" | grep -q "arm64"
+          file "$APPRES/bin/mac-arm64/rekordbox-ax.node" | grep -q "arm64"
+          ls -lh "$PY"
+
+      - name: List build artifacts
+        run: ls -lh release
+
+      - name: Upload macOS arm64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: yinshu-super-dj-mix-mac-arm64
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 30
