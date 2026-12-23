@@ -1227,6 +1227,10 @@ document.addEventListener('change', e => {
 });
 $('btnSeratoCrate').addEventListener('click', writeSeratoCrate);
 if ($('btnExportLog')) $('btnExportLog').addEventListener('click', () => {
+  if (window.YinshuLogExport && typeof window.YinshuLogExport.run === 'function') {
+    window.YinshuLogExport.run({ toast: (m, isErr) => toast(m, isErr ? 'err' : 'ok') });
+    return;
+  }
   const a = document.createElement('a'); a.href = '/api/diagnostics/bundle'; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
   toast('诊断包已开始下载');
 });
@@ -1326,6 +1330,10 @@ $('convertNcmFile').addEventListener('change', async () => {
 $('btnHistoryRefresh').addEventListener('click', loadHistory);
 $('btnDiagRefresh').addEventListener('click', loadDiagnostics);
 $('btnDiagBundle').addEventListener('click', () => {
+  if (window.YinshuLogExport && typeof window.YinshuLogExport.run === 'function') {
+    window.YinshuLogExport.run({ toast: (m, isErr) => toast(m, isErr ? 'err' : 'ok') });
+    return;
+  }
   $('diagResult').textContent = '正在打包脱敏诊断信息…';
   const a = document.createElement('a');
   a.href = '/api/diagnostics/bundle';

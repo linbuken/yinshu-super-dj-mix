@@ -4282,16 +4282,34 @@ async function handle(req, res, settings) {
       proxyError: px ? px.error : ''
     };
   }
+  function cloudRowSize(c) {
+    let meta = c && c.meta;
+    if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch { meta = {}; } }
+    if (!meta || typeof meta !== 'object') meta = {};
+    const width = Number(c && (c.width || c.w)) || Number(meta.width || meta.w) || 0;
+    const height = Number(c && (c.height || c.h)) || Number(meta.height || meta.h) || 0;
+    return { width, height };
+  }
+  function cloudRowCounts(c) {
+    return {
+      use_count: Number(c && c.use_count) || 0,
+      download_count: Number(c && c.download_count) || 0,
+      purchase_count: Number(c && c.purchase_count) || 0
+    };
+  }
   function makeCloudOnlyMaterial(c) {
     const code = String(c.code || c.id || '');
     const cloudThumb = cloudAssetUrl(c.thumb_url || '');
     const cloudFile = cloudAssetUrl(c.file_url || '');
     const price = cloudRowPrice(c);
     const owned = !!c.owned;
+    const size = cloudRowSize(c);
     return decorateMaterial({
       id: code, title: c.title || code, seconds: Number(c.seconds) || 0,
       badge: '云端素材', zone: c.category || 'cloud', price,
       style: c.style || '', file: '', thumb: '',
+      width: size.width, height: size.height,
+      ...cloudRowCounts(c),
       owned, downloadable: owned || price <= 0,
       thumbUrl: cloudThumb || '/assets/live-bg.jpg',
       downloadUrl: `/api/materials/${encodeURIComponent(code)}/download`,
@@ -4788,7 +4806,8 @@ async function handle(req, res, settings) {
     p === '/stage-track-match.js' ||
     p === '/stage-control-priority.js' ||
     p === '/live-playhead.js' ||
-    p === '/perf-guard.js'
+    p === '/perf-guard.js' ||
+    p === '/log-export.js'
   )) {
     return serveStatic(res, path.join(PUBLIC, p.slice(1)), MIME['.js']);
   }
@@ -5045,6 +5064,89 @@ async function handle(req, res, settings) {
     };
   }
 
+  /** 打包脱敏诊断包（ZIP 缓冲区）：导出下载与上传云端共用同一份内容 */
+  async function buildDiagnosticsBundle() {
+    const d = await buildDiagnostics();
+    let libraryList = [];
+    try { libraryList = library.list(); } catch {}
+    const logTail = readRecentLogs(2 * 1024 * 1024);
+    let pkg = {};
+    try { pkg = require('../package.json'); } catch {}
+    let cfg = {};
+    try { cfg = cloud.readConfig(); } catch {}
+    let loggedIn = false;
+    try { loggedIn = !!cloud.readSession(); } catch {}
+    const os = require('node:os');
+    let osVersion = '';
+    try { osVersion = os.version(); } catch {}
+    let cpuCount = 0;
+    try { cpuCount = os.cpus().length; } catch {}
+    const environment = {
+      app: '音术 Super DJ Mix',
+      version: pkg.version || '',
+      platform: process.platform,
+      arch: process.arch,
+      osType: os.type(),
+      osRelease: os.release(),
+      osVersion,
+      node: process.versions.node,
+      electron: process.versions.electron || '',
+      chrome: process.versions.chrome || '',
+      timezone: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } })(),
+      locale: (() => { try { return Intl.DateTimeFormat().resolvedOptions().locale || ''; } catch { return ''; } })(),
+      cpuCount,
+      totalMemMB: Math.round(os.totalmem() / 1048576),
+      freeMemMB: Math.round(os.freemem() / 1048576),
+      rssMB: Math.round(process.memoryUsage().rss / 1048576),
+      uptimeSec: Math.round(process.uptime()),
+      cloud: { mode: cfg.mode || 'local', baseConfigured: !!cfg.baseUrl, loggedIn },
+      dataDirName: path.basename(config.DATA_DIR || ''),
+      log: {
+        found: !!(logTail.info && logTail.info.found),
+        bytes: Number(logTail.info && logTail.info.bytes) || 0,
+        truncated: !!(logTail.info && logTail.info.truncated)
+      },
+      generatedAt: d.generatedAt
+    };
+    let exportLogItems = [];
+    try {
+      if (loggedIn) {
+        const r = await cloud.request('GET', 'yinshu/log/index', { timeoutMs: 6000 });
+        exportLogItems = Array.isArray(r.list) ? r.list.slice(0, 100) : [];
+      }
+    } catch {}
+    const readme = [
+      '音术 Super DJ Mix 脱敏诊断包',
+      '生成时间：' + d.generatedAt + ' · 版本：v' + environment.version + ' · 平台：' + environment.platform + '/' + environment.arch,
+      '不含 API Key、音频文件或歌词正文；日志已按规则裁剪/脱敏。',
+      '',
+      '包含文件：',
+      '- README.txt：本说明',
+      '- environment.json：应用版本、操作系统、Node/Electron、内存、云端登录状态摘要',
+      '- diagnostics.json：自检结果、运行摘要、读盘软件联动状态',
+      '- projects.json：工程索引（名称、时间、状态）',
+      '- library-summary.json：曲库摘要（名称、识别状态、时长）',
+      '- config.redacted.json：脱敏配置摘要（不含密钥与隐私信息）',
+      '- export-logs.json：最近导出/上传日志记录（如已登录云端）',
+      '- logs/main.log：最近主进程日志（最多 2MB，已脱敏）',
+      '- logs/README.txt：日志文件信息',
+      '',
+      '排查建议：先看 environment.json 确认版本与系统，再看 diagnostics.json 中 ok=false 的自检项与 logs/main.log 末尾报错。'
+    ].join('\n');
+    const files = [
+      { name: 'README.txt', data: readme },
+      { name: 'environment.json', data: JSON.stringify(environment, null, 2) },
+      { name: 'diagnostics.json', data: JSON.stringify(d, null, 2) },
+      { name: 'projects.json', data: JSON.stringify(projects.list(), null, 2) },
+      { name: 'library-summary.json', data: JSON.stringify(libraryList.map(x => ({ id: x.id, name: x.name, status: x.status, durationMs: x.durationMs })), null, 2) },
+      { name: 'config.redacted.json', data: JSON.stringify({ model: d.config.model, language: d.config.language, provider: d.config.provider, region: d.config.region, key: { configured: !!(d.config.key && d.config.key.configured), source: d.config.key && d.config.key.source } }, null, 2) },
+      { name: 'export-logs.json', data: JSON.stringify(exportLogItems, null, 2) },
+      ...logTail.files
+    ];
+    const buf = zipStore(files);
+    return { buf, files, diagnostics: d, environment, logTail };
+  }
+
   if (req.method === 'POST' && p === '/api/maintenance/clean') {
     let removed = 0, bytes = 0, kept = 0;
     const cutoff = Date.now() - 2 * 60 * 60 * 1000;
@@ -5120,6 +5222,12 @@ async function handle(req, res, settings) {
       return v || fallback;
     };
     const castQr = pick('cast_purchase_qr', '');
+    // 在线客服二维码：优先云端「客服二维码」（support_qrcode / 注册弹窗同款 invite_customer_qrcode），本地自传的 support-info.qr 作为兜底
+    const rawCloudSupportQr = pick('support_qrcode', '') || pick('invite_customer_qrcode', '');
+    const cloudSupportQr = rawCloudSupportQr
+      ? (/^data:/i.test(rawCloudSupportQr) ? rawCloudSupportQr : cloudAssetUrl(rawCloudSupportQr))
+      : '';
+    const supportQr = cloudSupportQr || sup.qr || '';
     const supportInfo = {
       name: sup.name || '音术 Super DJ Mix 客服',
       wechat: pick('support_wechat', sup.wechat || ''),
@@ -5127,8 +5235,9 @@ async function handle(req, res, settings) {
       phone: sup.phone || '',
       hours: pick('support_hours', sup.hours || ''),
       note: pick('support_note', sup.note || '请附上诊断包与问题截图，便于快速定位'),
-      qr: sup.qr || '',
-      qrUrl: sup.qr ? '/api/support/qr' : ''
+      qr: supportQr,
+      qrUrl: cloudSupportQr || (sup.qr ? '/api/support/qr' : ''),
+      qrSource: cloudSupportQr ? 'cloud' : (sup.qr ? 'local' : '')
     };
     const castHintRaw = pick('cast_purchase_hint', '');
     const castHintLegacy = !castHintRaw || castHintRaw === '扫码购买投屏设备，支付后联系客服开通投屏授权';
@@ -5297,26 +5406,52 @@ async function handle(req, res, settings) {
   }
 
   if (req.method === 'GET' && p === '/api/diagnostics/bundle') {
-    const d = await buildDiagnostics();
-    let libraryList = [];
-    try { libraryList = library.list(); } catch {}
-    // 最近的主进程日志：打包后用户能直接看到应用启动/读盘/识别任务的真实记录（已知脱敏，不含 Key）
-    const logTail = readRecentLogs(2 * 1024 * 1024);
-    const files = [
-      { name: 'README.txt', data: '音术 Super DJ Mix 脱敏诊断包\n不含 API Key、音频文件或歌词正文。\n包含最近的主进程日志 logs/main.log（已按规则裁剪/脱敏）。\n生成时间：' + d.generatedAt + '\n' },
-      { name: 'diagnostics.json', data: JSON.stringify(d, null, 2) },
-      { name: 'projects.json', data: JSON.stringify(projects.list(), null, 2) },
-      { name: 'library-summary.json', data: JSON.stringify(libraryList.map(x => ({ id: x.id, name: x.name, status: x.status, durationMs: x.durationMs })), null, 2) },
-      { name: 'config.redacted.json', data: JSON.stringify({ model: d.config.model, language: d.config.language, provider: d.config.provider, region: d.config.region, key: { configured: !!(d.config.key && d.config.key.configured), source: d.config.key && d.config.key.source } }, null, 2) },
-      ...logTail.files
-    ];
-    const buf = zipStore(files);
+    const { buf } = await buildDiagnosticsBundle();
     res.writeHead(200, {
       'Content-Type': 'application/zip',
       'Content-Length': buf.length,
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('yinshu-diagnostics-' + Date.now() + '.zip')}`
     });
     return res.end(buf);
+  }
+
+  /* 用户允许后，把同一份脱敏诊断包上传到云端（管理端「导出日志」可下载） */
+  if (req.method === 'POST' && p === '/api/diagnostics/upload') {
+    if (!cloudReady()) {
+      return json(res, 401, { ok: false, error: '请先登录云端账号后再上传日志', code: 'cloud-login-required' });
+    }
+    const tmpZip = path.join(TMP, 'diag-upload-' + crypto.randomUUID() + '.zip');
+    try {
+      const { buf, environment, diagnostics } = await buildDiagnosticsBundle();
+      try { fs.mkdirSync(TMP, { recursive: true }); } catch {}
+      fs.writeFileSync(tmpZip, buf);
+      const cfg = (() => { try { return cloud.readConfig(); } catch { return {}; } })();
+      const d = await cloud.uploadFile('yinshu/log/upload', tmpZip, {
+        field: 'file',
+        filename: 'yinshu-diagnostics-' + Date.now() + '.zip',
+        mime: 'application/zip',
+        timeoutMs: 90000,
+        fields: {
+          device_uuid: cfg.deviceUuid || '',
+          app_version: environment.version || '',
+          platform: environment.platform || '',
+          arch: environment.arch || '',
+          note: '客户端一键导出日志：' + (diagnostics && diagnostics.ok ? '自检通过' : '存在自检异常')
+        }
+      });
+      return json(res, 200, {
+        ok: true,
+        uploaded: true,
+        size: buf.length,
+        file_url: (d && d.file_url) || '',
+        item: (d && d.item) || null,
+        message: '日志已上传到云端'
+      });
+    } catch (e) {
+      return cloudError(res, e);
+    } finally {
+      try { if (fs.existsSync(tmpZip)) fs.unlinkSync(tmpZip); } catch {}
+    }
   }
 
   // ---- 开发模式：演示数据（只有 LYRICLAB_DEMO=1 时才存在）----
@@ -6748,6 +6883,29 @@ async function handle(req, res, settings) {
       });
     }
     return json(res, 200, { ok: true, account: account.detail(), packages: await fallbackPackages(), source: 'local' });
+  }
+
+  if (req.method === 'POST' && p === '/api/account/redeem') {
+    if (!cloudReady()) {
+      return json(res, 401, { ok: false, error: '请先登录云端账号后再兑换卡密', code: 'cloud-login-required' });
+    }
+    try {
+      const body = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8') || '{}');
+      const code = String(body.code || body.card || '').trim();
+      if (!code) return json(res, 400, { ok: false, error: '请输入卡密', code: 'card-required' });
+      const d = await cloud.request('POST', 'yinshu/card/redeem', { body: { code } });
+      let acc = cloud.status().account || null;
+      try { acc = (await cloud.fetchAccount({ force: true })).account; } catch (e) {}
+      return json(res, 200, {
+        ok: true,
+        source: 'cloud',
+        code: d && d.code ? d.code : code,
+        credits: Number(d && d.credits) || 0,
+        balance: Number(d && d.balance) || Number((acc && acc.credits) || 0),
+        message: '兑换成功，已到账 ' + (Number(d && d.credits) || 0) + ' 积分',
+        account: acc || cloudLoggedOutAccount()
+      });
+    } catch (e) { return cloudError(res, e); }
   }
 
   if (req.method === 'POST' && p === '/api/account/recharge') {
@@ -8279,12 +8437,16 @@ async function handle(req, res, settings) {
           const cloudThumb = cloudAssetUrl(c.thumb_url || '');
           const cloudFile = cloudAssetUrl(c.file_url || '');
           const localThumb = m.thumbUrl && m.thumbUrl !== '/assets/live-bg.jpg' ? m.thumbUrl : '';
+          const cloudSize = cloudRowSize(c);
           return decorateMaterial({
             ...m,
             title: c.title || m.title,
             price,
             style: c.style || m.style,
             seconds: Number(c.seconds) || m.seconds,
+            width: cloudSize.width || Number(m.width) || 0,
+            height: cloudSize.height || Number(m.height) || 0,
+            ...cloudRowCounts(c),
             owned: isOwned,
             downloadable: isOwned || price <= 0,
             thumbUrl: localThumb || cloudThumb || m.thumbUrl,
@@ -9327,6 +9489,22 @@ async function handle(req, res, settings) {
       return json(res, 200, { ok: true, order, materials: materials.list() });
     } catch (e) {
       return json(res, 400, { ok: false, error: e.message, code: e.code || null });
+    }
+  }
+
+  // 素材热度上报：应用(use)/下载(download) 次数，云端累加用于「最受欢迎 / 最多使用」排序
+  if (req.method === 'POST' && p === '/api/materials/touch') {
+    try {
+      const body = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8') || '{}');
+      const code = String(body.code || body.id || '').trim();
+      const type = body.type === 'download' ? 'download' : 'use';
+      if (!code) return json(res, 400, { ok: false, error: '缺少素材编码' });
+      if (!cloudReady()) return json(res, 200, { ok: true, local: true });
+      await cloud.request('POST', 'yinshu/material/touch', { body: { code, type } });
+      return json(res, 200, { ok: true, source: 'cloud', code, type });
+    } catch (e) {
+      // 统计失败不影响用户使用素材
+      return json(res, 200, { ok: false, error: (e && e.message) || '统计失败' });
     }
   }
 

@@ -1162,7 +1162,7 @@
     if (isNoFileCode(code)) {
       return '读盘软件（Serato / rekordbox）只提供了曲名/歌手，没有提供文件路径；音术在 歌曲库 / 桌面 / 下载 / 音乐 目录里也没找到能对上的音频。<br>解决方法：把音频加入「歌曲库」（歌曲库 → 选文件夹 → 扫描目录），或把音频文件放到 桌面 / 下载 / 音乐 文件夹后点「识别当前歌曲」重试。';
     }
-    if (code === 'insufficient-credits') return '识别需要消耗积分，当前积分不足。请先在账户里充值，再点「识别当前歌曲」。';
+    if (code === 'insufficient-credits') return '识别需要消耗积分，当前积分不足。点击下方「立即充值」购买积分套餐，到账后再点「识别当前歌曲」。';
     if (code === 'cloud-login-required') return '识别需要登录云账号。请先完成登录后重试。';
     if (code === 'file-missing') return '歌曲文件路径存在，但文件已不在原位置。请把音频加入歌曲库后重试。';
     if (code === 'no-track') return '还没有拿到当前歌曲：请先在读盘软件里播放歌曲，或在下方「当前歌曲」下拉框里选择歌曲库中的歌曲。';
@@ -1201,6 +1201,7 @@
     recogErrModal = div;
     div.addEventListener('click', e => {
       if (e.target === div || e.target.closest('[data-recerr="close"]')) { closeRecogErrorHelp(); return; }
+      if (e.target.closest('[data-recerr="recharge"]')) { closeRecogErrorHelp(); location.href = '/recharge.html'; return; }
       if (e.target.closest('[data-recerr="retry"]')) { closeRecogErrorHelp(); try { actionRecognize(); } catch {} }
     });
     if (!window.__tsRecogErrKeyBound) {
@@ -1228,6 +1229,17 @@
     if (t) t.textContent = head;
     const ex = recogErrorExplain(code);
     if (q2('explain')) { q2('explain').innerHTML = ex || ''; q2('explain').hidden = !ex; }
+    // 积分不足场景：弹窗主按钮统一为「立即充值」，点击跳转充值页
+    const primaryBtn = m.querySelector('.tsHowActions .tsBtn.primary');
+    if (primaryBtn) {
+      if (code === 'insufficient-credits') {
+        primaryBtn.textContent = '立即充值';
+        primaryBtn.setAttribute('data-recerr', 'recharge');
+      } else {
+        primaryBtn.textContent = '我知道了';
+        primaryBtn.setAttribute('data-recerr', 'close');
+      }
+    }
     m.hidden = false;
     document.body.classList.add('tsHowOpen');
   }

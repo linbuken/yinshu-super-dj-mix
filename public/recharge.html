@@ -102,6 +102,15 @@
     </section>
 
     <section class="pageCard" style="margin-top:14px">
+      <div class="sectionHead"><div><h2>卡密兑换</h2><p class="pageHint">输入卡密即可兑换积分，立即到账；每张卡密仅可使用一次。</p></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="rcCardInput" type="text" autocomplete="off" spellcheck="false" placeholder="请输入卡密，例如 XXXX-XXXX-XXXX-XXXX" style="flex:1;min-width:220px;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#fff;font-size:13px;outline:none;letter-spacing:.5px;" />
+        <button class="btn primary" id="rcCardRedeem" type="button">兑换积分</button>
+      </div>
+      <p class="pageHint" id="rcCardMsg" style="margin-top:8px;min-height:16px;"></p>
+    </section>
+
+    <section class="pageCard" style="margin-top:14px">
       <div class="sectionHead"><div><h2>最近账户流水</h2><p class="pageHint">与订单管理同步</p></div></div>
       <div class="pageTable" id="rcLedger"><div class="emptyBox">加载中…</div></div>
     </section>
@@ -293,7 +302,33 @@
       }
     }
   }
-  document.addEventListener('DOMContentLoaded', function(){
+  async function redeemCard(){
+      var input = $('rcCardInput'), btn = $('rcCardRedeem'), msg = $('rcCardMsg');
+      if (!input || !btn) return;
+      var code = String(input.value || '').trim();
+      if (!code) { if (msg) msg.textContent = '请输入卡密'; SP.toast('请输入卡密'); return; }
+      btn.disabled = true; btn.textContent = '兑换中…';
+      if (msg) msg.textContent = '';
+      try {
+        var r = await SP.api('/api/account/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code }) });
+        if (r && r.ok === false) throw new Error(r.error || '兑换失败');
+        var credits = Number((r && r.credits) || 0);
+        var balance = (r && r.balance != null) ? Number(r.balance) : null;
+        input.value = '';
+        if (msg) msg.textContent = '兑换成功：+' + credits.toLocaleString() + ' 积分' + (balance != null ? '，当前余额 ' + balance.toLocaleString() + ' 积分' : '');
+        SP.toast((r && r.message) || '兑换成功，积分已到账');
+        try { if (SP.refreshCredits) SP.refreshCredits(); } catch (e) {}
+        await load();
+      } catch (err) {
+        if (msg) msg.textContent = '兑换失败：' + (err.message || '请稍后重试');
+        SP.toast(err.message || '兑换失败');
+      } finally {
+        btn.disabled = false; btn.textContent = '兑换积分';
+      }
+    }
+    document.addEventListener('DOMContentLoaded', function(){
+    if ($('rcCardRedeem')) $('rcCardRedeem').addEventListener('click', redeemCard);
+    if ($('rcCardInput')) $('rcCardInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') redeemCard(); });
     $('rcRefresh').addEventListener('click', function(){ load(); SP.toast('余额已刷新'); });
     $('rcPayClose').addEventListener('click', closePayModal);
     $('rcPayMask').addEventListener('click', function(e){ if (e.target === $('rcPayMask')) closePayModal(); });

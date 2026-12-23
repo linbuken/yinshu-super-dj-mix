@@ -43,6 +43,7 @@
     <div class="railBottom">
       <button class="railBtn warn" data-action="log">一键导出日志</button>
       <button class="railBtn purple" id="btnRecharge">充值</button>
+      <button class="railBtn guide" id="btnInvitePromo" type="button" title="邀请好友一起用音术，赚取充值奖励">邀请奖励 🎁</button>
       <button class="railBtn guide" type="button" data-guide-tour>引导教程</button>
       <div class="railAccount">
         <button class="railAccountBtn" id="btnAccountRail" type="button" title="账户与帮助">
@@ -81,7 +82,6 @@
       <span id="deckInfo" hidden></span>
       <span id="followState" hidden></span>
       <span hidden><b>剩余积分: <em id="homeCredits2">--</em> 积分</b></span>
-      <button type="button" id="btnEco" class="ecoBtn">省资源</button>
       </div>
       <div class="brightness">
         <span class="label">背景亮度</span>
@@ -100,7 +100,6 @@
       <input id="welcomeInput" type="hidden" maxlength="280" value="欢迎来到我的现场" aria-label="暖场文案" />
       <button type="button" data-action="mp4">让屏放 MP4</button>
       <button type="button" id="btnBlackout">黑场</button>
-      <span class="aiState" title="暖场 / 祝福 / 相册 / 礼物 / 点歌 / 跑马灯开关已移至大屏控制面板（按 M 可隐藏操作板）">大屏总控：在大屏操作板</span>
       <label class="check"><input id="actionAutoFollow" type="checkbox" checked /> 自动跟随大屏（已识别）</label>
       <label class="check"><input id="actionAutoRecognize" type="checkbox" checked /> 自动识别（扣积分）</label>
       <label class="check"><input id="smartCorrect" type="checkbox" checked /> 智能歌词校正</label>
@@ -365,8 +364,8 @@
         <div class="mallPane" id="mallStorePane">
           <div class="zoneTabs mallSubTabs">
             <button class="zone active" data-zone="free" type="button">免费区（<span id="freeCount">3</span>）</button>
-            <button class="zone" data-zone="low" type="button">低价区（<span id="lowCount">0</span>）</button>
-            <button class="zone" data-zone="high" type="button">高价区（<span id="highCount">0</span>）</button>
+            <button class="zone" data-zone="low" type="button">最受欢迎（<span id="lowCount">0</span>）</button>
+            <button class="zone" data-zone="high" type="button">最多使用（<span id="highCount">0</span>）</button>
           </div>
 
           <div class="mallFilters" id="mallFilters">
@@ -795,8 +794,9 @@
       </div>
 
       <article class="panel previewPanel">
-        <div class="panelHead">
-          <h2>现场预览</h2>
+        <div class="panelHead previewPanelHead" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2 style="margin:0;">现场预览</h2>
+          <button type="button" id="btnEco" class="ecoBtn" title="防卡顿：只在现场预览保留歌词同步，大屏保持完整画面">防卡顿 · 关</button>
         </div>
 
         <div class="livePreview" id="livePreview">
@@ -957,10 +957,59 @@
     </div>
     <div class="summaryBody" id="summaryBody">读取中…</div>
     <div class="summaryActions">
+      <button type="button" id="btnApplyScheme">应用方案</button>
       <button id="btnSummarySave" type="button">保存图片</button>
       <button type="button" class="primary" id="btnSaveScheme" title="将本场演出全部配置保存为工程方案">保存方案</button>
     </div>
     <div class="summaryMsg" id="summaryMsg"></div>
+  </div>
+</div>
+
+<div class="accountModal" id="invitePromoModal" hidden>
+  <div class="accountBox" style="max-width:600px;">
+    <div class="accountHead">
+      <b>邀请奖励 · 邀请好友一起用音术</b>
+      <button type="button" id="invitePromoClose">关闭</button>
+    </div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;">
+      <div style="flex:0 0 210px;text-align:center;">
+        <img id="invitePosterImg" alt="邀请奖励海报" style="width:210px;max-width:100%;border-radius:12px;border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 28px rgba(0,0,0,.35);" />
+        <div style="font-size:11.5px;color:#93a4bf;margin-top:6px;">长按或右键保存海报分享给好友</div>
+      </div>
+      <div style="flex:1;min-width:230px;font-size:12.5px;line-height:1.75;color:#dfe7f5;">
+        <p style="margin:0 0 8px;"><b>怎么玩：</b>好友通过你的邀请码注册并充值，你就能按比例获得积分奖励，多邀多得。</p>
+        <ol style="padding-left:18px;margin:0 0 10px;">
+          <li>把左侧海报或邀请码发给好友；</li>
+          <li>好友注册 / 充值时填写你的邀请码；</li>
+          <li>好友充值到账后，奖励积分自动进入你的账户。</li>
+        </ol>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:rgba(133,82,238,.14);border:1px solid rgba(133,82,238,.35);">
+          <span>我的邀请码：</span><b id="invitePromoCode" style="font-size:16px;letter-spacing:1px;color:#fff;">------</b>
+          <button type="button" id="invitePromoCopy" style="border:0;border-radius:8px;padding:5px 10px;background:#6d4aff;color:#fff;cursor:pointer;font-size:12px;">复制邀请码</button>
+        </div>
+        <div id="invitePromoStatus" style="min-height:18px;font-size:12px;color:#9fb0c9;margin-top:8px;"></div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+          <button type="button" class="primary" id="invitePromoGo" style="border:0;border-radius:8px;padding:7px 14px;background:#6d4aff;color:#fff;cursor:pointer;font-weight:600;">查看邀请明细</button>
+          <button type="button" id="invitePromoRefresh" style="border:1px solid #2c3d57;border-radius:8px;padding:7px 12px;background:#16233a;color:#e8eefc;cursor:pointer;">刷新海报</button>
+        </div>
+      </div>
+    </div>
+    <canvas id="invitePosterCanvas" width="720" height="960" hidden></canvas>
+  </div>
+</div>
+
+<div class="accountModal" id="materialTrialModal" hidden>
+  <div class="accountBox" style="max-width:680px;">
+    <div class="accountHead">
+      <b id="materialTrialTitle">素材试看</b>
+      <button type="button" id="materialTrialClose">关闭</button>
+    </div>
+    <div id="materialTrialBody" style="border-radius:12px;overflow:hidden;background:#050912;min-height:200px;display:flex;align-items:center;justify-content:center;"></div>
+    <div id="materialTrialTip" style="margin-top:10px;font-size:12.5px;line-height:1.7;color:#b9c6dc;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button type="button" id="materialTrialBuy" class="primary" style="border:0;border-radius:8px;padding:7px 14px;background:#6d4aff;color:#fff;cursor:pointer;font-weight:600;display:none;">立即购买</button>
+      <button type="button" id="materialTrialClose2" style="border:1px solid #2c3d57;border-radius:8px;padding:7px 12px;background:#16233a;color:#e8eefc;cursor:pointer;">关闭</button>
+    </div>
   </div>
 </div>
 
@@ -1089,6 +1138,7 @@
 <script src="/cloud-auth.js?v=20261223a"></script>
 <script src="/live-playhead.js?v=20261228a"></script>
 <script src="/perf-guard.js?v=20261229b"></script>
+<script src="/log-export.js?v=20261227a"></script>
 <script src="/home.js?v=20261231g"></script>
 <script src="/live-health-center.js?v=20261231d"></script>
 <script src="/lyrics-review.js?v=20261231d"></script>

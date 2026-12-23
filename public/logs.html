@@ -52,10 +52,12 @@
         <h2>诊断包内容</h2>
         <div class="kvList">
           <dt>README.txt</dt><dd>诊断包说明与生成时间</dd>
+          <dt>environment.json</dt><dd>应用版本、操作系统、Node/Electron、内存与云端登录状态摘要</dd>
           <dt>diagnostics.json</dt><dd>运行时版本、环境摘要、配置脱敏信息与自检结果</dd>
           <dt>projects.json</dt><dd>工程索引（名称、时间、状态）</dd>
           <dt>library-summary.json</dt><dd>曲库歌曲摘要（名称、识别状态、时长）</dd>
           <dt>config.redacted.json</dt><dd>脱敏配置摘要（不含密钥与隐私信息）</dd>
+          <dt>export-logs.json / logs/main.log</dt><dd>最近导出记录与主进程日志（最多 2MB，已脱敏）</dd>
         </div>
         <p class="pageHint" style="margin-top:10px">如需反馈问题，建议同时导出诊断包并前往「意见建议」提交说明，或在「在线客服」中联系我们。</p>
         <div class="quickLinks">
@@ -86,6 +88,7 @@
     </section>
   </main>
 </div>
+<script src="/log-export.js?v=20261227a"></script>
 <script src="/subpage.js?v=20261224a"></script>
 <script>
 (function(){
@@ -119,8 +122,10 @@
       if ($('cloudLogList')) {
         $('cloudLogList').innerHTML = items.length ? items.slice(0, 50).map(function(x){
           var ts = (Number(x.created_at) || 0) * 1000;
+          var meta = x.meta || {};
+          var link = (meta && meta.file_url) ? ' · <a href="' + SP.esc(meta.file_url) + '" target="_blank" style="color:#93c5fd;text-decoration:underline;">下载日志包</a>' : '';
           return '<div class="pageRow"><div class="grow"><span class="nm">' + SP.esc(x.project_name || '未命名工程') + '</span>' +
-            '<span class="meta">' + SP.esc(x.mode || '-') + ' · ' + SP.esc(x.status || '-') + ' · ' + SP.esc(SP.fmtTime(ts)) + '</span></div>' +
+            '<span class="meta">' + SP.esc(x.mode || '-') + ' · ' + SP.esc(x.status || '-') + ' · ' + SP.esc(SP.fmtTime(ts)) + link + '</span></div>' +
             '<span class="badge ok">' + SP.esc(x.status || '完成') + '</span></div>';
         }).join('') : '<div class="emptyBox">暂无导出日志。</div>';
       }
@@ -140,7 +145,15 @@
   }
   document.addEventListener('DOMContentLoaded', function(){
     $('logRefresh').addEventListener('click', function(){ load(); SP.toast('诊断信息已刷新'); });
-    $('logDownload').addEventListener('click', function(){ SP.toast('正在生成脱敏诊断包…'); });
+    $('logDownload').addEventListener('click', function(e){
+      e.preventDefault();
+      if (window.YinshuLogExport && typeof window.YinshuLogExport.run === 'function') {
+        window.YinshuLogExport.run({ toast: function(m, isErr){ SP.toast(m); } });
+        return;
+      }
+      var a = document.createElement('a'); a.href = '/api/diagnostics/bundle'; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+      SP.toast('正在生成脱敏诊断包…');
+    });
     load();
   });
 })();

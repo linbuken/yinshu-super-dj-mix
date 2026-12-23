@@ -359,8 +359,11 @@ function makeCloud(dataDir, opts = {}) {
     const form = new FormData();
     form.append(options.field || 'file', new Blob([buf], { type: mime }), options.filename || path.basename(filePath));
     if (options.fields && typeof options.fields === 'object') {
+      // 允许附带业务字段（如 device_uuid / app_version / platform / note），避免服务端登记时缺上下文
+      const blocked = new Set(['token', 'authorization']);
       for (const [key, value] of Object.entries(options.fields)) {
-        if (['clientKey','language','name'].includes(key)) form.append(key, String(value));
+        if (blocked.has(key) || value === undefined || value === null) continue;
+        form.append(key, String(value).slice(0, 2000));
       }
     }
     const url = `${base}/api/${String(apiPath || '').replace(/^\/+/, '')}`;

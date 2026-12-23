@@ -239,6 +239,10 @@ function openInfoPanel(title, htmlContent) {
   m.hidden = false;
 }
 function downloadDiagnosticsBundle() {
+  if (window.YinshuLogExport && typeof window.YinshuLogExport.run === 'function') {
+    window.YinshuLogExport.run({ toast: (m, isErr) => toast(m, isErr ? 'err' : 'ok') });
+    return;
+  }
   const a = document.createElement('a');
   a.href = '/api/diagnostics/bundle';
   a.download = '';
@@ -607,6 +611,7 @@ async function requestMaterialDownload(id) {
     toast('准备下载《' + ((m && m.title) || id) + '》到本地…');
     const r = await api('/api/materials/' + encodeURIComponent(id) + '/download', { method: 'POST' });
     if (!r.ok) throw new Error(r.error || '下载失败');
+    reportMaterialTouch(id, 'download');
     await loadMaterials();
     toast(r.status === 'ready' ? '素材已在本地' : '已开始下载，完成后自动可用');
   } catch (e) {
@@ -696,6 +701,113 @@ function matchesStyle(m, key) {
   return true;
 }
 
+function materialVideoResolution(m) {
+  if (!m) return '';
+  const w = Number(m.width) || 0, h = Number(m.height) || 0;
+  if (w > 0 && h > 0) {
+    const short = Math.min(w, h);
+    if (short >= 2000) return `${w}×${h} · 4K`;
+    if (short >= 1000) return `${w}×${h} · 1080P`;
+    if (short >= 700) return `${w}×${h} · 720P`;
+    if (short >= 400) return `${w}×${h} · 480P`;
+    return `${w}×${h}`;
+  }
+  if (m.has4k) return '4K';
+  return '';
+}
+function materialPopularityScore(m) {
+  if (!m) return 0;
+  return (Number(m.purchase_count) || 0) * 5 + (Number(m.download_count) || 0) * 2 + (Number(m.use_count) || 0) * 3;
+}
+function materialUsageScore(m) {
+  if (!m) return 0;
+  return (Number(m.use_count) || 0) * 3 + (Number(m.download_count) || 0) * 2 + (Number(m.purchase_count) || 0);
+}
+function reportMaterialTouch(id, type) {
+  if (!id) return;
+  try {
+    fetch('/api/materials/touch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: String(id), type: type === 'download' ? 'download' : 'use' })
+    }).catch(() => {});
+  } catch {}
+}
+let trialMaterialId = '';
+function closeMaterialTrial() {
+  const modal = $('materialTrialModal');
+  const body = $('materialTrialBody');
+  if (body) body.innerHTML = '';
+  if (modal) modal.hidden = true;
+  trialMaterialId = '';
+}
+function openMaterialTrial(id) {
+  const m = materials.find(x => x.id === id);
+  const modal = $('materialTrialModal');
+  if (!m || !modal) return;
+  trialMaterialId = m.id;
+  const title = $('materialTrialTitle');
+  const body = $('materialTrialBody');
+  const tip = $('materialTrialTip');
+  const buyBtn = $('materialTrialBuy');
+  const res = materialVideoResolution(m);
+  if (title) title.textContent = '试看：' + (m.title || m.id) + (res ? ' · ' + res : '');
+  let src = '';
+  if (m.file) src = '/assets/materials/' + encodeURIComponent(m.file);
+  else if (m.cloudFileUrl) src = m.cloudFileUrl;
+  else if (m.playUrl) src = m.playUrl;
+  const isVideo = isVideoMaterial(m);
+  if (body) {
+    if (isVideo && src) {
+      body.innerHTML = `<video id="materialTrialVideo" src="${esc(src)}" muted playsinline controls autoplay style="width:100%;max-height:56vh;background:#000;"></video>`;
+      const v = $('materialTrialVideo');
+      if (v) {
+        v.addEventListener('timeupdate', () => {
+          if (v.currentTime >= 15) {
+            v.pause();
+            if (tip) tip.textContent = '试看结束（15 秒）。购买后可将完整素材应用到现场预览与大屏。';
+          }
+        });
+        v.addEventListener('error', () => {
+          if (tip) tip.textContent = '该素材暂不支持在线试看（云端未提供预览流或网络不可用）。购买后可下载到本地使用。';
+        });
+      }
+    } else if (m.thumbUrl) {
+      body.innerHTML = `<img src="${esc(m.thumbUrl)}" alt="素材预览" style="width:100%;max-height:56vh;object-fit:contain;background:#000;" />`;
+    } else {
+      body.innerHTML = '<div style="padding:30px;color:#9fb0c9;font-size:13px;">该素材暂无可用试看画面。</div>';
+    }
+  }
+  if (tip) {
+    tip.textContent = (m.price > 0 && !m.owned)
+      ? '收费素材支持试看（最多 15 秒）；未购买前不能应用到现场预览或大屏，购买后可完整使用。'
+      : '当前素材已拥有，可直接应用到现场预览与大屏。';
+  }
+  if (buyBtn) {
+    const needBuy = !m.owned && Number(m.price) > 0;
+    buyBtn.style.display = needBuy ? '' : 'none';
+    buyBtn.textContent = needBuy ? `立即购买（${m.price} 积分）` : '立即购买';
+  }
+  modal.hidden = false;
+}
+async function buyMaterialFromTrial() {
+  const id = trialMaterialId;
+  const m = materials.find(x => x.id === id);
+  if (!id || !m) return;
+  const buyBtn = $('materialTrialBuy');
+  if (buyBtn) { buyBtn.disabled = true; buyBtn.textContent = '正在购买…'; }
+  try {
+    const r = await api('/api/materials/' + encodeURIComponent(id) + '/purchase', { method: 'POST' });
+    if (!r.ok) throw new Error(r.error || '购买失败');
+    syncCredits(r.account);
+    closeMaterialTrial();
+    await loadMaterials();
+    toast(r.already ? '已拥有该素材' : `购买成功${r.cost ? '，扣除 ' + r.cost + ' 积分' : ''}，正在下载到本地`);
+  } catch (e) {
+    toast(e.message || '购买失败');
+    if (buyBtn) { buyBtn.disabled = false; buyBtn.textContent = `立即购买（${m.price} 积分）`; }
+  }
+}
+function resetStreamMatSelect() { if (typeof refreshStreamMatSelect === 'function') refreshStreamMatSelect(); }
 function getLocalMaterials() { return materials.filter(m => m.source === 'upload'); }
 function getManagedMaterials() { return materials.filter(m => m.source === 'upload' || m.owned); }
 
@@ -803,6 +915,20 @@ function renderMall() {
   else if (dur === 'medium') list = list.filter(m => m.seconds >= 600 && m.seconds <= 1800);
   else if (dur === 'long') list = list.filter(m => m.seconds > 1800);
   list = list.filter(m => matchesStyle(m, $('mallStyle').value));
+  // 最受欢迎（原低价区）：按购买/下载/应用综合热度排序；最多使用（原高价区）：按应用/下载次数排序
+  if (zone === 'low') {
+    list = list.slice().sort((a, b) =>
+      (materialPopularityScore(b) - materialPopularityScore(a))
+      || ((Number(b.purchase_count) || 0) - (Number(a.purchase_count) || 0))
+      || String(a.id).localeCompare(String(b.id))
+    );
+  } else if (zone === 'high') {
+    list = list.slice().sort((a, b) =>
+      (materialUsageScore(b) - materialUsageScore(a))
+      || (materialPopularityScore(b) - materialPopularityScore(a))
+      || String(a.id).localeCompare(String(b.id))
+    );
+  }
   $('mallCount').textContent = list.length;
 
   if (!list.length) {
@@ -832,11 +958,17 @@ function renderMall() {
           }
         }
       } else {
-        action = `<button type="button" data-buy="${esc(m.id)}">${m.price > 0 ? m.price + ' 积分购买' : '免费领取'}</button>`;
+        const trialBtn = (m.price > 0 && (isVideoMaterial(m) || m.cloudFileUrl || m.file || m.thumbUrl))
+          ? `<button type="button" data-trial="${esc(m.id)}">试看</button>` : '';
+        action = `<div class="matActions">${trialBtn}<button type="button" data-buy="${esc(m.id)}">${m.price > 0 ? m.price + ' 积分购买' : '免费领取'}</button></div>`;
       }
       const expTip = m.badge === '体验素材'
         ? '<p class="matExpTip">免费体验素材，画质较低，正式演出建议使用商城高清素材</p>' : '';
       const stateTip = materialActionState(m);
+      const resLabel = materialVideoResolution(m);
+      const useN = Number(m.use_count) || 0;
+      const dlN = Number(m.download_count) || 0;
+      const hotText = (useN || dlN) ? ` · 使用 ${useN} · 下载 ${dlN}` : '';
       return `<article class="material" data-id="${esc(m.id)}">
       <div class="thumb">
         <img src="${esc(m.thumbUrl || '/assets/live-bg.jpg')}" alt="" style="object-position:${m.pos || '50% 50%'};filter:saturate(1.15) brightness(.95)" />
@@ -844,7 +976,7 @@ function renderMall() {
         <span style="position:absolute;inset:0;background:${m.tint || 'transparent'}"></span>
       </div>
       <h3 title="${esc(m.title)}">${esc(m.title)}</h3>
-      <p>${m.seconds} 秒 · ${esc(m.style || '')}${m.has4k ? ' · 4K' : ''}</p>
+      <p>${m.seconds} 秒 · ${esc(m.style || '')}${resLabel ? ' · ' + esc(resLabel) : ''}${hotText}</p>
       ${stateTip ? `<p class="matState ${m.downloadStatus === 'error' ? 'err' : ''}">${esc(stateTip)}</p>` : ''}
       ${expTip}
       ${action}
@@ -868,10 +1000,15 @@ function applyMaterialToPreview(id) {
   const m = materials.find(x => x.id === id);
   const video = $('previewVideo');
   if (!video || !m) return;
+  if (!m.owned && Number(m.price) > 0) {
+    toast('该素材为收费素材，请先购买后再应用（可先试看）');
+    return;
+  }
   if (m.localReady === false) {
     toast('素材尚未下载到本地，请先下载完成后再应用');
     return;
   }
+  reportMaterialTouch(m.id, 'use');
   const isVideo = isVideoMaterial(m);
   // 默认把当前应用的素材设为大屏素材队列（单选），后续可到大屏素材继续多选、排序
   screenQueue.ids = [m.id];
@@ -2117,6 +2254,11 @@ $('mallDuration').addEventListener('change', renderMall);
 $('mallStyle').addEventListener('change', renderMall);
 
 $('mallGrid').addEventListener('click', async e => {
+  const trial = e.target.closest('[data-trial]');
+  if (trial) {
+    openMaterialTrial(trial.dataset.trial);
+    return;
+  }
   const dl = e.target.closest('[data-download]');
   if (dl) {
     if (dl.disabled) return;
@@ -2142,6 +2284,7 @@ $('mallGrid').addEventListener('click', async e => {
       const r = await api('/api/materials/' + buy.dataset.buy + '/purchase', { method: 'POST' });
       if (!r.ok) throw new Error(r.error || '领取失败');
       syncCredits(r.account);
+      reportMaterialTouch(buy.dataset.buy, 'download');
       await loadMaterials();
       toast(r.already ? '已拥有该素材' : (r.cost ? `购买成功，扣除 ${r.cost} 积分，正在下载到本地` : '领取成功，正在自动下载到本地'));
     } catch (err) {
@@ -7327,14 +7470,18 @@ function closeSchemePrompt() {
   if (m) m.hidden = true;
   try { sessionStorage.setItem(SCHEME_PROMPT_SESSION_KEY, '1'); } catch {}
 }
-async function promptSchemeOnStartup() {
-  try { if (sessionStorage.getItem(SCHEME_PROMPT_SESSION_KEY) === '1') return; } catch {}
-  let r;
-  try { r = await api('/api/schemes'); } catch { return; }
-  if (!r || r.ok === false || !Array.isArray(r.schemes) || !r.schemes.length) return;
+function fillSchemePromptModal(r, opts) {
   const modal = $('schemePromptModal');
   const sel = $('schemePromptSelect');
   if (!modal || !sel) return;
+  const headTitle = modal.querySelector('.accountHead b');
+  if (headTitle) headTitle.textContent = (opts && opts.title) || '发现已保存的演出方案';
+  const skipBtn = $('schemePromptSkip');
+  if (skipBtn) skipBtn.textContent = (opts && opts.skipText) || '跳过';
+  const applyBtn = $('schemePromptApply');
+  if (applyBtn) { applyBtn.textContent = (opts && opts.applyText) || '应用方案'; applyBtn.disabled = false; }
+  const hint = modal.querySelector('p.cloudHint');
+  if (hint && opts && opts.hint) hint.textContent = opts.hint;
   sel.innerHTML = r.schemes.map(s =>
     '<option value="' + escHtml(s.id) + '">' + escHtml(s.name || '未命名方案') + ' · ' + escHtml(fmtTime(s.updatedAt || s.createdAt)) + '</option>'
   ).join('');
@@ -7343,6 +7490,28 @@ async function promptSchemeOnStartup() {
     $('schemePromptMsg').textContent = '共 ' + r.schemes.length + ' 个方案 · 最近保存：' + (r.schemes[0].name || '未命名方案');
   }
   modal.hidden = false;
+}
+async function promptSchemeOnStartup() {
+  try { if (sessionStorage.getItem(SCHEME_PROMPT_SESSION_KEY) === '1') return; } catch {}
+  let r;
+  try { r = await api('/api/schemes'); } catch { return; }
+  if (!r || r.ok === false || !Array.isArray(r.schemes) || !r.schemes.length) return;
+  fillSchemePromptModal(r, { title: '发现已保存的演出方案', skipText: '跳过', applyText: '应用方案' });
+}
+/** 演出总结左侧「应用方案」：打开方案选择弹窗，可随时切换已保存方案（无需刷新页面重启提示限制） */
+async function openSchemeApplyPicker() {
+  let r;
+  try { r = await api('/api/schemes'); } catch (e) { toast('方案列表读取失败：' + e.message); return; }
+  if (!r || r.ok === false || !Array.isArray(r.schemes) || !r.schemes.length) {
+    toast('本机还没有保存过演出方案，可先点「保存方案」');
+    return;
+  }
+  fillSchemePromptModal(r, {
+    title: '应用演出方案',
+    skipText: '取消',
+    applyText: '应用方案',
+    hint: '选择一个已保存的方案应用到当前演出（将恢复歌词样式、大屏画面、素材队列与互动配置）'
+  });
 }
 async function applySchemeFromPrompt() {
   const sel = $('schemePromptSelect');
@@ -7362,8 +7531,121 @@ async function applySchemeFromPrompt() {
     if (btn) btn.disabled = false;
   }
 }
+function drawInvitePoster(code, rateText) {
+  const canvas = $('invitePosterCanvas');
+  const img = $('invitePosterImg');
+  if (!canvas || !img) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#170a36');
+  g.addColorStop(0.52, '#3a1878');
+  g.addColorStop(1, '#0a1230');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // 装饰光斑
+  const glow = (x, y, r, color) => {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, color);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  };
+  glow(600, 130, 260, 'rgba(137,86,255,.55)');
+  glow(90, 820, 300, 'rgba(0,196,255,.32)');
+  glow(420, 520, 220, 'rgba(255,94,180,.18)');
+  // 顶部标签
+  ctx.fillStyle = 'rgba(255,255,255,.16)';
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(56, 64, 236, 48, 24) : ctx.rect(56, 64, 236, 48); ctx.fill();
+  ctx.fillStyle = '#d9c8ff';
+  ctx.font = 'bold 26px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('邀请奖励计划', 80, 89);
+  // 标题
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 76px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('邀请好友', 56, 214);
+  ctx.fillStyle = '#c4a6ff';
+  ctx.font = 'bold 54px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('一起用音术 · 赚积分', 56, 292);
+  ctx.fillStyle = 'rgba(226,234,255,.86)';
+  ctx.font = '30px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('现场提词 · 互动大屏 · 海量演出素材', 58, 352);
+  // 奖励高亮卡
+  ctx.fillStyle = 'rgba(255,255,255,.10)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(56, 408, W - 112, 168, 28); else ctx.rect(56, 408, W - 112, 168);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(196,166,255,.5)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#b9a6ff';
+  ctx.font = 'bold 30px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('好友充值到账 · 奖励最高', 88, 452);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 80px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText(rateText || '5%', 88, 530);
+  // 邀请码卡
+  ctx.fillStyle = 'rgba(9,13,36,.72)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(56, 616, W - 112, 158, 26); else ctx.rect(56, 616, W - 112, 158);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#93a9d6';
+  ctx.font = '26px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('我的专属邀请码', 88, 656);
+  ctx.fillStyle = '#f6f1ff';
+  ctx.font = 'bold 62px "Consolas", "Microsoft YaHei", monospace';
+  ctx.fillText(code || '------', 88, 720);
+  // 步骤
+  ctx.fillStyle = 'rgba(230,238,255,.9)';
+  ctx.font = '27px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('① 好友下载音术  ② 注册填邀请码  ③ 充值到账自动返积分', 58, 834);
+  // 底部
+  ctx.fillStyle = 'rgba(255,255,255,.45)';
+  ctx.font = '24px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('音术 Super DJ Mix  ·  邀请多得多得', 58, 904);
+  try { img.src = canvas.toDataURL('image/png'); } catch {}
+}
+async function openInvitePromo() {
+  const modal = $('invitePromoModal');
+  if (!modal) return;
+  modal.hidden = false;
+  const codeEl = $('invitePromoCode');
+  const statusEl = $('invitePromoStatus');
+  const img = $('invitePosterImg');
+  let code = '', rateText = '';
+  if (statusEl) statusEl.textContent = '正在生成你的专属海报…';
+  if (img) img.removeAttribute('src');
+  try {
+    const r = await api('/api/invite');
+    const inv = (r && r.invite) || {};
+    code = String(inv.invite_code || '');
+    rateText = String(inv.reward_rate_text || ((Number(inv.reward_rate) || 0) + '%'));
+    if (codeEl) codeEl.textContent = code || '------';
+    drawInvitePoster(code, rateText);
+    if (statusEl) statusEl.textContent = code ? ('当前奖励比例：' + rateText + ' · 已生成专属海报，可直接发给好友') : '未获取到邀请码，请先登录云端账号';
+  } catch (e) {
+    if (codeEl) codeEl.textContent = '------';
+    drawInvitePoster('', '');
+    if (statusEl) statusEl.textContent = '登录云端账号后自动生成你的专属邀请码与奖励比例';
+  }
+}
+{
+  const promo = $('btnInvitePromo');
+  if (promo) promo.addEventListener('click', openInvitePromo);
+  if ($('invitePromoClose')) $('invitePromoClose').addEventListener('click', () => { const m = $('invitePromoModal'); if (m) m.hidden = true; });
+  if ($('invitePromoModal')) $('invitePromoModal').addEventListener('click', e => { if (e.target === $('invitePromoModal')) $('invitePromoModal').hidden = true; });
+  if ($('invitePromoCopy')) $('invitePromoCopy').addEventListener('click', () => copyInviteCode(($('invitePromoCode') && $('invitePromoCode').textContent) || ''));
+  if ($('invitePromoRefresh')) $('invitePromoRefresh').addEventListener('click', openInvitePromo);
+  if ($('invitePromoGo')) $('invitePromoGo').addEventListener('click', () => { const m = $('invitePromoModal'); if (m) m.hidden = true; openInvitePage(); });
+  if ($('materialTrialClose')) $('materialTrialClose').addEventListener('click', closeMaterialTrial);
+  if ($('materialTrialClose2')) $('materialTrialClose2').addEventListener('click', closeMaterialTrial);
+  if ($('materialTrialModal')) $('materialTrialModal').addEventListener('click', e => { if (e.target === $('materialTrialModal')) closeMaterialTrial(); });
+  if ($('materialTrialBuy')) $('materialTrialBuy').addEventListener('click', buyMaterialFromTrial);
+}
+
 function initSchemeFeature() {
   if ($('btnSaveScheme')) $('btnSaveScheme').addEventListener('click', openSchemeSaveModal);
+  if ($('btnApplyScheme')) $('btnApplyScheme').addEventListener('click', openSchemeApplyPicker);
   if ($('schemeSaveClose')) $('schemeSaveClose').addEventListener('click', closeSchemeSaveModal);
   if ($('schemeSaveCancel')) $('schemeSaveCancel').addEventListener('click', closeSchemeSaveModal);
   if ($('schemeSaveConfirm')) $('schemeSaveConfirm').addEventListener('click', saveCurrentScheme);

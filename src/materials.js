@@ -43,105 +43,136 @@ const CATALOG = [
     pos: '50% 55%', tint: 'rgba(250,204,21,.10)'
   },
 
-  // ---------- 低价区 10 条 ----------
+  // ---------- 最受欢迎（原低价区）10 条 ----------
   {
-    id: 'low-1', title: '霓虹都市 · 紫粉街景', seconds: 10, badge: '低价素材',
+    id: 'low-1', title: '霓虹都市 · 紫粉街景', seconds: 10, badge: '热门素材',
     zone: 'low', price: 50, style: '霓虹', file: 'neon-city-10s.mp4', thumb: 'neon-city-10s.jpg',
     pos: '50% 50%', tint: 'rgba(167,139,250,.12)'
   },
   {
-    id: 'low-app', title: '移动应用 · 产品演示', seconds: 10, badge: '低价素材',
+    id: 'low-app', title: '移动应用 · 产品演示', seconds: 10, badge: '热门素材',
     zone: 'low', price: 50, style: '科技', file: 'app-demo-10s.mp4', thumb: 'app-demo-10s.jpg',
     pos: '50% 50%', tint: 'rgba(96,165,250,.10)'
   },
   {
-    id: 'low-red', title: '红色山峦 · 国潮光影', seconds: 10, badge: '低价素材',
+    id: 'low-red', title: '红色山峦 · 国潮光影', seconds: 10, badge: '热门素材',
     zone: 'low', price: 50, style: '国潮', file: 'red-mountain-10s.mp4', thumb: 'red-mountain-10s.jpg',
     pos: '50% 50%', tint: 'rgba(248,113,113,.10)'
   },
   {
-    id: 'low-purple', title: '紫色都市 · 霓虹楼群', seconds: 10, badge: '低价素材',
+    id: 'low-purple', title: '紫色都市 · 霓虹楼群', seconds: 10, badge: '热门素材',
     zone: 'low', price: 60, style: '霓虹', file: 'purple-city-10s.mp4', thumb: 'purple-city-10s.jpg',
     pos: '50% 50%', tint: 'rgba(192,132,252,.12)'
   },
   {
-    id: 'low-office', title: '蓝白办公 · 演示场景', seconds: 10, badge: '低价素材',
+    id: 'low-office', title: '蓝白办公 · 演示场景', seconds: 10, badge: '热门素材',
     zone: 'low', price: 50, style: '商务', file: 'office-demo-10s.mp4', thumb: 'office-demo-10s.jpg',
     pos: '50% 50%', tint: 'rgba(147,197,253,.10)'
   },
   {
-    id: 'low-cyber', title: '赛博都市 · 紫粉夜景', seconds: 10, badge: '低价素材',
+    id: 'low-cyber', title: '赛博都市 · 紫粉夜景', seconds: 10, badge: '热门素材',
     zone: 'low', price: 80, style: '赛博', file: 'cyber-city-10s.mp4', thumb: 'cyber-city-10s.jpg',
     pos: '50% 50%', tint: 'rgba(244,114,182,.10)'
   },
   {
-    id: 'low-mask', title: '赛博脸谱 · 霓虹面具', seconds: 15, badge: '低价素材',
+    id: 'low-mask', title: '赛博脸谱 · 霓虹面具', seconds: 15, badge: '热门素材',
     zone: 'low', price: 90, style: '赛博', file: 'mask-15s.mp4', thumb: 'mask-15s.jpg',
     pos: '50% 45%', tint: 'rgba(34,211,238,.10)'
   },
   {
-    id: 'low-stage', title: '紫色舞台 · 光束', seconds: 14, badge: '低价素材',
+    id: 'low-stage', title: '紫色舞台 · 光束', seconds: 14, badge: '热门素材',
     zone: 'low', price: 70, style: '舞台', file: 'stage-14s.mp4', thumb: 'stage-14s.jpg',
     pos: '50% 45%', tint: 'rgba(167,139,250,.12)'
   },
   {
-    id: 'low-skyline', title: '粉紫天际线 · 夜景', seconds: 18, badge: '低价素材',
+    id: 'low-skyline', title: '粉紫天际线 · 夜景', seconds: 18, badge: '热门素材',
     zone: 'low', price: 80, style: '城市', file: 'skyline-18s.mp4', thumb: 'skyline-18s.jpg',
     pos: '50% 45%', tint: 'rgba(244,114,182,.10)'
   },
   {
-    id: 'low-robot', title: '机甲暗场 · 机器人', seconds: 18, badge: '低价素材',
+    id: 'low-robot', title: '机甲暗场 · 机器人', seconds: 18, badge: '热门素材',
     zone: 'low', price: 90, style: '机甲', file: 'robot-18s.mp4', thumb: 'robot-18s.jpg',
     pos: '50% 45%', tint: 'rgba(74,222,128,.08)'
   },
 
-  // ---------- 高价区 9 条 ----------
+  // ---------- 最多使用（原高价区）9 条 ----------
   {
-    id: 'high-1', title: '机甲暗场 · 全段', seconds: 57, badge: '高价素材',
+    id: 'high-1', title: '机甲暗场 · 全段', seconds: 57, badge: '常用素材',
     zone: 'high', price: 800, style: '机甲', file: 'robot-57s.mp4', thumb: 'robot-57s.jpg',
     pos: '50% 45%', tint: 'rgba(74,222,128,.08)'
   },
   {
-    id: 'high-mask', title: '赛博脸谱 · 全段', seconds: 30, badge: '高价素材',
+    id: 'high-mask', title: '赛博脸谱 · 全段', seconds: 30, badge: '常用素材',
     zone: 'high', price: 600, style: '赛博', file: 'mask-32s.mp4', thumb: 'mask-32s.jpg',
     pos: '50% 45%', tint: 'rgba(34,211,238,.10)'
   },
   {
-    id: 'high-stage', title: '紫色电音舞台 · 全段', seconds: 28, badge: '高价素材',
+    id: 'high-stage', title: '紫色电音舞台 · 全段', seconds: 28, badge: '常用素材',
     zone: 'high', price: 700, style: '舞台', file: 'stage-28s.mp4', thumb: 'stage-28s.jpg',
     pos: '50% 45%', tint: 'rgba(167,139,250,.12)'
   },
   {
-    id: 'high-skyline', title: '粉紫天际线 · 全段', seconds: 56, badge: '高价素材',
+    id: 'high-skyline', title: '粉紫天际线 · 全段', seconds: 56, badge: '常用素材',
     zone: 'high', price: 900, style: '城市', file: 'skyline-56s.mp4', thumb: 'skyline-56s.jpg',
     pos: '50% 45%', tint: 'rgba(244,114,182,.10)'
   },
   {
-    id: 'high-mask-b', title: '赛博脸谱 · 后半段', seconds: 15, badge: '高价素材',
+    id: 'high-mask-b', title: '赛博脸谱 · 后半段', seconds: 15, badge: '常用素材',
     zone: 'high', price: 500, style: '赛博', file: 'mask-15s-b.mp4', thumb: 'mask-15s-b.jpg',
     pos: '50% 45%', tint: 'rgba(34,211,238,.10)'
   },
   {
-    id: 'high-stage-b', title: '紫色舞台 · 后半段', seconds: 14, badge: '高价素材',
+    id: 'high-stage-b', title: '紫色舞台 · 后半段', seconds: 14, badge: '常用素材',
     zone: 'high', price: 450, style: '舞台', file: 'stage-14s-b.mp4', thumb: 'stage-14s-b.jpg',
     pos: '50% 45%', tint: 'rgba(167,139,250,.12)'
   },
   {
-    id: 'high-skyline-b', title: '粉紫天际线 · 中段', seconds: 22, badge: '高价素材',
+    id: 'high-skyline-b', title: '粉紫天际线 · 中段', seconds: 22, badge: '常用素材',
     zone: 'high', price: 550, style: '城市', file: 'skyline-22s.mp4', thumb: 'skyline-22s.jpg',
     pos: '50% 45%', tint: 'rgba(244,114,182,.10)'
   },
   {
-    id: 'high-skyline-c', title: '粉紫天际线 · 尾段', seconds: 16, badge: '高价素材',
+    id: 'high-skyline-c', title: '粉紫天际线 · 尾段', seconds: 16, badge: '常用素材',
     zone: 'high', price: 400, style: '城市', file: 'skyline-16s-b.mp4', thumb: 'skyline-16s-b.jpg',
     pos: '50% 45%', tint: 'rgba(244,114,182,.10)'
   },
   {
-    id: 'high-robot-b', title: '机甲暗场 · 第二段', seconds: 19, badge: '高价素材',
+    id: 'high-robot-b', title: '机甲暗场 · 第二段', seconds: 19, badge: '常用素材',
     zone: 'high', price: 550, style: '机甲', file: 'robot-19s-b.mp4', thumb: 'robot-19s-b.jpg',
     pos: '50% 45%', tint: 'rgba(74,222,128,.08)'
   }
 ];
+
+// 内置随包视频的实际分辨率（由 ffprobe 实测），用于商城卡片标注「宽×高 · 720P/360P」等
+const CATALOG_RES = {
+  'app-demo-10s.mp4': [640, 360],
+  'bday-01.mp4': [640, 360],
+  'bday-02.mp4': [640, 360],
+  'city-air-10s.mp4': [640, 360],
+  'cny-horse-10s.mp4': [640, 360],
+  'cny-lantern-10s.mp4': [640, 360],
+  'cyber-city-10s.mp4': [640, 360],
+  'mask-15s-b.mp4': [1280, 720],
+  'mask-15s.mp4': [1280, 720],
+  'mask-32s.mp4': [1280, 720],
+  'neon-30s.mp4': [1280, 720],
+  'neon-arrow-10s.mp4': [640, 360],
+  'neon-city-10s.mp4': [640, 360],
+  'office-demo-10s.mp4': [640, 360],
+  'purple-city-10s.mp4': [640, 360],
+  'red-mountain-10s.mp4': [640, 360],
+  'robot-18s.mp4': [1280, 720],
+  'robot-19s-b.mp4': [1280, 720],
+  'robot-57s.mp4': [1280, 720],
+  'skyline-16s-b.mp4': [1280, 720],
+  'skyline-18s.mp4': [1280, 720],
+  'skyline-22s.mp4': [1280, 720],
+  'skyline-56s.mp4': [1280, 720],
+  'stage-14s-b.mp4': [1280, 720],
+  'stage-14s.mp4': [1280, 720],
+  'stage-28s.mp4': [1280, 720],
+  'wheat-10s.mp4': [640, 360]
+};
 
 function makeStore(dataDir, publicDir) {
   const ROOT = path.resolve(dataDir);
@@ -217,12 +248,17 @@ function makeStore(dataDir, publicDir) {
       const isCloudCustom = !!(m.custom && m.source === 'cloud');
       const localReady = !!fileOf(m.id);
       const proxyReady = !!(m.proxyFile && fileOf(m.id, { quality: '1080p' }));
+      const catRes = CATALOG_RES[m.file] || null;
+      const width = Number(m.width) || (catRes ? catRes[0] : 0);
+      const height = Number(m.height) || (catRes ? catRes[1] : 0);
       return {
         ...m,
+        width,
+        height,
         owned,
         downloadable: owned || m.price === 0,
         localReady,
-        has4k: Number(m.height) >= 2000 || Number(m.width) >= 3500,
+        has4k: height >= 2000 || width >= 3500,
         proxyReady,
         downloadUrl: `/api/materials/${m.id}/file`,
         playUrl: localReady ? `/api/materials/${m.id}/file?inline=1` : '',
