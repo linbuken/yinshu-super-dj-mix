@@ -7384,7 +7384,7 @@ async function handle(req, res, settings) {
 
   if (req.method === 'GET' && p === '/api/screen') {
     const base = screen.read();
-    let giftState = { selected: [], settings: { position: 'center', scale: 62, opacity: 100, aboveLyrics: true, duration: 0, showBanner: true }, queue: [], updatedAt: 0 };
+    let giftState = { selected: [], settings: { position: 'center', scale: 80, opacity: 100, aboveLyrics: true, duration: 0, showBanner: true }, queue: [], updatedAt: 0 };
     let reqState = { now: null, queue: [], pendingCount: 0, updatedAt: 0 };
     if (cloudReady()) {
       try {

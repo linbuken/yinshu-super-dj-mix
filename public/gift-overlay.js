@@ -87,7 +87,7 @@
 
     function applyLayout(settings) {
       var s = settings || {};
-      var scale = clamp(s.scale, 20, 120, 62);
+      var scale = clamp(s.scale, 80, 120, 80);
       var pos = s.position || 'center';
       if (overlay) overlay.style.opacity = String(clamp(s.opacity, 10, 100, 100) / 100);
       if (effect) {

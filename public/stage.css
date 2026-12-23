@@ -536,7 +536,7 @@ body.stream-portrait-crop.stream-green-full { background: #00ff00 !important; }
 }
 .giftOverlay[hidden]{display:none;}
 .giftEffect{
-  position:absolute;max-width:1280px;min-width:220px;aspect-ratio:16/9;
+  position:absolute;max-width:none;min-width:220px;aspect-ratio:16/9;
 }
 .giftCanvasBox{width:100%;height:100%;display:block;position:relative;overflow:hidden;line-height:0;}
 /* 礼物动画素材多为整幅不透明底图（常见 9:16 竖屏），直接上大屏会露出左右硬边；

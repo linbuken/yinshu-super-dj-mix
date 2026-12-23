@@ -4,8 +4,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var catalog = [];
   var selectedIds = [];
-  var settings = { position: 'center', scale: 62, opacity: 100, aboveLyrics: true, duration: 0, showBanner: true };
-  var cloudSettings = { position: 'center', scale: 62, opacity: 100, aboveLyrics: true, duration: 0, showBanner: true };
+  var settings = { position: 'center', scale: 80, opacity: 100, aboveLyrics: true, duration: 0, showBanner: true };
+  var cloudSettings = { position: 'center', scale: 80, opacity: 100, aboveLyrics: true, duration: 0, showBanner: true };
   var POS_LABEL = { center: '屏幕居中', top: '上方居中', 'bottom-right': '右下角' };
   var songbook = [];
   var requests = [];
@@ -87,7 +87,7 @@
     // 礼物播放设置（位置/大小/透明度/横幅）由管理端后台控制，DJ 端只读展示、原样回传，避免覆盖后台配置
     return {
       position: cloudSettings.position || settings.position || 'center',
-      scale: clamp(cloudSettings.scale != null ? cloudSettings.scale : settings.scale, 20, 120, 62),
+      scale: clamp(cloudSettings.scale != null ? cloudSettings.scale : settings.scale, 80, 120, 80),
       opacity: clamp(cloudSettings.opacity != null ? cloudSettings.opacity : settings.opacity, 10, 100, 100),
       showBanner: cloudSettings.showBanner != null ? !!cloudSettings.showBanner : settings.showBanner !== false,
       duration: Number(cloudSettings.duration != null ? cloudSettings.duration : settings.duration) || 0,
