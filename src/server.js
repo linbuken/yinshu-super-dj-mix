@@ -317,6 +317,8 @@ let sseLiveTimer = null;
 let sseHeartbeat = null;
 let sseLastLiveKey = '';
 let sseInteractTimer = null;
+// 云端辅助函数定义在 handle() 内部；由 handle 初始化时注入，避免顶层 SSE 轮询拿不到闭包而静默失效
+let cloudInteractBridge = { ready: () => false, hostState: null, hostPayload: null };
 let sseInteractBusy = false;
 let sseInteractInit = false;
 let sseInteractSig = '';
@@ -336,17 +338,17 @@ function pruneSeenSet(set, max) {
 }
 /** 服务端统一低频拉取云端互动状态：发现新礼物/新点歌 → SSE 广播 screen 更新 + interact-notify 提醒 DJ */
 async function pollInteractBroadcast() {
-  if (sseInteractBusy || !sseClients.size || !cloudReady()) return;
+  if (sseInteractBusy || !sseClients.size) return;
+  if (!cloudInteractBridge.ready || !cloudInteractBridge.ready()) return;
   sseInteractBusy = true;
   try {
-    const st = await cloudEventHostState(false, false);
-    const host = cloudHostPayload(st);
+    const st = await cloudInteractBridge.hostState(false, false);
+    const host = cloudInteractBridge.hostPayload(st);
     const queue = Array.isArray(host.queue) ? host.queue : [];
     const requests = Array.isArray(host.requests) ? host.requests : [];
     const reqAll = requests.slice();
     if (host.screen && host.screen.now && !reqAll.some(r => String(r.id) === String(host.screen.now.id))) reqAll.push(host.screen.now);
     const items = [];
-    const wasInit = sseInteractInit;
     if (!sseInteractInit) {
       for (const g of queue) { const id = g && g.id != null ? String(g.id) : ''; if (id) sseSeenGiftIds.add(id); }
       for (const r of reqAll) { const id = r && r.id != null ? String(r.id) : ''; if (id) sseSeenReqIds.add(id); }
@@ -396,7 +398,8 @@ async function pollInteractBroadcast() {
     });
     const changed = sig !== sseInteractSig;
     sseInteractSig = sig;
-    if (changed && wasInit) {
+    // 首次轮询也广播当前云端互动状态：避免「大屏刚连上 SSE、首次基线轮询前送出的礼物」被当成旧数据吞掉
+    if (changed) {
       const base = screen.read();
       const giftState = {
         selected: host.selected, settings: host.settings, queue,
@@ -4553,6 +4556,7 @@ async function handle(req, res, settings) {
     };
     return { event: st.event || {}, catalog, selected, queue, requests, songs, settings, screen: adaptedScreen };
   }
+  cloudInteractBridge = { ready: cloudReady, hostState: cloudEventHostState, hostPayload: cloudHostPayload };
   async function proxyCloudAsset(req, res, targetUrl, inline, filename) {
     try {
       const headers = {};
