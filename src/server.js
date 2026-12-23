@@ -5266,6 +5266,27 @@ async function handle(req, res, settings) {
     });
   }
 
+  if (req.method === 'GET' && p === '/api/activity/popup') {
+    // 首页活动弹窗：读取管理端配置的活动图片、按钮文本与软件内跳转页面
+    let cloudCfg = {};
+    try { cloudCfg = await cloud.fetchPublicConfig(); } catch { cloudCfg = {}; }
+    const pick = (key) => (cloudCfg && cloudCfg[key] != null ? String(cloudCfg[key]).trim() : '');
+    const enabledRaw = cloudCfg ? cloudCfg.activity_popup_enabled : 0;
+    const enabled = enabledRaw === true || Number(enabledRaw) === 1 || String(enabledRaw) === '1';
+    const imageRaw = pick('activity_popup_image');
+    const image = imageRaw ? (/^data:/i.test(imageRaw) ? imageRaw : cloudAssetUrl(imageRaw)) : '';
+    return json(res, 200, {
+      ok: true,
+      activity: {
+        enabled,
+        title: pick('activity_popup_title'),
+        image,
+        buttonText: pick('activity_popup_button_text') || '立即参与',
+        link: pick('activity_popup_link') || '/invite.html'
+      }
+    });
+  }
+
   if (req.method === 'GET' && p === '/api/help') {
     const sup = readSupportInfo();
     let cloudCfg = {};

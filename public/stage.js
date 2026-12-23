@@ -65,6 +65,7 @@ function applySettings() {
   applyTicker();
   applyQr();
   applyLogo();
+  syncStageDynAvailability();
   applyStreamStageClasses();
   dirty = true;
 }
@@ -467,6 +468,13 @@ function connectEvents() {
       .catch(() => {});
   });
   es.addEventListener('interact-qr', () => { noteSseAlive(); loadMpQr(); syncControlSwitches(); });
+  es.addEventListener('interact-notify', ev => {
+    noteSseAlive();
+    try {
+      const d = JSON.parse(ev.data || '{}');
+      if (Array.isArray(d.items)) ingestStageDynItems(d.items);
+    } catch {}
+  });
   es.addEventListener('error', () => {
     sseOk = false;
     sseRetry += 1;
@@ -1695,6 +1703,7 @@ try {
 } catch (e) { console.warn('礼物层初始化失败', e); }
 
 function applyGiftState(gs) {
+  ingestStageGiftState(gs);
   if (!gs || !stageGiftLayer) return;
   lastGiftState = gs;
   if (leanMode) return; // 极简歌词模式暂停礼物动画，退出后由下一次实时推送恢复
@@ -1727,6 +1736,7 @@ function applyGiftState(gs) {
 }
 
 function applySongRequestState(rs) {
+  ingestStageSongState(rs);
   const box = $('songRequestOverlay');
   if (!box) return;
   const now = rs && rs.now;
@@ -1744,6 +1754,139 @@ function applySongRequestState(rs) {
   if (rs.pendingCount > 1) extra.push('还有 ' + (rs.pendingCount - 1) + ' 首排队中');
   if (meta) meta.textContent = extra.join(' · ');
   box.classList.toggle('is-playing', now.status === 'playing');
+}
+
+/* ---------- 现场动态（仅工作台主大屏；第二屏/首页内嵌预览不展示） ---------- */
+let stageDynFeed = [];
+let stageDynPanelOpen = false;
+let stageDynLastAddedAt = 0;
+const STAGE_DYN_MAX = 30;
+
+function stageDynFmtTime(at) {
+  if (!at) return '';
+  const d = new Date(at);
+  if (isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2, '0');
+  const now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  return sameDay ? (p(d.getHours()) + ':' + p(d.getMinutes())) : (p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()));
+}
+
+function normalizeStageDynItem(kind, raw) {
+  if (!raw || (kind !== 'gift' && kind !== 'song')) return null;
+  const at = Number(raw.at) || Number(raw.created_at) * 1000 || Date.now();
+  const id = String(raw.id != null ? raw.id : (raw.requestId || raw.request_id || ('t' + at)));
+  const sender = String(raw.sender || '现场观众').slice(0, 40);
+  const message = String(raw.message || '').slice(0, 120);
+  if (kind === 'gift') {
+    const giftName = String(raw.giftName || raw.name || raw.giftId || '礼物').slice(0, 40);
+    const count = Math.max(1, Number(raw.count) || 1);
+    return {
+      key: 'gift:' + id, kind, id, sender, giftName, count, message, at,
+      main: sender + ' 送出「' + giftName + '」' + (count > 1 ? ' ×' + count : ''),
+      fresh: Date.now() - at < 15000
+    };
+  }
+  const title = String(raw.title || raw.songName || '现场点歌').slice(0, 60);
+  return {
+    key: 'song:' + id, kind, id, sender, title, message, at,
+    main: sender + ' 点歌《' + title + '》',
+    fresh: Date.now() - at < 15000
+  };
+}
+
+function upsertStageDynItem(item) {
+  if (!item) return false;
+  const idx = stageDynFeed.findIndex(x => x.key === item.key);
+  if (idx >= 0) {
+    stageDynFeed[idx] = Object.assign({}, stageDynFeed[idx], item, { fresh: stageDynFeed[idx].fresh || item.fresh });
+    return false;
+  }
+  stageDynFeed.unshift(item);
+  if (stageDynFeed.length > STAGE_DYN_MAX) stageDynFeed.length = STAGE_DYN_MAX;
+  stageDynLastAddedAt = Date.now();
+  return true;
+}
+
+function ingestStageDynItems(items) {
+  let added = false;
+  for (const it of Array.isArray(items) ? items : []) {
+    const kind = it && (it.kind === 'gift' || it.kind === 'song') ? it.kind : '';
+    if (!kind) continue;
+    const item = normalizeStageDynItem(kind, it);
+    if (upsertStageDynItem(item)) added = true;
+  }
+  if (added || stageDynPanelOpen) renderStageDynPanel();
+}
+
+function ingestStageGiftState(gs) {
+  const q = gs && Array.isArray(gs.queue) ? gs.queue : [];
+  if (!q.length) return;
+  const mapped = q.map(g => normalizeStageDynItem('gift', g)).filter(Boolean);
+  let added = false;
+  for (const item of mapped) if (upsertStageDynItem(item)) added = true;
+  if (added) renderStageDynPanel();
+}
+
+function ingestStageSongState(rs) {
+  if (!rs) return;
+  const list = [];
+  if (rs.now) list.push(rs.now);
+  if (Array.isArray(rs.queue)) list.push(...rs.queue.filter(x => x && (!rs.now || String(x.id) !== String(rs.now.id))));
+  if (!list.length) return;
+  let added = false;
+  for (const r of list) {
+    const item = normalizeStageDynItem('song', r);
+    if (upsertStageDynItem(item)) added = true;
+  }
+  if (added) renderStageDynPanel();
+}
+
+function renderStageDynPanel() {
+  const panel = $('stageDynPanel');
+  if (!panel) return;
+  const box = $('stageDynList');
+  const sub = $('stageDynSub');
+  if (!box) return;
+  const list = stageDynFeed.slice().sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  if (sub) sub.textContent = list.length ? ('礼物与点歌 · 共 ' + list.length + ' 条') : '礼物与点歌';
+  if (!list.length) {
+    box.innerHTML = '<div class="stageDynEmpty">暂无礼物 / 点歌动态</div>';
+    return;
+  }
+  const now = Date.now();
+  box.innerHTML = list.slice(0, 8).map(item => {
+    const fresh = item.fresh || (now - (Number(item.at) || 0) < 15000);
+    const icon = item.kind === 'gift' ? '🎁' : '🎵';
+    const meta = [];
+    if (item.message) meta.push(item.kind === 'gift' ? ('留言：' + item.message) : ('留言：“' + item.message + '”'));
+    if (item.kind === 'song') meta.push('正在演唱 / 排队中');
+    return '<div class="stageDynItem' + (fresh ? ' is-fresh' : '') + '">'
+      + '<span class="stageDynIcon">' + icon + '</span>'
+      + '<div class="stageDynBody"><div class="stageDynMain">' + esc(item.main || '') + '</div>'
+      + (meta.length ? '<div class="stageDynMeta">' + esc(meta.join(' · ')) + '</div>' : '')
+      + '</div><span class="stageDynTime">' + esc(stageDynFmtTime(item.at)) + '</span></div>';
+  }).join('');
+}
+
+function syncStageDynAvailability() {
+  const ok = !stageEmbed && !(settings && settings.portrait && settings.portrait.enabled);
+  const btn = $('btnDynToggle');
+  const panel = $('stageDynPanel');
+  if (!ok) stageDynPanelOpen = false;
+  if (btn) {
+    btn.hidden = !ok;
+    btn.classList.toggle('on', !!(ok && stageDynPanelOpen));
+    btn.textContent = '动态 · ' + (ok && stageDynPanelOpen ? '开' : '关');
+  }
+  if (panel) panel.hidden = !(ok && stageDynPanelOpen);
+  if (ok && stageDynPanelOpen) renderStageDynPanel();
+}
+
+function toggleStageDynPanel() {
+  if (stageEmbed || (settings && settings.portrait && settings.portrait.enabled)) return;
+  stageDynPanelOpen = !stageDynPanelOpen;
+  syncStageDynAvailability();
 }
 
 let screenTrackSig = '';
@@ -3221,7 +3364,7 @@ if (new URLSearchParams(location.search).get('panel') === '1') {
   setTimeout(() => toggleStylePanel(true), 200);
 }
 loadFontOptions().then(syncPanel).catch(() => {});
-['btnWarmToggle','btnBlessToggle','btnAlbumToggle','btnGiftToggle','btnSongToggle','btnTickerToggle','btnDjToggle'].forEach(id => {
+['btnWarmToggle','btnBlessToggle','btnAlbumToggle','btnGiftToggle','btnSongToggle','btnTickerToggle','btnDjToggle','btnDynToggle'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('click', () => {
@@ -3232,6 +3375,7 @@ loadFontOptions().then(syncPanel).catch(() => {});
     else if (id === 'btnSongToggle') onStageInteractToggle('song');
     else if (id === 'btnTickerToggle') onStageTickerToggle();
     else if (id === 'btnDjToggle') onStageDjToggle();
+    else if (id === 'btnDynToggle') toggleStageDynPanel();
   });
 });
 loadDjProfile();

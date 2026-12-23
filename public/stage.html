@@ -7,7 +7,7 @@
 <script>try{if(/[?&]embed=1(?:&|$)/.test(location.search))document.documentElement.classList.add('stage-embed');}catch(e){}</script>
 <link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
 <link rel="stylesheet" href="/fonts/fonts.css" />
-<link rel="stylesheet" href="/stage.css?v=20261223a" />
+<link rel="stylesheet" href="/stage.css?v=20261223b" />
 </head>
 <body>
 <div id="stage" class="stage">
@@ -74,6 +74,11 @@
     <div class="srTag" id="songRequestTag">观众点歌</div>
     <div class="srTitle" id="songRequestTitle"></div>
     <div class="srMeta" id="songRequestMeta"></div>
+  </div>
+
+  <div class="stageDynPanel" id="stageDynPanel" hidden>
+    <div class="stageDynHead"><b>现场动态</b><span id="stageDynSub">礼物与点歌</span></div>
+    <div class="stageDynList" id="stageDynList"></div>
   </div>
 
   <div class="status" id="status">
@@ -339,6 +344,7 @@
     <button id="btnAlbumToggle" class="stageSwitch" type="button" title="相册：播放 / 隐藏">相册</button>
     <button id="btnGiftToggle" class="stageSwitch" type="button" title="礼物开关：同步云端定价开关">礼物 · 开</button>
     <button id="btnSongToggle" class="stageSwitch" type="button" title="点歌开关：同步云端定价开关">点歌 · 开</button>
+    <button id="btnDynToggle" class="stageSwitch" type="button" title="现场动态：显示 / 隐藏礼物和点歌动态" hidden>动态 · 关</button>
     <button id="btnTickerToggle" class="stageSwitch" type="button" title="顶部跑马灯：开启 / 关闭">跑马灯 · 开</button>
     <button id="btnDjToggle" class="stageSwitch" type="button" title="DJ 形象卡片：显示 / 隐藏">DJ 形象 · 关</button>
     <span class="sep"></span>
@@ -389,7 +395,7 @@
 <script src="/stage-control-priority.js?v=20261227a"></script>
 <script src="/live-playhead.js?v=20261228a"></script>
 <script src="/perf-guard.js?v=20261229b"></script>
-<script src="/stage.js?v=20261231f"></script>
+<script src="/stage.js?v=20261231g"></script>
 <script src="/brand.js?v=20261222a"></script>
 </body>
 </html>

@@ -3133,6 +3133,7 @@ let __djNotifyQueue = [];
 let __djNotifyCurrent = null;
 let __djNotifyTimer = null;
 function enqueueDjNotify(items) {
+  try { ingestHomeDynItems(items); } catch {}
   for (const it of items || []) if (it && (it.kind === 'gift' || it.kind === 'song')) __djNotifyQueue.push(it);
   if (!__djNotifyCurrent) nextDjNotify();
 }
@@ -3171,6 +3172,257 @@ function nextDjNotify() {
     __djNotifyTimer = setTimeout(() => { nextDjNotify(); }, 360);
   }, 10000);
 }
+
+/* ---------- 首页顶部现场动态显示窗（仅工作台；大屏/第二屏独立展示） ---------- */
+let homeDynFeed = [];
+let homeDynIndex = 0;
+let homeDynRotateTimer = null;
+let homeDynModalBound = false;
+const HOME_DYN_MAX = 80;
+
+function homeDynFmtTime(at) {
+  const ts = Number(at) || 0;
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2, '0');
+  const now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  return sameDay ? (p(d.getHours()) + ':' + p(d.getMinutes())) : (p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()));
+}
+
+function normalizeHomeDynItem(kind, raw) {
+  if (!raw || (kind !== 'gift' && kind !== 'song')) return null;
+  const at = Number(raw.at) || Number(raw.created_at) * 1000 || Date.now();
+  const idRaw = raw.id != null ? raw.id : (raw.requestId || raw.request_id || raw.songKey || raw.song_key || '');
+  const sender = String(raw.sender || '现场观众').slice(0, 40);
+  const message = String(raw.message || '').slice(0, 160);
+  if (kind === 'gift') {
+    const giftName = String(raw.giftName || raw.name || raw.giftId || '礼物').slice(0, 40);
+    const count = Math.max(1, Number(raw.count) || 1);
+    const id = String(idRaw !== '' ? idRaw : (sender + '|' + giftName + '|' + at));
+    return { key: 'gift:' + id, kind, id, sender, giftName, count, message, at };
+  }
+  const title = String(raw.title || raw.songName || '未命名歌曲').slice(0, 60);
+  const id = String(idRaw !== '' ? idRaw : (sender + '|' + title + '|' + at));
+  return { key: 'song:' + id, kind, id, sender, title, message, at };
+}
+
+function homeDynMain(it) {
+  if (!it) return '';
+  if (it.kind === 'gift') return (it.sender || '现场观众') + ' 送出「' + (it.giftName || '礼物') + '」' + (Number(it.count) > 1 ? ' ×' + Number(it.count) : '');
+  return (it.sender || '现场观众') + ' 点歌《' + (it.title || '未命名歌曲') + '》';
+}
+
+function homeDynLine(it) {
+  if (!it) return '';
+  const prefix = it.kind === 'gift' ? '🎁 ' : '🎵 ';
+  return prefix + homeDynMain(it) + (it.message ? ' · ' + it.message : '');
+}
+
+function homeDynSorted() {
+  return homeDynFeed.slice().sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+}
+
+function upsertHomeDynItem(item) {
+  if (!item) return false;
+  const idx = homeDynFeed.findIndex(x => x.key === item.key);
+  if (idx >= 0) {
+    homeDynFeed[idx] = Object.assign({}, homeDynFeed[idx], item);
+    return false;
+  }
+  homeDynFeed.unshift(item);
+  if (homeDynFeed.length > HOME_DYN_MAX) homeDynFeed.length = HOME_DYN_MAX;
+  homeDynIndex = 0;
+  return true;
+}
+
+function renderHomeDynWindow() {
+  const text = $('homeDynText'), count = $('homeDynCount');
+  if (!text) return;
+  const list = homeDynSorted();
+  if (count) count.textContent = list.length ? (list.length + ' 条') : '0 条';
+  if (!list.length) { text.textContent = '暂无礼物 / 点歌动态'; return; }
+  if (homeDynIndex >= list.length) homeDynIndex = 0;
+  text.textContent = homeDynLine(list[homeDynIndex]);
+}
+
+function renderHomeDynModal() {
+  const box = $('homeDynList'), sub = $('homeDynModalSub');
+  if (!box) return;
+  const list = homeDynSorted();
+  if (sub) sub.textContent = list.length ? ('礼物与点歌动态 · 共 ' + list.length + ' 条') : '礼物与点歌动态';
+  if (!list.length) {
+    box.innerHTML = '<div class="homeDynEmpty">暂无礼物 / 点歌动态</div>';
+    return;
+  }
+  const now = Date.now();
+  box.innerHTML = list.map(it => {
+    const fresh = now - (Number(it.at) || 0) < 15000;
+    const icon = it.kind === 'gift' ? '🎁' : '🎵';
+    const meta = it.message ? (it.kind === 'gift' ? ('留言：' + it.message) : ('留言：“' + it.message + '”')) : '';
+    return '<div class="homeDynItem' + (fresh ? ' is-fresh' : '') + '">'
+      + '<span class="homeDynItemIcon">' + icon + '</span>'
+      + '<div class="homeDynItemBody"><div class="homeDynItemMain">' + esc(homeDynMain(it)) + '</div>'
+      + (meta ? '<div class="homeDynItemMeta">' + esc(meta) + '</div>' : '')
+      + '</div><span class="homeDynItemTime">' + esc(homeDynFmtTime(it.at)) + '</span></div>';
+  }).join('');
+}
+
+function ingestHomeDynItems(items) {
+  let added = false;
+  for (const it of Array.isArray(items) ? items : []) {
+    const kind = it && (it.kind === 'gift' || it.kind === 'song') ? it.kind : '';
+    if (!kind) continue;
+    if (upsertHomeDynItem(normalizeHomeDynItem(kind, it))) added = true;
+  }
+  if (added) renderHomeDynWindow();
+  if (!$('homeDynModal')?.hidden) renderHomeDynModal();
+}
+
+function syncHomeDynamicsFromScreen(scr) {
+  if (!scr) return;
+  const gifts = scr.gifts && Array.isArray(scr.gifts.queue) ? scr.gifts.queue : [];
+  const requests = [];
+  const sr = scr.songRequests || {};
+  if (sr.now) requests.push(sr.now);
+  if (Array.isArray(sr.queue)) {
+    for (const r of sr.queue) {
+      if (!r) continue;
+      if (sr.now && String(r.id) === String(sr.now.id)) continue;
+      requests.push(r);
+    }
+  }
+  if (!gifts.length && !requests.length) return;
+  let added = false;
+  for (const g of gifts) if (upsertHomeDynItem(normalizeHomeDynItem('gift', g))) added = true;
+  for (const r of requests) if (upsertHomeDynItem(normalizeHomeDynItem('song', r))) added = true;
+  if (added) renderHomeDynWindow();
+  if (!$('homeDynModal')?.hidden) renderHomeDynModal();
+}
+
+function openHomeDynModal() {
+  const modal = $('homeDynModal');
+  if (!modal) return;
+  renderHomeDynModal();
+  modal.hidden = false;
+}
+
+function closeHomeDynModal() {
+  const modal = $('homeDynModal');
+  if (modal) modal.hidden = true;
+}
+
+function initHomeDynamics() {
+  const win = $('homeDynWindow');
+  if (win && !win.dataset.bound) {
+    win.dataset.bound = '1';
+    win.addEventListener('click', openHomeDynModal);
+    win.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHomeDynModal(); }
+    });
+  }
+  if (!homeDynModalBound) {
+    homeDynModalBound = true;
+    const modal = $('homeDynModal');
+    if (modal) {
+      modal.addEventListener('click', e => { if (e.target === modal) closeHomeDynModal(); });
+    }
+    const close = $('homeDynClose');
+    if (close) close.addEventListener('click', closeHomeDynModal);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeHomeDynModal();
+    });
+  }
+  if (!homeDynRotateTimer) {
+    homeDynRotateTimer = setInterval(() => {
+      if (document.hidden) return;
+      const list = homeDynSorted();
+      if (list.length <= 1) return;
+      homeDynIndex = (homeDynIndex + 1) % list.length;
+      renderHomeDynWindow();
+    }, 3200);
+  }
+  renderHomeDynWindow();
+}
+
+/* ---------- 首页活动弹窗（后台配置图片 / 按钮文本 / 软件内跳转页面） ---------- */
+let activityPopupData = null;
+let activityPopupLoaded = false;
+let activityPopupBound = false;
+
+function closeActivityPopup() {
+  const modal = $('activityPopupModal');
+  if (modal) modal.hidden = true;
+}
+
+function openActivityPopupLink(link) {
+  const href = String(link || '').trim();
+  if (!href) return;
+  closeActivityPopup();
+  if (/^https?:\/\//i.test(href)) {
+    try { window.open(href, '_blank', 'noopener'); } catch { location.href = href; }
+    return;
+  }
+  if (typeof window.yinshuOpenView === 'function') {
+    try { window.yinshuOpenView(href); return; } catch {}
+  }
+  location.href = href;
+}
+
+function initActivityPopup() {
+  if (activityPopupBound) return;
+  activityPopupBound = true;
+  const modal = $('activityPopupModal');
+  if (modal) {
+    modal.addEventListener('click', e => { if (e.target === modal) closeActivityPopup(); });
+  }
+  const close = $('activityPopupClose');
+  if (close) close.addEventListener('click', closeActivityPopup);
+  const btn = $('activityPopupBtn');
+  if (btn) btn.addEventListener('click', () => openActivityPopupLink(activityPopupData && activityPopupData.link));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeActivityPopup();
+  });
+}
+
+async function loadActivityPopup() {
+  if (activityPopupLoaded) return;
+  activityPopupLoaded = true;
+  try {
+    const r = await api('/api/activity/popup');
+    const a = r && r.ok && r.activity ? r.activity : null;
+    if (!a || !a.enabled) return;
+    const title = String(a.title || '').trim() || '限时活动';
+    const image = String(a.image || '').trim();
+    const buttonText = String(a.buttonText || '').trim() || '立即参与';
+    const link = String(a.link || '').trim() || '/invite.html';
+    // 启用但没有任何活动内容时不打扰用户
+    if (!image && !String(a.title || '').trim()) return;
+    activityPopupData = { title, image, buttonText, link };
+    const titleEl = $('activityPopupTitle');
+    if (titleEl) { titleEl.textContent = title; titleEl.hidden = false; }
+    const wrap = $('activityPopupImgWrap');
+    const img = $('activityPopupImage');
+    if (image) {
+      if (img) { img.src = image; img.alt = title; }
+      if (wrap) wrap.hidden = false;
+    } else {
+      if (img) img.removeAttribute('src');
+      if (wrap) wrap.hidden = true;
+    }
+    const desc = $('activityPopupDesc');
+    if (desc) {
+      desc.textContent = image ? '' : '点击下方按钮立即参与活动';
+      desc.hidden = !!image;
+    }
+    const btn = $('activityPopupBtn');
+    if (btn) btn.textContent = buttonText;
+    const modal = $('activityPopupModal');
+    if (modal) modal.hidden = false;
+  } catch {}
+}
+
 /* ---------- 「没找到这首歌的音频文件」提示：顶栏「正在播放」后面那条可点击徽标 ---------- */
 function syncNoFileHintTop() {
   const btn = $('noFileHintTop');
@@ -3839,6 +4091,7 @@ function applyScreenState(raw, opts) {
     }
   }
   updateScreenChips();
+  try { syncHomeDynamicsFromScreen(screenState); } catch {}
 }
 
 function setInteractTab(name) {
@@ -7113,6 +7366,8 @@ document.addEventListener('visibilitychange', () => {
 });
 try { initSchemeFeature(); } catch (e) { console.warn('scheme init', e); }
 try { refreshSupportUi(); } catch {}
+try { initHomeDynamics(); } catch (e) { console.warn('home dynamics init', e); }
+try { initActivityPopup(); loadActivityPopup(); } catch (e) { console.warn('activity popup init', e); }
 
 /* ---------- 演出总结 ---------- */
 let performanceState = null;

@@ -7,7 +7,7 @@
 <title>音术 Super DJ Mix · 现场首页</title>
 <link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
 <link rel="stylesheet" href="/fonts/fonts.css" />
-<link rel="stylesheet" href="/home.css?v=20261231f" />
+<link rel="stylesheet" href="/home.css?v=20261231g" />
 <link rel="stylesheet" href="/theme.css?v=20261219a" />
 <link rel="stylesheet" href="/track-sync.css?v=20261224d" />
 <link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
@@ -59,6 +59,13 @@
   </aside>
 
   <main class="homeMain">
+    <section class="homeDynWindow" id="homeDynWindow" role="button" tabindex="0" title="点击查看全部礼物与点歌动态">
+      <span class="homeDynTag"><span class="homeDynDot" aria-hidden="true"></span>现场动态</span>
+      <span class="homeDynText" id="homeDynText">暂无礼物 / 点歌动态</span>
+      <span class="homeDynCount" id="homeDynCount">0 条</span>
+      <span class="homeDynMore">查看全部 ›</span>
+    </section>
+
     <header class="liveHead">
       <h1>音术 Super DJ Mix · 现场</h1>
       <p>Serato 现场免费 · 已有歌词直接显示 · 缺歌词时开启 AI 识别</p>
@@ -1013,6 +1020,27 @@
   </div>
 </div>
 
+<div class="accountModal homeDynModal" id="homeDynModal" hidden>
+  <div class="accountBox homeDynBox">
+    <div class="accountHead">
+      <b>现场动态</b>
+      <button type="button" id="homeDynClose">关闭</button>
+    </div>
+    <div class="homeDynModalSub" id="homeDynModalSub">礼物与点歌动态</div>
+    <div class="homeDynList" id="homeDynList"></div>
+  </div>
+</div>
+
+<div class="accountModal activityPopupModal" id="activityPopupModal" hidden>
+  <div class="activityPopupBox" role="dialog" aria-modal="true" aria-labelledby="activityPopupTitle">
+    <button type="button" class="activityPopupClose" id="activityPopupClose" aria-label="关闭活动弹窗">×</button>
+    <div class="activityPopupTitle" id="activityPopupTitle"></div>
+    <div class="activityPopupImgWrap" id="activityPopupImgWrap"><img id="activityPopupImage" alt="活动图片" /></div>
+    <div class="activityPopupDesc" id="activityPopupDesc"></div>
+    <button type="button" class="activityPopupBtn" id="activityPopupBtn">立即参与</button>
+  </div>
+</div>
+
 <div class="accountModal" id="accountModal" hidden>
   <div class="accountBox">
     <div class="accountHead">
@@ -1139,7 +1167,7 @@
 <script src="/live-playhead.js?v=20261228a"></script>
 <script src="/perf-guard.js?v=20261229b"></script>
 <script src="/log-export.js?v=20261227a"></script>
-<script src="/home.js?v=20261231g"></script>
+<script src="/home.js?v=20261231h"></script>
 <script src="/live-health-center.js?v=20261231d"></script>
 <script src="/lyrics-review.js?v=20261231d"></script>
 <script src="/control-center.js?v=20261231d"></script>
