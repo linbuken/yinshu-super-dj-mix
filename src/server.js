@@ -278,21 +278,22 @@ function summarizeIncome(items, pricing) {
     const amt = Math.max(0, Number(it.amount) || 0);
     gross += amt;
     const rate = rateFor(it.kind);
-    const dj = Math.round(amt * rate * 100) / 100;
+    const dj = it.hostAmount != null ? Math.round(Math.max(0, Number(it.hostAmount) || 0) * 100) / 100 : Math.round(amt * rate * 100) / 100;
     if (it.kind === 'song') { songGross += amt; songCount++; songDj += dj; } else { giftGross += amt; giftCount++; giftDj += dj; }
     djTotal += dj;
-    platformTotal += Math.round((amt - dj) * 100) / 100;
+    platformTotal += it.platformShare != null ? Math.max(0, Number(it.platformShare) || 0) : Math.round((amt - dj) * 100) / 100;
   }
   return {
     items: (Array.isArray(items) ? items : []).slice(-200).reverse().map(it => {
       const amt = Math.max(0, Number(it.amount) || 0);
       const rate = rateFor(it.kind);
-      const dj = Math.round(amt * rate * 100) / 100;
+      const dj = it.hostAmount != null ? Math.round(Math.max(0, Number(it.hostAmount) || 0) * 100) / 100 : Math.round(amt * rate * 100) / 100;
       return {
         ...it,
         djShare: dj,
-        platformShare: Math.round((amt - dj) * 100) / 100,
-        revenueSharePct: it.kind === 'song' ? songShare : giftShare
+        hostAmount: dj,
+        platformShare: it.platformShare != null ? Math.round((Number(it.platformShare) || 0) * 100) / 100 : Math.round((amt - dj) * 100) / 100,
+        revenueSharePct: it.revenueSharePct != null ? Number(it.revenueSharePct) : (it.kind === 'song' ? songShare : giftShare)
       };
     }),
     totals: {
@@ -5492,7 +5493,41 @@ async function handle(req, res, settings) {
   /* ── 礼物/点歌收入流水（本地记账，用于订单页统计与 DJ 结算） ── */
   if (req.method === 'GET' && p === '/api/interaction/income') {
     const pr = await syncPricingFromCloud(url.searchParams.get('refresh') === '1');
-    const income = readInteractionIncome();
+    const local = readInteractionIncome();
+    let items = local;
+    if (cloudReady()) {
+      try {
+        const cloudRes = await cloud.request('GET', 'yinshu/event/host/income', { query: { limit: 200 } });
+        const cloudItems = Array.isArray(cloudRes && cloudRes.items) ? cloudRes.items : [];
+        if (cloudItems.length) {
+          const map = new Map();
+          for (const it of local) {
+            const key = String(it.key || ((it.kind || 'gift') + ':' + (it.refId || '')));
+            map.set(key, { ...it, key });
+          }
+          for (const it of cloudItems) {
+            const key = String(it.key || ((it.kind || 'gift') + ':' + (it.id || '')));
+            const prev = map.get(key) || {};
+            map.set(key, {
+              ...prev,
+              ...it,
+              key,
+              refId: String(it.id != null ? it.id : (prev.refId || '')),
+              amount: Number(it.payAmount != null ? it.payAmount : it.amount) || 0,
+              hostAmount: Number(it.hostAmount != null ? it.hostAmount : it.djShare) || 0,
+              platformShare: Number(it.platformShare != null ? it.platformShare : it.platformAmount) || 0,
+              revenueSharePct: Number(it.platformPct != null ? it.platformPct : it.revenueSharePct) || 0,
+              at: Number(it.at) || Number(prev.at) || Date.now(),
+              currency: it.currency || pr.currency || '¥'
+            });
+          }
+          items = Array.from(map.values()).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+        }
+      } catch (e) {
+        console.warn('[income] 云端订单读取失败，使用本地记账：', e.message);
+      }
+    }
+    const income = { version: 1, items };
     return json(res, 200, { ok: true, pricing: pr, ...summarizeIncome(income, pr) });
   }
 
@@ -6669,7 +6704,21 @@ async function handle(req, res, settings) {
           const isRecharge = o.biz_type === 'credit' || o.biz_type === 'recharge';
           const category = isRecharge ? '充值' : o.biz_type === 'cast' ? '投屏设备' : o.biz_type === 'material' ? '素材' : '其他';
           const stMap = { pending: '待支付', paid: '已支付', fulfilled: '已完成', cancelled: '已取消' };
-          const credits = Number(meta.credits) || 0;
+          const credits = Number(meta.credits) || ((Number(meta.base_credits) || 0) + (Number(meta.bonus_credits) || 0));
+          let receivedText = '';
+          if (isRecharge) {
+            receivedText = credits > 0 ? (credits + ' 积分') : '';
+          } else if (o.biz_type === 'cast') {
+            const days = Number(meta.days) || 0;
+            const parts = [];
+            if (days > 0) parts.push(days + ' 天投屏授权');
+            if (credits > 0) parts.push('积分抵扣 ' + credits);
+            receivedText = parts.join(' · ');
+          } else if (o.biz_type === 'material') {
+            receivedText = '素材使用权益';
+          }
+          const payAmount = Number(o.amount) || 0;
+          const payAmountText = payAmount > 0 ? ('支付金额 ¥' + payAmount.toFixed(2)) : (credits > 0 ? ('积分抵扣 ' + credits) : '');
           return {
             id: o.order_num || String(o.id || ''),
             orderNo: o.order_num || '',
@@ -6678,6 +6727,9 @@ async function handle(req, res, settings) {
             note: meta.title || (isRecharge ? '积分充值' : (o.biz_id || '')),
             amount: isRecharge ? (Number(o.amount) || 0) : -(credits || (Number(o.amount) || 0)),
             unit: isRecharge ? '元' : '积分',
+            payAmount,
+            payAmountText,
+            receivedText,
             balance: 0,
             at: (Number(o.created_at) || 0) * 1000,
             status: stMap[o.status] || o.status || '已完成',
@@ -7553,12 +7605,16 @@ async function handle(req, res, settings) {
       try { sseBroadcast('gifts', { updatedAt: Date.now() }); } catch {}
       invalidateHostStateCache();
       const payload = cloudHostPayload(d);
-      // 记录礼物收入（按本地定价；同一礼物队列条目只记一次）
+      // 记录礼物收入（优先使用云端下单时快照：支付金额 / 平台扣点 / 实际到账；同一队列条目只记一次）
       try {
         const pricing = await syncPricingFromCloud();
-        const item = (payload.catalog || []).find(g => String(g.id) === giftId || giftKeyOf(g) === giftId);
+        const settled = d && d.settledGift ? d.settledGift : null;
+        const item = settled || (payload.catalog || []).find(g => String(g.id) === giftId || giftKeyOf(g) === giftId);
         const gkey = item ? giftKeyOf(item) : giftId;
-        const amount = Number(pricing.giftPrices[gkey]) || 0;
+        const amount = Number(settled && settled.payAmount) || Number(pricing.giftPrices[gkey]) || 0;
+        const hostAmount = settled && settled.hostAmount != null ? Number(settled.hostAmount) : null;
+        const platformShare = settled && settled.platformAmount != null ? Number(settled.platformAmount) : null;
+        const platformPct = settled && settled.platformPct != null ? Number(settled.platformPct) : null;
         const key = 'gift:' + giftId;
         const exists = readInteractionIncome().some(x => x.key === key);
         if (amount > 0 && !exists) {
@@ -7566,7 +7622,9 @@ async function handle(req, res, settings) {
             key, kind: 'gift', refId: giftId, giftId: gkey,
             name: (item && (item.giftName || item.name)) || gkey,
             sender: (item && item.sender) || '现场观众',
-            amount, at: Date.now(), currency: pricing.currency
+            amount, hostAmount, platformShare, revenueSharePct: platformPct,
+            count: Number(settled && settled.count) || 1,
+            at: Date.now(), currency: pricing.currency
           });
         }
       } catch (e) { console.warn('[income] 礼物记账失败：', e.message); }
@@ -7656,17 +7714,22 @@ async function handle(req, res, settings) {
       try {
         if (String(body.action || '') === 'accept' && body.id) {
           const pricing = await syncPricingFromCloud();
-          const amount = Number(pricing.songPrice) || 0;
           const key = 'song:' + String(body.id);
           const exists = readInteractionIncome().some(x => x.key === key);
-          const req = (d.item ? adaptCloudRequest(d.item, localMap) : null) || items.find(x => String(x.id) === String(body.id));
+          const rawItem = d && d.item ? d.item : null;
+          const req = (rawItem ? adaptCloudRequest(rawItem, localMap) : null) || items.find(x => String(x.id) === String(body.id));
+          const amount = Number(rawItem && rawItem.payAmount) || Number(pricing.songPrice) || 0;
+          const hostAmount = rawItem && rawItem.hostAmount != null ? Number(rawItem.hostAmount) : null;
+          const platformShare = rawItem && rawItem.platformAmount != null ? Number(rawItem.platformAmount) : null;
+          const platformPct = rawItem && rawItem.platformPct != null ? Number(rawItem.platformPct) : null;
           if (amount > 0 && !exists && req) {
             appendInteractionIncome({
               key, kind: 'song', refId: String(body.id),
               songKey: req.songKey || req.songId || '',
               name: req.title || '点歌',
               sender: req.sender || '现场观众',
-              amount, at: Date.now(), currency: pricing.currency
+              amount, hostAmount, platformShare, revenueSharePct: platformPct,
+              at: Date.now(), currency: pricing.currency
             });
           }
         }

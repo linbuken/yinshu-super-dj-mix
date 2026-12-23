@@ -7955,10 +7955,10 @@ function drawInvitePoster(code, rateText) {
   ctx.strokeStyle = 'rgba(196,166,255,.5)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = '#b9a6ff';
   ctx.font = 'bold 30px "Microsoft YaHei", "PingFang SC", sans-serif';
-  ctx.fillText('好友充值到账 · 奖励最高', 88, 452);
+  ctx.fillText('在线互动，', 88, 452);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 80px "Microsoft YaHei", "PingFang SC", sans-serif';
-  ctx.fillText(rateText || '5%', 88, 530);
+  ctx.font = 'bold 54px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('收入最高增长200%', 88, 530);
   // 邀请码卡
   ctx.fillStyle = 'rgba(9,13,36,.72)';
   ctx.beginPath();
@@ -7973,12 +7973,13 @@ function drawInvitePoster(code, rateText) {
   ctx.fillText(code || '------', 88, 720);
   // 步骤
   ctx.fillStyle = 'rgba(230,238,255,.9)';
-  ctx.font = '27px "Microsoft YaHei", "PingFang SC", sans-serif';
-  ctx.fillText('① 好友下载音术  ② 注册填邀请码  ③ 充值到账自动返积分', 58, 834);
+  ctx.font = '26px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText('① 好友下载音术   ② 注册填邀请码', 58, 824);
+  ctx.fillText('③ 开始音术之旅', 58, 866);
   // 底部
   ctx.fillStyle = 'rgba(255,255,255,.45)';
   ctx.font = '24px "Microsoft YaHei", "PingFang SC", sans-serif';
-  ctx.fillText('音术 Super DJ Mix  ·  邀请多得多得', 58, 904);
+  ctx.fillText('音术 Super DJ Mix  ·  快和我一起共用音术吧', 58, 916);
   try { img.src = canvas.toDataURL('image/png'); } catch {}
 }
 async function openInvitePromo() {
@@ -7998,11 +7999,11 @@ async function openInvitePromo() {
     rateText = String(inv.reward_rate_text || ((Number(inv.reward_rate) || 0) + '%'));
     if (codeEl) codeEl.textContent = code || '------';
     drawInvitePoster(code, rateText);
-    if (statusEl) statusEl.textContent = code ? ('当前奖励比例：' + rateText + ' · 已生成专属海报，可直接发给好友') : '未获取到邀请码，请先登录云端账号';
+    if (statusEl) statusEl.textContent = code ? ('在线互动，收入最高增长200% · 已生成专属海报，可直接发给好友') : '未获取到邀请码，请先登录云端账号';
   } catch (e) {
     if (codeEl) codeEl.textContent = '------';
     drawInvitePoster('', '');
-    if (statusEl) statusEl.textContent = '登录云端账号后自动生成你的专属邀请码与奖励比例';
+    if (statusEl) statusEl.textContent = '登录云端账号后自动生成你的专属海报与邀请码';
   }
 }
 {
