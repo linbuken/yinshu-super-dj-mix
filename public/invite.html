@@ -71,6 +71,7 @@
       </div>
       <div class="pageActions">
         <button class="btn" id="invRefresh" type="button">刷新数据</button>
+        <a class="btn primary" href="/orders.html">去提现</a>
         <a class="btn" href="/live.html">返回首页</a>
       </div>
     </header>
@@ -176,10 +177,11 @@
     if ($('invRecharge')) $('invRecharge').textContent = money(data.total_recharge_amount);
     if ($('invReward')) $('invReward').textContent = money(data.total_reward_amount);
     var rateText = data.reward_rate_text || ((Number(data.reward_rate) || 0) + '%');
-    if ($('invRewardHint')) $('invRewardHint').textContent = '当前奖励比例 ' + rateText;
+    if ($('invRewardHint')) $('invRewardHint').textContent = '当前奖励比例 ' + rateText + ' · 已合并计入可提现收入';
     if ($('invRule')) {
       $('invRule').innerHTML = '当前邀请奖励比例：<b>' + SP.esc(rateText) + '</b> · 好友在本地端注册时填写你的邀请码即绑定；' +
-        '好友每笔充值订单完成履约后，按<b>充值金额 × ' + SP.esc(rateText) + '</b> 计入你的邀请奖励。' +
+        '好友每笔充值订单完成履约后，按<b>充值金额 × ' + SP.esc(rateText) + '</b> 计入你的邀请奖励，' +
+        '奖励金额会自动合并到礼物和点歌收入中，可在<b>订单管理 → 提现</b>一并提现。' +
         '没有邀请码的用户可联系客服获取，系统级邀请码注册不绑定具体 DJ。';
     }
     renderInvitees(data.invitees || []);

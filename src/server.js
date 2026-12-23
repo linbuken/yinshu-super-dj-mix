@@ -271,12 +271,19 @@ function summarizeIncome(items, pricing) {
   const giftRate = Math.min(1, Math.max(0, 1 - giftShare / 100));
   const songRate = Math.min(1, Math.max(0, 1 - songShare / 100));
   const rateFor = kind => (kind === 'song' ? songRate : giftRate);
-  let gross = 0, giftGross = 0, songGross = 0, djTotal = 0, platformTotal = 0;
+  let gross = 0, giftGross = 0, songGross = 0, inviteReward = 0, djTotal = 0, platformTotal = 0;
   let giftDj = 0, songDj = 0;
-  let giftCount = 0, songCount = 0;
+  let giftCount = 0, songCount = 0, inviteCount = 0;
   for (const it of Array.isArray(items) ? items : []) {
     const amt = Math.max(0, Number(it.amount) || 0);
     gross += amt;
+    if (it.kind === 'invite_reward') {
+      const dj = it.hostAmount != null ? Math.round(Math.max(0, Number(it.hostAmount) || 0) * 100) / 100 : Math.round(amt * 100) / 100;
+      inviteReward += dj;
+      inviteCount++;
+      djTotal += dj;
+      continue;
+    }
     const rate = rateFor(it.kind);
     const dj = it.hostAmount != null ? Math.round(Math.max(0, Number(it.hostAmount) || 0) * 100) / 100 : Math.round(amt * rate * 100) / 100;
     if (it.kind === 'song') { songGross += amt; songCount++; songDj += dj; } else { giftGross += amt; giftCount++; giftDj += dj; }
@@ -286,6 +293,10 @@ function summarizeIncome(items, pricing) {
   return {
     items: (Array.isArray(items) ? items : []).slice(-200).reverse().map(it => {
       const amt = Math.max(0, Number(it.amount) || 0);
+      if (it.kind === 'invite_reward') {
+        const dj = it.hostAmount != null ? Math.round(Math.max(0, Number(it.hostAmount) || 0) * 100) / 100 : Math.round(amt * 100) / 100;
+        return { ...it, djShare: dj, hostAmount: dj, platformShare: 0, revenueSharePct: 0 };
+      }
       const rate = rateFor(it.kind);
       const dj = it.hostAmount != null ? Math.round(Math.max(0, Number(it.hostAmount) || 0) * 100) / 100 : Math.round(amt * rate * 100) / 100;
       return {
@@ -300,7 +311,8 @@ function summarizeIncome(items, pricing) {
       gross: Math.round(gross * 100) / 100,
       giftGross: Math.round(giftGross * 100) / 100,
       songGross: Math.round(songGross * 100) / 100,
-      giftCount, songCount,
+      inviteRewardAmount: Math.round(inviteReward * 100) / 100,
+      giftCount, songCount, inviteRewardCount: inviteCount,
       giftDjShare: Math.round(giftDj * 100) / 100,
       songDjShare: Math.round(songDj * 100) / 100,
       djShare: Math.round(djTotal * 100) / 100,
