@@ -16,6 +16,10 @@ const os = require('node:os');
 const { createUpdater } = require('./updater');
 
 const APP_NAME = '音术 Super DJ Mix';
+const DEFAULT_CLOUD_URL = 'https://admin.superdjmix.com';
+const DEFAULT_CLOUD_AID = 51;
+const LEGACY_CLOUD_URL = 'https://cs.vduola.cn';
+const LEGACY_CLOUD_AID = 20;
 const SMOKE = process.argv.includes('--smoke');
 const UPDATE_SMOKE = process.argv.includes('--update-smoke');
 const ROOT = path.resolve(__dirname, '..');
@@ -127,16 +131,17 @@ function ensureCloudConfig(dataDir) {
   if (!cfg || typeof cfg !== 'object') {
     cfg = {
       mode: 'cloud',
-      baseUrl: 'https://cs.vduola.cn',
-      aid: 20,
+      baseUrl: DEFAULT_CLOUD_URL,
+      aid: DEFAULT_CLOUD_AID,
       deviceUuid: crypto.randomUUID(),
       deviceName: (os.hostname() || 'Windows PC') + ' 音术 Super DJ Mix',
       autoSync: true
     };
   } else {
     let changed = false;
-    if (!cfg.baseUrl) { cfg.baseUrl = 'https://cs.vduola.cn'; changed = true; }
-    if (!Number(cfg.aid)) { cfg.aid = 20; changed = true; }
+    const cfgBase = String(cfg.baseUrl || '').trim().replace(/\/+$/, '');
+    if (!cfgBase || cfgBase === LEGACY_CLOUD_URL) { cfg.baseUrl = DEFAULT_CLOUD_URL; changed = true; }
+    if (!Number(cfg.aid) || Number(cfg.aid) === LEGACY_CLOUD_AID) { cfg.aid = DEFAULT_CLOUD_AID; changed = true; }
     if (!cfg.deviceUuid) { cfg.deviceUuid = crypto.randomUUID(); changed = true; }
     if (!cfg.deviceName) { cfg.deviceName = (os.hostname() || 'Windows PC') + ' 音术 Super DJ Mix'; changed = true; }
     if (!cfg.mode) { cfg.mode = 'cloud'; changed = true; }

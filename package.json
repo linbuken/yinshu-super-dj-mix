@@ -1,6 +1,6 @@
 {
   "name": "yinshu-dj",
-  "version": "0.1.20",
+  "version": "1.0.0",
   "private": true,
   "description": "音术 Super DJ Mix — 本地歌词识别/排轴/大屏/导出",
   "main": "electron/main.js",
@@ -45,7 +45,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://cs.vduola.cn/update/20/win"
+        "url": "https://admin.superdjmix.com/update/51/win"
       }
     ],
     "directories": {

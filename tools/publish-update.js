@@ -12,8 +12,8 @@ const path = require('node:path');
 
 function parseArgs(argv) {
   const out = {
-    base: process.env.YINSHU_CLOUD_BASE || 'https://cs.vduola.cn',
-    aid: Number(process.env.YINSHU_AID || 20),
+    base: process.env.YINSHU_CLOUD_BASE || 'https://admin.superdjmix.com',
+    aid: Number(process.env.YINSHU_AID || 51),
     platform: 'win',
     token: process.env.YINSHU_ADMIN_TOKEN || '',
     version: '',
@@ -49,8 +49,8 @@ function usage() {
 选项:
   --version <x.y.z>        必填，发布版本号
   --token <token>          管理端登录令牌，或设置 YINSHU_ADMIN_TOKEN
-  --base <url>             云端地址，默认 https://cs.vduola.cn
-  --aid <n>                租户 ID，默认 20
+  --base <url>             云端地址，默认 https://admin.superdjmix.com
+  --aid <n>                租户 ID，默认 51
   --platform <win|mac-arm64|mac-x64>
                            目标平台，默认 win；macOS 必须明确指定 Apple Silicon (mac-arm64) 或 Intel (mac-x64)
   --min-version <x.y.z>    低于该版本强制更新

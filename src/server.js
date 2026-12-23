@@ -1094,7 +1094,7 @@ function resolveCloudAssetUrl(u) {
   if (!urlStr) return '';
   if (/^https?:\/\//i.test(urlStr)) return urlStr;
   const cfg = cloud.readConfig();
-  const base = String(cfg.baseUrl || 'https://cs.vduola.cn').replace(/\/+$/, '');
+  const base = String(cfg.baseUrl || 'https://admin.superdjmix.com').replace(/\/+$/, '');
   return urlStr.startsWith('/') ? base + urlStr : base + '/' + urlStr;
 }
 function cloudRowPrice(row) {
@@ -4315,7 +4315,7 @@ async function handle(req, res, settings) {
     if (!urlStr) return '';
     if (/^https?:\/\//i.test(urlStr)) return urlStr;
     const cfg = cloud.readConfig();
-    const base = String(cfg.baseUrl || 'https://cs.vduola.cn').replace(/\/+$/, '');
+    const base = String(cfg.baseUrl || 'https://admin.superdjmix.com').replace(/\/+$/, '');
     return urlStr.startsWith('/') ? base + urlStr : base + '/' + urlStr;
   }
 
@@ -5387,7 +5387,7 @@ async function handle(req, res, settings) {
     let cfg = {};
     try { cfg = cloud.readConfig(); } catch {}
     const baseUrl = String((cfg && cfg.baseUrl) || '').replace(/\/+$/, '');
-    const aid = Number(cfg && cfg.aid) || 20;
+    const aid = Number(cfg && cfg.aid) || 51;
     const platKey = process.platform === 'darwin' ? 'mac' : (process.platform === 'linux' ? 'linux' : 'win');
     const out = {
       ok: true,

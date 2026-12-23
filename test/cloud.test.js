@@ -31,7 +31,7 @@ async function main() {
     return { ok: false, status: 404, json: async () => ({ code: 404, msg: 'not found', data: [] }) };
   };
   const cloud = makeCloud(dir, { fetch: fakeFetch });
-  assert.strictEqual(normalizeBaseUrl('https://cs.vduola.cn/api/'), 'https://cs.vduola.cn');
+  assert.strictEqual(normalizeBaseUrl('https://admin.superdjmix.com/api/'), 'https://admin.superdjmix.com');
 
   // 未配置地址
   assert.strictEqual(cloud.readConfig().mode, 'cloud');

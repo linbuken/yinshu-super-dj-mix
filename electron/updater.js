@@ -17,8 +17,8 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 
 const DEFAULTS = {
-  baseUrl: 'https://cs.vduola.cn',
-  aid: 20,
+  baseUrl: 'https://admin.superdjmix.com',
+  aid: 51,
 };
 
 function normalizeBaseUrl(v) {
