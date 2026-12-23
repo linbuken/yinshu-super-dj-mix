@@ -758,19 +758,86 @@ function openMaterialTrial(id) {
   const isVideo = isVideoMaterial(m);
   if (body) {
     if (isVideo && src) {
-      body.innerHTML = `<video id="materialTrialVideo" src="${esc(src)}" muted playsinline controls autoplay style="width:100%;max-height:56vh;background:#000;"></video>`;
+      body.innerHTML = `<div class="trialVideoWrap" id="materialTrialWrap">
+        <video id="materialTrialVideo" src="${esc(src)}" muted playsinline preload="metadata" disablepictureinpicture controlslist="nodownload noremoteplayback noplaybackrate" draggable="false"></video>
+        <div class="trialVideoBadge" id="materialTrialBadge">试看 00:00 / 00:15</div>
+        <button type="button" class="trialVideoPlayBtn" id="materialTrialPlayBtn">播放</button>
+      </div>`;
       const v = $('materialTrialVideo');
-      if (v) {
-        v.addEventListener('timeupdate', () => {
-          if (v.currentTime >= 15) {
-            v.pause();
-            if (tip) tip.textContent = '试看结束（15 秒）。购买后可将完整素材应用到现场预览与大屏。';
-          }
-        });
-        v.addEventListener('error', () => {
-          if (tip) tip.textContent = '该素材暂不支持在线试看（云端未提供预览流或网络不可用）。购买后可下载到本地使用。';
-        });
-      }
+      const wrap = $('materialTrialWrap');
+      const badge = $('materialTrialBadge');
+      const playBtn = $('materialTrialPlayBtn');
+      const LIMIT = 15;
+      let ended = false;
+      const baseTip = (m.price > 0 && !m.owned)
+        ? '收费素材支持试看（最多 15 秒）；未购买前不能应用到现场预览或大屏，购买后可完整使用。'
+        : '当前素材已拥有，可直接应用到现场预览与大屏。';
+      const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+      const fmtSec = (s) => pad2(Math.max(0, Math.min(LIMIT, Math.floor(Number(s) || 0))));
+      const setTip = (text) => { if (tip) tip.textContent = text; };
+      const syncUi = () => {
+        const playing = !!(v && !v.paused && !v.ended);
+        if (wrap) wrap.classList.toggle('is-playing', playing);
+        if (playBtn) playBtn.textContent = ended ? '重新试看' : (playing ? '暂停' : ((Number(v.currentTime) || 0) > 0 ? '继续播放' : '播放'));
+      };
+      const syncBadge = () => {
+        if (!badge) return;
+        badge.textContent = ended ? '试看已结束' : ('试看 ' + fmtSec(v.currentTime) + ' / ' + fmtSec(LIMIT) + ' 秒');
+      };
+      const finish = () => {
+        if (ended) return;
+        ended = true;
+        try { v.pause(); } catch (e) {}
+        try { if (Number(v.currentTime) > LIMIT) v.currentTime = LIMIT; } catch (e) {}
+        setTip('试看结束（最多 15 秒）。购买后可将完整素材应用到现场预览与大屏。');
+        syncBadge();
+        syncUi();
+      };
+      const clamp = () => {
+        if (Number(v.currentTime) > LIMIT) {
+          try { v.currentTime = LIMIT; } catch (e) {}
+        }
+        if (Number(v.currentTime) >= LIMIT - 0.05) finish();
+        else syncBadge();
+        syncUi();
+      };
+      const togglePlay = () => {
+        if (ended) {
+          ended = false;
+          try { v.currentTime = 0; } catch (e) {}
+          setTip(baseTip);
+          syncBadge();
+          const p = v.play();
+          if (p && p.catch) p.catch(() => {});
+          return;
+        }
+        if (v.paused) {
+          const p = v.play();
+          if (p && p.catch) p.catch(() => {});
+        } else {
+          v.pause();
+        }
+      };
+      v.addEventListener('timeupdate', clamp);
+      v.addEventListener('seeking', clamp);
+      v.addEventListener('seeked', clamp);
+      v.addEventListener('play', () => {
+        if (ended && Number(v.currentTime) >= LIMIT - 0.05) { v.pause(); return; }
+        syncUi();
+      });
+      v.addEventListener('pause', syncUi);
+      v.addEventListener('ended', finish);
+      v.addEventListener('error', () => {
+        setTip('该素材暂不支持在线试看（云端未提供预览流或网络不可用）。购买后可下载到本地使用。');
+      });
+      v.addEventListener('click', (e) => { e.preventDefault(); togglePlay(); });
+      v.addEventListener('contextmenu', (e) => e.preventDefault());
+      if (wrap) wrap.addEventListener('contextmenu', (e) => e.preventDefault());
+      if (playBtn) playBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); togglePlay(); });
+      syncBadge();
+      syncUi();
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
     } else if (m.thumbUrl) {
       body.innerHTML = `<img src="${esc(m.thumbUrl)}" alt="素材预览" style="width:100%;max-height:56vh;object-fit:contain;background:#000;" />`;
     } else {
