@@ -16,7 +16,7 @@
     "test": "node test/timeline.test.js && node test/parse.test.js && node test/edit.test.js && node test/contract.test.js && node test/style.test.js && node test/export.test.js && node test/lyrics.test.js && node test/project.test.js && node test/cache.test.js && node test/auth.test.js && node test/audio-locate.test.js && node test/multipart.test.js && node test/render-core.test.js && node test/stage-layouts.test.js && node test/stage-clock.test.js && node test/account.test.js && node test/materials.test.js && node test/materials-local.test.js && node test/material-routes.test.js && node test/material-cloud-download.test.js && node test/serato.test.js && node test/serato-connection.test.js && node test/serato-mdns.test.js && node test/serato-remote.test.js && node test/serato-selection.test.js && node test/serato-remote-wire.test.js && node test/serato-history.test.js && node test/library.test.js && node test/audio-tags.test.js && node test/convert.test.js && node test/medley.test.js && node test/medley-lyrics.test.js && node test/screen.test.js && node test/device.test.js && node test/cast.test.js && node test/hls.test.js && node test/track-match.test.js && node test/setlist.test.js && node test/asr-settings.test.js && node test/encoders.test.js && node test/export-canvas.test.js && node test/export-jobs.test.js && node test/performance.test.js && node test/timeline-core.test.js && node test/export-timeline.test.js && node test/new-features.test.js && node test/rekordbox.test.js && node test/rekordbox-clock.test.js && node test/rekordbox-dualdeck.test.js && node test/rekordbox-fader.test.js && node test/rekordbox-mac-recover.test.js && node test/rekordbox-win-rich.test.js && node test/rekordbox-mac.test.js && node test/recognition-service.test.js && node test/recognition-api.test.js && node test/recognition-full-loop.test.js && node test/recognition-library.test.js && node test/cloud.test.js && node test/live-lyrics-bridge.test.js && node test/rekordbox-library.test.js && node test/rekordbox-switch-mix.test.js && node test/track-file-resolution.test.js && node test/track-misbind.test.js && node test/rekordbox-minimized.test.js && node test/stage-control-priority.test.js && node test/rekordbox-play-state.test.js && node test/live-playhead.test.js && node test/live-offset.test.js && node test/perf-guard.test.js && node test/preview-lean-wiring.test.js && node test/stage-static-routes.test.js && node test/serato-library.test.js && node test/prep-queue-store.test.js && node test/live-health.test.js && node test/recognition-metrics.test.js && node test/lyrics-review.test.js && node test/request-governance.test.js && node test/hotkeys.test.js && node test/interaction-pricing.test.js && node test/updater-platform.test.js",
     "desktop": "electron .",
     "desktop:smoke": "electron . --smoke",
-    "pack:win": "electron-builder --win nsis --x64",
+    "pack:win": "electron-builder --win --x64",
     "pack:mac": "electron-builder --mac dmg zip --x64 --arm64",
     "pack:mac:arm64": "electron-builder --mac dmg zip --arm64",
     "pack:mac:x64": "electron-builder --mac dmg zip --x64",
@@ -102,10 +102,16 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "executableName": "YinshuSuperDJMix",
-      "artifactName": "YinshuSuperDJMix-Setup-${version}.${ext}",
+      "artifactName": "YinshuSuperDJMix-${version}-win-${arch}.${ext}",
       "icon": "build/icon.ico"
     },
     "mac": {
@@ -156,7 +162,8 @@
     },
     "nsis": {
       "oneClick": false,
-      "perMachine": false,
+      "perMachine": true,
+      "artifactName": "YinshuSuperDJMix-Setup-${version}.${ext}",
       "differentialPackage": false,
       "allowElevation": true,
       "allowToChangeInstallationDirectory": true,

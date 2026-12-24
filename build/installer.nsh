@@ -34,9 +34,8 @@
     ${EndIf}
   ${EndIf}
 
-  ; 3) 结束正在运行的旧版本，避免文件被占用导致「无法修改文件」
-  nsExec::Exec 'taskkill /F /T /IM YinshuSuperDJMix.exe'
-  Pop $R6
+  ; 旧版本进程由 electron-builder 内置 CHECK_APP_RUNNING 统一结束，
+  ; 这里不再提前调用 nsExec/taskkill，避免在临时目录初始化阶段额外触发插件解压。
 !macroend
 
 ; ---------------------------------------------------------------------------
