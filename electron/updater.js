@@ -18,7 +18,7 @@ const { spawn } = require('node:child_process');
 
 const DEFAULTS = {
   baseUrl: 'https://admin.superdjmix.com',
-  aid: 51,
+  aid: 48,
 };
 
 function normalizeBaseUrl(v) {
@@ -43,7 +43,7 @@ function readCloudConfig(dataDir) {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (raw && typeof raw === 'object') {
       if (raw.baseUrl) cfg.baseUrl = raw.baseUrl;
-      if (Number(raw.aid)) cfg.aid = Number(raw.aid);
+      if (Number(raw.aid) && ![20, 51].includes(Number(raw.aid))) cfg.aid = Number(raw.aid);
     }
   } catch (e) {}
   cfg.baseUrl = normalizeBaseUrl(process.env.YINSHU_UPDATE_BASE_URL || cfg.baseUrl);

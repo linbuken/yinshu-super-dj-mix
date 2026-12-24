@@ -5387,7 +5387,7 @@ async function handle(req, res, settings) {
     let cfg = {};
     try { cfg = cloud.readConfig(); } catch {}
     const baseUrl = String((cfg && cfg.baseUrl) || '').replace(/\/+$/, '');
-    const aid = Number(cfg && cfg.aid) || 51;
+    const aid = Number(cfg && cfg.aid) || 48;
     const platKey = process.platform === 'darwin' ? 'mac' : (process.platform === 'linux' ? 'linux' : 'win');
     const out = {
       ok: true,

@@ -1,0 +1,91 @@
+name: Build Windows Package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --include=optional
+
+      - name: Fetch bundled Windows ffmpeg
+        shell: powershell
+        run: ./tools/fetch-ffmpeg.ps1
+
+      - name: Fetch bundled AI separation model
+        shell: pwsh
+        run: |
+          $modelDir = 'assets/models/demucs/hub/checkpoints'
+          $model = "$modelDir/955717e8-8726e21a.th"
+          New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+          if (-not (Test-Path $model)) {
+            curl.exe -fL --retry 5 --retry-delay 3 --connect-timeout 20 -o $model 'https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th'
+            if ($LASTEXITCODE -ne 0) { throw 'model download failed' }
+          }
+          $hash = (Get-FileHash $model -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4') { throw "model sha256 mismatch: $hash" }
+
+      - name: Prepare shared code signing certificate
+        shell: pwsh
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          if (-not $env:MAC_CSC_LINK) { throw '缺少 MAC_CSC_LINK：无法共用签名证书' }
+          if (-not $env:MAC_CSC_KEY_PASSWORD) { throw '缺少 MAC_CSC_KEY_PASSWORD：无法共用签名证书' }
+          $cert = Join-Path $env:RUNNER_TEMP 'yinshu-sign.p12'
+          [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:MAC_CSC_LINK))
+          "WIN_CSC_LINK=$cert" >> $env:GITHUB_ENV
+          "WIN_CSC_KEY_PASSWORD=$env:MAC_CSC_KEY_PASSWORD" >> $env:GITHUB_ENV
+
+      - name: Build Windows package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "true"
+        run: npm run pack:win -- --publish never
+
+      - name: Verify Windows code signature
+        shell: pwsh
+        run: |
+          $exes = Get-ChildItem release -Filter 'YinshuSuperDJMix-Setup-*.exe'
+          if (-not $exes) { throw '未找到 Windows 安装包' }
+          foreach ($exe in $exes) {
+            $sig = Get-AuthenticodeSignature $exe.FullName
+            $sig | Format-List Status, StatusMessage, @{n='Subject';e={$_.SignerCertificate.Subject}}, @{n='Thumbprint';e={$_.SignerCertificate.Thumbprint}}
+            if (-not $sig.SignerCertificate) { throw "安装包未签名: $($exe.Name)" }
+            if ($sig.SignerCertificate.Subject -notmatch 'Yinshu Super DJ Mix Code Signing') { throw "签名证书不匹配: $($sig.SignerCertificate.Subject)" }
+          }
+
+      - name: List build artifacts
+        run: ls release
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: yinshu-super-dj-mix-win
+          path: |
+            release/*.exe
+            release/latest.yml
+          if-no-files-found: error
+          retention-days: 30
