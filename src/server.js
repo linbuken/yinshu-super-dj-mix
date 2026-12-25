@@ -1104,6 +1104,13 @@ function cloudRowPrice(row) {
 function cloudRowOwned(row) {
   return !!(row && (row.owned || cloudRowPrice(row) <= 0));
 }
+function cloudRowZone(row) {
+  const price = cloudRowPrice(row);
+  if (price <= 0) return 'free';
+  const raw = String((row && (row.category || row.zone)) || '').trim().toLowerCase();
+  if (raw === 'low' || raw === 'high') return raw;
+  return price < 200 ? 'low' : 'high';
+}
 function materialJobInfo(job) {
   if (!job) return null;
   return {
@@ -1305,7 +1312,7 @@ async function runMaterialDownload(job) {
       const item = materials.addCloudLocal({
         id, title: row.title || id, seconds: Number(row.seconds) || 5,
         width: Number(row.width) || 0, height: Number(row.height) || 0,
-        badge: '云端素材', zone: row.category || row.zone || 'cloud',
+        badge: '云端素材', zone: cloudRowZone(row),
         price: cloudRowPrice(row), style: row.style || '',
         file: finalName, thumb: finalName
       });
@@ -1358,7 +1365,7 @@ async function runMaterialDownload(job) {
       codec: 'h264',
       fps: out.info && out.info.videoFps,
       badge: '云端素材',
-      zone: row.category || row.zone || 'cloud',
+      zone: cloudRowZone(row),
       price: cloudRowPrice(row),
       style: row.style || '',
       file: finalName,
@@ -4398,7 +4405,7 @@ async function handle(req, res, settings) {
     const size = cloudRowSize(c);
     return decorateMaterial({
       id: code, title: c.title || code, seconds: Number(c.seconds) || 0,
-      badge: '云端素材', zone: c.category || 'cloud', price,
+      badge: '云端素材', zone: cloudRowZone(c), price,
       style: c.style || '', file: '', thumb: '',
       width: size.width, height: size.height,
       ...cloudRowCounts(c),
@@ -8666,7 +8673,7 @@ async function handle(req, res, settings) {
         for (const x of syncRes.removed || []) dropMaterialJob(String(x.id));
         for (const hid of syncRes.hidden || []) dropMaterialJob(String(hid));
         // 云端列表里不存在内置默认素材时，syncCloud 已记入 cloudOffline，list() 会直接过滤，避免下架后仍显示
-        const local = materials.list({ owned: false, zone });
+        const local = materials.list({ owned: false });
         const seen = new Set();
         let merged = local.map(m => {
           const c = cloudMap.get(m.id);
@@ -8674,6 +8681,7 @@ async function handle(req, res, settings) {
           seen.add(m.id);
           const isOwned = cloudRowOwned(c) || !!m.owned;
           const price = cloudRowPrice(c);
+          const cloudZone = cloudRowZone(c);
           const cloudThumb = cloudAssetUrl(c.thumb_url || '');
           const cloudFile = cloudAssetUrl(c.file_url || '');
           const localThumb = m.thumbUrl && m.thumbUrl !== '/assets/live-bg.jpg' ? m.thumbUrl : '';
@@ -8681,6 +8689,7 @@ async function handle(req, res, settings) {
           return decorateMaterial({
             ...m,
             title: c.title || m.title,
+            zone: cloudZone,
             price,
             style: c.style || m.style,
             seconds: Number(c.seconds) || m.seconds,
@@ -8698,7 +8707,7 @@ async function handle(req, res, settings) {
         for (const c of cloudRows) {
           const code = String(c.code || c.id || '');
           if (!code || seen.has(code)) continue;
-          if (zone && c.category !== zone) continue;
+          if (zone && cloudRowZone(c) !== zone) continue;
           seen.add(code);
           // 已购/已领取/免费（0 积分）但本地还没有文件：自动补下载到本地（失败保留断点，供手动重试）
           if (cloudRowOwned(c) && !materials.fileOf(code)) {
@@ -8707,6 +8716,7 @@ async function handle(req, res, settings) {
           }
           merged.push(makeCloudOnlyMaterial(c));
         }
+        if (zone) merged = merged.filter(m => (m.zone || 'free') === zone);
         if (owned) merged = merged.filter(m => m.owned);
         return json(res, 200, {
           ok: true, materials: merged,

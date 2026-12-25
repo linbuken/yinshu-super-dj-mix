@@ -109,6 +109,19 @@ test('云端下架后内置素材隐藏、重新上架恢复，本地自建素�
   assert.equal(store.list().some(x => x.id === 'up-test'), true);
 });
 
+test('0 积分素材即使云端分类为 high 也归入免费分区', () => {
+  fs.writeFileSync(path.join(dir, 'free-zero.mp4'), 'fake');
+  fs.writeFileSync(path.join(dir, 'free-zero.jpg'), 'fake');
+  const item = store.addCloudLocal({
+    id: 'free-zero', title: '0 积分云素材', file: 'free-zero.mp4', thumb: 'free-zero.jpg',
+    seconds: 8, width: 1280, height: 720, price: 0, zone: 'high'
+  });
+  assert.equal(item.zone, 'free');
+  assert.equal(item.owned, true);
+  assert.equal(store.list({ zone: 'free' }).some(x => x.id === 'free-zero'), true);
+  assert.equal(store.list({ zone: 'high' }).some(x => x.id === 'free-zero'), false);
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n结果：${passed} 通过，${failed} 失败\n`);
 process.exitCode = failed ? 1 : 0;

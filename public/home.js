@@ -551,6 +551,16 @@ let materials = [];
 let zone = 'free';
 let mallTab = 'store';
 const MATERIAL_QUALITY_KEY = 'yinshu.material.quality.v1';
+function materialZone(m) {
+  if (!m) return 'free';
+  const price = Number(m.price);
+  const hasPrice = Number.isFinite(price);
+  if (hasPrice && price <= 0) return 'free';
+  const z = String(m.zone || '').trim().toLowerCase();
+  if (z === 'low' || z === 'high') return z;
+  if (z === 'free') return hasPrice && price > 0 ? (price < 200 ? 'low' : 'high') : 'free';
+  return hasPrice && price >= 200 ? 'high' : (hasPrice ? 'low' : 'free');
+}
 function materialQualityMap() {
   try {
     const v = JSON.parse(localStorage.getItem(MATERIAL_QUALITY_KEY) || '{}');
@@ -639,7 +649,7 @@ function toggleMaterialQuality(id) {
 function refreshStreamMatSelect() {
   const sel = $('streamMatSelect');
   if (!sel) return;
-  const list = (materials || []).filter(m => m && m.id && (m.owned || (m.zone || 'free') === 'free' || m.source === 'upload'));
+  const list = (materials || []).filter(m => m && m.id && (m.owned || materialZone(m) === 'free' || m.source === 'upload'));
   const cur = styleState.streamMatId || sel.value || '';
   sel.innerHTML = '<option value="">快捷切换当前背景素材…</option>' + list.map(m => '<option value="' + esc(m.id) + '">' + esc(m.title || m.id) + '</option>').join('');
   if (cur && list.some(m => m.id === cur)) sel.value = cur;
@@ -701,7 +711,7 @@ function renderStyleOptions() {
 function matchesStyle(m, key) {
   const s = (m.style || '') + ' ' + (m.title || '');
   if (!key || key === 'all') return true;
-  if (key === 'free') return (m.zone || 'free') === 'free';
+  if (key === 'free') return materialZone(m) === 'free';
   if (key === 'visual') return /城市|自然|国潮|商务|航拍|麦田|灯会/.test(s);
   if (key === 'medley') return /串烧|混剪/.test(s);
   if (key === 'edm') return /舞台|电音|赛博|机甲|脸谱/.test(s);
@@ -976,15 +986,15 @@ function renderMall() {
   document.querySelectorAll('.mallPanel .zone').forEach(b => b.classList.toggle('active', b.dataset.zone === zone));
 
   const uploadN = materials.filter(m => m.source === 'upload').length;
-  if ($('freeCount')) $('freeCount').textContent = materials.filter(m => m.source !== 'upload' && (m.zone || 'free') === 'free').length;
-  if ($('lowCount')) $('lowCount').textContent = materials.filter(m => m.zone === 'low').length;
-  if ($('highCount')) $('highCount').textContent = materials.filter(m => m.zone === 'high').length;
+  if ($('freeCount')) $('freeCount').textContent = materials.filter(m => m.source !== 'upload' && materialZone(m) === 'free').length;
+  if ($('lowCount')) $('lowCount').textContent = materials.filter(m => materialZone(m) === 'low').length;
+  if ($('highCount')) $('highCount').textContent = materials.filter(m => materialZone(m) === 'high').length;
   if ($('uploadCount')) $('uploadCount').textContent = uploadN;
   const screenVideos = getAvailableVideoMaterials();
   if ($('mallScreenCount')) $('mallScreenCount').textContent = screenVideos.length;
 
   const q = ($('mallSearch').value || '').trim().toLowerCase();
-  let list = materials.filter(m => m.source !== 'upload' && (m.zone || 'free') === zone);
+  let list = materials.filter(m => m.source !== 'upload' && materialZone(m) === zone);
   list = list.filter(m => !q || m.title.toLowerCase().includes(q));
   const dur = $('mallDuration').value;
   if (dur === 'short') list = list.filter(m => m.seconds < 600);
@@ -7292,7 +7302,7 @@ function initLiveStylePanel() {
   panel.querySelectorAll('.preCheck').forEach(b => b.addEventListener('click', async () => {
     try {
       const r = await api('/api/materials');
-      const list = (r.materials || []).filter(m => m.owned || (m.zone || 'free') === 'free');
+      const list = (r.materials || []).filter(m => m.owned || materialZone(m) === 'free');
       const local = await api('/api/materials?source=upload').catch(() => ({ materials: [] }));
       const total = list.length + (local.materials || []).filter(x => x.source === 'upload').length;
       openInfoPanel('素材检查结果', `<p>已检查当前可用素材 <b>${total}</b> 份：素材目录可读，文件接口正常。</p><p>商城已上架 ${list.length} 份，本地素材 ${(local.materials || []).filter(x => x.source === 'upload').length} 份。</p>`);

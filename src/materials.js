@@ -174,6 +174,15 @@ const CATALOG_RES = {
   'wheat-10s.mp4': [640, 360]
 };
 
+function normalizeZone(price, zone) {
+  const n = Number(price);
+  const z = String(zone || '').trim().toLowerCase();
+  if (!Number.isFinite(n)) return (z === 'low' || z === 'high' || z === 'free') ? z : 'free';
+  if (n <= 0) return 'free';
+  if (z === 'low' || z === 'high') return z;
+  return n < 200 ? 'low' : 'high';
+}
+
 function makeStore(dataDir, publicDir) {
   const ROOT = path.resolve(dataDir);
   const FILE = path.join(ROOT, 'materials.json');
@@ -246,7 +255,9 @@ function makeStore(dataDir, publicDir) {
     // 云端模式下，已下架的内置默认素材不再展示；本地自建上传素材不受影响。
     const offline = filter.ignoreOffline ? new Set() : new Set((s.cloudOffline || []).map(String));
     let items = all().filter(m => !(offline.size && offline.has(String(m.id)) && !m.custom)).map(m => {
-      const owned = !!m.custom || Number(m.price) <= 0 || s.owned.includes(m.id);
+      const price = Number.isFinite(Number(m.price)) ? Number(m.price) : 0;
+      const zone = normalizeZone(price, m.zone);
+      const owned = !!m.custom || price <= 0 || s.owned.includes(m.id);
       const isCloudCustom = !!(m.custom && m.source === 'cloud');
       const localReady = !!fileOf(m.id);
       const proxyReady = !!(m.proxyFile && fileOf(m.id, { quality: '1080p' }));
@@ -255,10 +266,12 @@ function makeStore(dataDir, publicDir) {
       const height = Number(m.height) || (catRes ? catRes[1] : 0);
       return {
         ...m,
+        zone,
+        price,
         width,
         height,
         owned,
-        downloadable: owned || m.price === 0,
+        downloadable: owned || price <= 0,
         localReady,
         has4k: height >= 2000 || width >= 3500,
         proxyReady,
@@ -348,6 +361,7 @@ function makeStore(dataDir, publicDir) {
       return list().find(x => x.id === id);
     }
     const custom = readCustom();
+    const price = Math.max(0, Number(meta.price) || 0);
     const item = {
       id,
       title: String(meta.title || id).slice(0, 80),
@@ -357,8 +371,8 @@ function makeStore(dataDir, publicDir) {
       codec: meta.codec || '',
       fps: meta.fps || null,
       badge: meta.badge || '云端素材',
-      zone: meta.zone || 'cloud',
-      price: Math.max(0, Number(meta.price) || 0),
+      zone: normalizeZone(price, meta.zone),
+      price,
       style: meta.style || '云端',
       file: meta.file,
       thumb: meta.thumb || '',
@@ -480,18 +494,29 @@ function makeStore(dataDir, publicDir) {
     const custom = readCustom();
     const removed = [];
     const kept = [];
+    let customChanged = false;
     for (const item of custom) {
       const id = String((item && item.id) || '');
-      if (item && item.source === 'cloud' && !cloudMap.has(id)) {
-        removed.push({ id, title: item.title || id });
-        for (const name of [item.file, item.thumb, item.proxyFile].filter(Boolean)) {
-          try { fs.unlinkSync(path.join(DIR, name)); } catch {}
+      if (item && item.source === 'cloud') {
+        const cr = cloudMap.get(id);
+        if (!cr) {
+          removed.push({ id, title: item.title || id });
+          for (const name of [item.file, item.thumb, item.proxyFile].filter(Boolean)) {
+            try { fs.unlinkSync(path.join(DIR, name)); } catch {}
+          }
+          customChanged = true;
+          continue;
         }
+        const price = Math.max(0, Number(cr.price_credits != null ? cr.price_credits : cr.price) || 0);
+        const title = String(cr.title || item.title || id).slice(0, 80);
+        const zone = normalizeZone(price, cr.category || cr.zone || item.zone);
+        if (item.title !== title || Number(item.price) !== price || item.zone !== zone) customChanged = true;
+        kept.push({ ...item, title, price, zone });
         continue;
       }
       kept.push(item);
     }
-    if (removed.length) writeCustom(kept);
+    if (removed.length || customChanged) writeCustom(kept);
     const hidden = CATALOG.filter(m => !cloudMap.has(String(m.id))).map(m => String(m.id));
     const s = readState();
     s.cloudOffline = hidden;
