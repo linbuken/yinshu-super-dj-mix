@@ -243,7 +243,9 @@ function makeStore(dataDir, publicDir) {
 
   function list(filter = {}) {
     const s = readState();
-    let items = all().map(m => {
+    // 云端模式下，已下架的内置默认素材不再展示；本地自建上传素材不受影响。
+    const offline = filter.ignoreOffline ? new Set() : new Set((s.cloudOffline || []).map(String));
+    let items = all().filter(m => !(offline.size && offline.has(String(m.id)) && !m.custom)).map(m => {
       const owned = !!m.custom || s.owned.includes(m.id);
       const isCloudCustom = !!(m.custom && m.source === 'cloud');
       const localReady = !!fileOf(m.id);
@@ -450,12 +452,18 @@ function makeStore(dataDir, publicDir) {
     return { kind: 'catalog', id, title: cat.title, requiresRepurchase: cat.price > 0 };
   }
 
+  function isOffline(id) {
+    const s = readState();
+    return (s.cloudOffline || []).map(String).includes(String(id));
+  }
+
   /**
    * 云端素材同步（登录后 / 素材列表刷新时调用）：
    *  - owned 权益以云端为准（默认商城素材只保留云端明确拥有的编码）
    *  - 云端已下架（云端列表里不存在）的 cloud 来源本地素材：从自定义目录、已购、排序中移除并删除本地文件
+   *  - 内置默认素材同样以云端列表为准：云端缺失时记入 cloudOffline 并从商城/排序/已购中隐藏，重新上架后自动恢复
    *  - 本地自建上传素材（source !== 'cloud'）保留
-   * 返回 { owned, removed, total }
+   * 返回 { owned, removed, hidden, total }
    */
   function syncCloud(rows) {
     const listRows = Array.isArray(rows) ? rows : [];
@@ -484,18 +492,18 @@ function makeStore(dataDir, publicDir) {
       kept.push(item);
     }
     if (removed.length) writeCustom(kept);
+    const hidden = CATALOG.filter(m => !cloudMap.has(String(m.id))).map(m => String(m.id));
     const s = readState();
+    s.cloudOffline = hidden;
     const localUploadIds = kept.filter(x => x && x.source !== 'cloud').map(x => x.id);
     s.owned = Array.from(new Set([
       ...Array.from(ownedCodes).filter(id => CATALOG.some(m => m.id === id)),
       ...localUploadIds
     ]));
-    if (removed.length) {
-      const removedIds = new Set(removed.map(x => String(x.id)));
-      s.order = (s.order || []).filter(id => !removedIds.has(String(id)));
-    }
+    const hideIds = new Set([...removed.map(x => String(x.id)), ...hidden]);
+    s.order = (s.order || []).filter(id => !hideIds.has(String(id)));
     writeState(s);
-    return { owned: s.owned, removed, total: cloudMap.size };
+    return { owned: s.owned, removed, hidden, total: cloudMap.size };
   }
 
   /** 云端模式下同步已购素材编码（本地仅作下载/缓存权限，不作为权益来源） */
@@ -529,7 +537,7 @@ function makeStore(dataDir, publicDir) {
     return clean;
   }
 
-  return { CATALOG, FILE, CATALOG_FILE, DIR, list, find, fileOf, fileStamp, purchase, addUploaded, addCloudLocal, remove, reorder, applyCloudOwned, syncCloud, setLocalVariant, clearLocalVariant };
+  return { CATALOG, FILE, CATALOG_FILE, DIR, list, find, isOffline, fileOf, fileStamp, purchase, addUploaded, addCloudLocal, remove, reorder, applyCloudOwned, syncCloud, setLocalVariant, clearLocalVariant };
 }
 
 module.exports = { makeStore, CATALOG };

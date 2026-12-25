@@ -941,7 +941,7 @@ const medleyStudio304 = require('./medley-studio304.cjs').createMedleyStudio304(
   },
   getVideoMaterials: () => {
     try {
-      return materials.list().map(m => {
+      return materials.list({ ignoreOffline: !cloudReady() }).map(m => {
         const f = materials.fileOf(m.id);
         if (!f || !/\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f)) return null;
         return {
@@ -4276,7 +4276,8 @@ async function handle(req, res, settings) {
     const rows = Array.isArray(d.list) ? d.list : [];
     const r = materials.syncCloud(rows);
     for (const x of r.removed || []) dropMaterialJob(String(x.id));
-    return { synced: true, removed: r.removed || [], total: rows.length };
+    for (const id of r.hidden || []) dropMaterialJob(String(id));
+    return { synced: true, removed: r.removed || [], hidden: r.hidden || [], total: rows.length };
   }
   async function cloudDevicesSummary(currentId) {
     const d = await cloud.request('GET', 'yinshu/device/index');
@@ -8631,6 +8632,8 @@ async function handle(req, res, settings) {
         // 云端列表是素材库的唯一真源：已下架的云端素材从本地缓存/已购中剔除，避免下架后仍显示
         const syncRes = materials.syncCloud(cloudRows);
         for (const x of syncRes.removed || []) dropMaterialJob(String(x.id));
+        for (const hid of syncRes.hidden || []) dropMaterialJob(String(hid));
+        // 云端列表里不存在内置默认素材时，syncCloud 已记入 cloudOffline，list() 会直接过滤，避免下架后仍显示
         const local = materials.list({ owned: false, zone });
         const seen = new Set();
         let merged = local.map(m => {
@@ -8688,7 +8691,7 @@ async function handle(req, res, settings) {
         });
       }
     }
-    return json(res, 200, { ok: true, materials: materials.list({ owned, zone }).map(decorateMaterial), account: account.summary() });
+    return json(res, 200, { ok: true, materials: materials.list({ owned, zone, ignoreOffline: true }).map(decorateMaterial), account: account.summary() });
   }
 
   if (req.method === 'POST' && p === '/api/materials/upload') {
@@ -9772,6 +9775,7 @@ async function handle(req, res, settings) {
     }
     if (materialMatch[2] === '/file') {
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { ok: false, error: '不支持的方法' });
+      if (cloudReady() && materials.isOffline(id)) return json(res, 404, { ok: false, error: '素材不存在或已下架', code: 'MATERIAL_NOT_FOUND' });
       const inline = url.searchParams.get('inline') === '1';
       const quality = String(url.searchParams.get('quality') || '').toLowerCase();
       const m = materials.list().find(x => x.id === id);
@@ -9859,6 +9863,7 @@ async function handle(req, res, settings) {
     }
     if (materialMatch[2] === '/download') {
       if (req.method !== 'POST' && req.method !== 'GET') return json(res, 405, { ok: false, error: '请用 POST' });
+      if (cloudReady() && materials.isOffline(id)) return json(res, 404, { ok: false, error: '素材不存在或已下架', code: 'MATERIAL_NOT_FOUND' });
       const local = materials.list().find(x => x.id === id);
       if (materials.fileOf(id)) {
         return json(res, 200, {

@@ -86,6 +86,29 @@ test('默认目录已有同 id 时不生成重复条目，只补记拥有状态'
   assert.equal(store.list().filter(x => x.id === 'free-30').length, before);
 });
 
+test('云端下架后内置素材隐藏、重新上架恢复，本地自建素材保留', () => {
+  fs.writeFileSync(path.join(dir, 'up-test.mp4'), 'fake');
+  store.addUploaded({ id: 'up-test', title: '本地自建', file: 'up-test.mp4' });
+  assert.ok(store.list().some(x => x.id === 'up-test'));
+
+  const off = store.syncCloud([]);
+  assert.ok(off.hidden.includes('free-30'));
+  assert.equal(store.isOffline('free-30'), true);
+  assert.equal(store.list().some(x => x.id === 'free-30'), false);
+  assert.equal(store.list().some(x => x.id === 'up-test'), true, '本地上传素材不能被云端下架逻辑隐藏');
+  assert.equal(store.list({ ignoreOffline: true }).some(x => x.id === 'free-30'), true);
+
+  const on = store.syncCloud([{ code: 'free-30', title: '赛博 30 秒', category: 'free', price_credits: 0, seconds: 30 }]);
+  assert.equal(store.isOffline('free-30'), false);
+  assert.equal(on.hidden.includes('free-30'), false);
+  assert.ok(store.list().some(x => x.id === 'free-30'));
+  assert.equal(store.list().some(x => x.id === 'low-1'), false, '云端未返回的内置素材仍应隐藏');
+  assert.equal(store.list().some(x => x.id === 'up-test'), true);
+
+  store.syncCloud([]);
+  assert.equal(store.list().some(x => x.id === 'up-test'), true);
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n结果：${passed} 通过，${failed} 失败\n`);
 process.exitCode = failed ? 1 : 0;

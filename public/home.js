@@ -615,6 +615,7 @@ async function requestMaterialDownload(id) {
     await loadMaterials();
     toast(r.status === 'ready' ? '素材已在本地' : '已开始下载，完成后自动可用');
   } catch (e) {
+    if (markMaterialOffline(id, e)) { toast('该素材已下架，已从列表移除'); return; }
     toast('下载失败：' + e.message);
   }
 }
@@ -625,6 +626,7 @@ async function requestMaterialProxy(id) {
     await loadMaterials();
     toast(r.status === 'ready' ? '1080p 流畅版已在本地' : '正在生成 1080p 流畅版，请稍候');
   } catch (e) {
+    if (markMaterialOffline(id, e)) { toast('该素材已下架，已从列表移除'); return; }
     toast('生成 1080p 失败：' + e.message);
   }
 }
@@ -652,7 +654,7 @@ function refreshStreamMatSelect() {
   if (cur && list.some(m => m.id === cur)) sel.value = cur;
 }
 
-async function loadMaterials() {
+async function loadMaterials(opts = {}) {
   try {
     const r = await api('/api/materials');
     if (!r.ok) throw new Error(r.error || '素材读取失败');
@@ -674,8 +676,25 @@ async function loadMaterials() {
     if (typeof fillWelcomeVideoOptions === 'function') fillWelcomeVideoOptions();
     scheduleMaterialPoll();
   } catch (e) {
-    $('mallGrid').innerHTML = `<div class="mallCount">素材商城读取失败：${e.message}</div>`;
+    if (!opts.silent) $('mallGrid').innerHTML = `<div class="mallCount">素材商城读取失败：${e.message}</div>`;
   }
+}
+
+function isMaterialOfflineError(e) {
+  const msg = String((e && e.message) || '');
+  return /已下架|素材不存在/.test(msg) || (e && e.code === 'MATERIAL_NOT_FOUND');
+}
+function markMaterialOffline(id, e) {
+  if (!isMaterialOfflineError(e)) return false;
+  materials = (materials || []).filter(m => String(m.id) !== String(id));
+  try {
+    renderStyleOptions();
+    renderMall();
+    renderLocal();
+    if (currentSubView === 'owned') renderOwned();
+  } catch {}
+  loadMaterials({ silent: true });
+  return true;
 }
 
 function renderStyleOptions() {
@@ -2356,6 +2375,7 @@ $('mallGrid').addEventListener('click', async e => {
       toast(r.already ? '已拥有该素材' : (r.cost ? `购买成功，扣除 ${r.cost} 积分，正在下载到本地` : '领取成功，正在自动下载到本地'));
     } catch (err) {
       buy.disabled = false;
+      if (markMaterialOffline(buy.dataset.buy, err)) { toast('该素材已下架，已从列表移除'); return; }
       toast(err.message);
     }
     return;
@@ -7397,6 +7417,10 @@ try {
 setTimeout(sendStageSnapshot, 700);
 setInterval(() => { if (!document.hidden) loadHistory(); }, 120000);
 setInterval(() => { if (!document.hidden) loadAccount(); }, 180000);
+setInterval(() => { if (!document.hidden) loadMaterials({ silent: true }); }, 60000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) loadMaterials({ silent: true });
+});
 setInterval(() => { if (!document.hidden && !__sseOk) refreshLive(); }, 1000); // SSE 断线兜底（1 秒，保证切歌仍能及时跟随）
 setInterval(() => {
   if (document.hidden) return;
