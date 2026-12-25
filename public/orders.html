@@ -102,6 +102,8 @@
           <button type="button" data-ord-cat="投屏设备">投屏设备</button>
           <button type="button" data-ord-cat="素材">素材</button>
           <button type="button" data-ord-cat="识别消费">识别消费</button>
+          <button type="button" data-ord-cat="礼物">礼物</button>
+          <button type="button" data-ord-cat="点歌">点歌</button>
           <button type="button" data-ord-cat="赠送">赠送</button>
         </div>
       </div>
@@ -144,7 +146,7 @@
   var $ = function(id){ return document.getElementById(id); };
   var SP = window.SubPage || { api: function(p){ return fetch(p).then(function(r){ return r.json(); }); }, esc: function(v){ return String(v == null ? '' : v); }, fmtTime: function(t){ return t ? new Date(t).toLocaleString() : '—'; }, toast: function(m){ alert(m); } };
   var orders = [], category = 'all';
-  function badgeClass(cat){ return cat === '充值' || cat === '赠送' ? 'ok' : cat === '识别消费' ? 'warn' : cat === '消费' ? 'purple' : ''; }
+  function badgeClass(cat){ return cat === '充值' || cat === '赠送' || cat === '礼物' ? 'ok' : cat === '识别消费' ? 'warn' : cat === '消费' || cat === '点歌' ? 'purple' : ''; }
   function render(){
     var list = category === 'all' ? orders : orders.filter(function(o){
       if (category === '消费') return ['消费', '识别消费', '投屏设备', '素材'].indexOf(o.category) >= 0;
@@ -325,7 +327,7 @@
   async function load(){
     try {
       var r = await SP.api('/api/orders');
-      if (r.source === 'cloud' && $('ordIntro')) $('ordIntro').textContent = '云端订单与积分消费流水实时同步：充值、投屏授权、素材购买以及歌曲识别扣积分记录均显示在下方。';
+      if (r.source === 'cloud' && $('ordIntro')) $('ordIntro').textContent = '云端订单与积分消费流水实时同步：充值、投屏授权、素材购买、歌曲识别扣积分以及礼物/点歌支付记录均显示在下方。';
       orders = r.orders || [];
       var sum = r.summary || {};
       if ($('ordBalance')) $('ordBalance').textContent = Number(sum.balance || 0).toLocaleString();
@@ -337,9 +339,10 @@
       $('ordList').innerHTML = '<div class="emptyBox">订单读取失败：' + SP.esc(e.message) + '</div>';
     }
   }
+  function refreshAll(){ load(); loadIncome(); loadWithdraw(); }
   document.addEventListener('DOMContentLoaded', function(){
-    $('ordRefresh').addEventListener('click', function(){ load(); SP.toast('订单已刷新'); });
-    if ($('ordIncomeRefresh')) $('ordIncomeRefresh').addEventListener('click', function(){ loadIncome(); loadWithdraw(); SP.toast('收入已刷新'); });
+    $('ordRefresh').addEventListener('click', function(){ refreshAll(); SP.toast('订单与收入已刷新'); });
+    if ($('ordIncomeRefresh')) $('ordIncomeRefresh').addEventListener('click', function(){ refreshAll(); SP.toast('收入与订单已刷新'); });
     if ($('ordWithdrawRefresh')) $('ordWithdrawRefresh').addEventListener('click', function(){ loadWithdraw(); SP.toast('提现记录已刷新'); });
     if ($('ordWithdrawBtn')) $('ordWithdrawBtn').addEventListener('click', openWithdrawDialog);
     if ($('ordQrBtn')) $('ordQrBtn').addEventListener('click', function(){ if ($('ordQrFile')) $('ordQrFile').click(); });

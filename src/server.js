@@ -5550,37 +5550,29 @@ async function handle(req, res, settings) {
     if (cloudReady()) {
       try {
         const cloudRes = await cloud.request('GET', 'yinshu/event/host/income', { query: { limit: 200 } });
-        const cloudItems = Array.isArray(cloudRes && cloudRes.items) ? cloudRes.items : [];
-        if (cloudItems.length) {
-          const map = new Map();
-          for (const it of local) {
-            const key = String(it.key || ((it.kind || 'gift') + ':' + (it.refId || '')));
-            map.set(key, { ...it, key });
-          }
-          for (const it of cloudItems) {
+        const cloudItems = Array.isArray(cloudRes && cloudRes.items) ? cloudRes.items : null;
+        if (cloudItems) {
+          // 云端为权威数据源：登录云端后收入明细与云端/管理端保持一致，不混入本地旧记录
+          items = cloudItems.map(it => {
             const key = String(it.key || ((it.kind || 'gift') + ':' + (it.id || '')));
-            const prev = map.get(key) || {};
-            map.set(key, {
-              ...prev,
+            return {
               ...it,
               key,
-              refId: String(it.id != null ? it.id : (prev.refId || '')),
+              refId: String(it.id != null ? it.id : (it.refId || '')),
               amount: Number(it.payAmount != null ? it.payAmount : it.amount) || 0,
               hostAmount: Number(it.hostAmount != null ? it.hostAmount : it.djShare) || 0,
               platformShare: Number(it.platformShare != null ? it.platformShare : it.platformAmount) || 0,
               revenueSharePct: Number(it.platformPct != null ? it.platformPct : it.revenueSharePct) || 0,
-              at: Number(it.at) || Number(prev.at) || Date.now(),
+              at: Number(it.at) || Date.now(),
               currency: it.currency || pr.currency || '¥'
-            });
-          }
-          items = Array.from(map.values()).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+            };
+          }).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
         }
       } catch (e) {
         console.warn('[income] 云端订单读取失败，使用本地记账：', e.message);
       }
     }
-    const income = { version: 1, items };
-    return json(res, 200, { ok: true, pricing: pr, ...summarizeIncome(income, pr) });
+    return json(res, 200, { ok: true, pricing: pr, ...summarizeIncome(items, pr) });
   }
 
   /* ---------- 主播收入提现 / 收款二维码 ---------- */
@@ -6783,11 +6775,43 @@ async function handle(req, res, settings) {
   }
 
   if (req.method === 'GET' && p === '/api/orders') {
+    // 礼物 / 点歌支付单不在 ys_order_ext 中，需把主播收入明细同步映射为订单，避免订单页只显示收入卡片却无对应订单
+    const interactionToOrder = (it, fromCloud) => {
+      const kind = String(it && it.kind || '');
+      if (kind !== 'gift' && kind !== 'song') return null;
+      const isSong = kind === 'song';
+      const payAmount = Number(it.payAmount != null ? it.payAmount : it.amount) || 0;
+      const hostAmount = Number(it.hostAmount != null ? it.hostAmount : it.djShare) || 0;
+      const platformShare = Number(it.platformShare != null ? it.platformShare : it.platformAmount) || 0;
+      const rawId = String(it.id != null ? it.id : (it.refId || it.key || ''));
+      const refId = rawId.replace(/^(gift|song):/i, '') || rawId;
+      const count = Math.max(1, Number(it.count) || 1);
+      const title = String(it.name || (isSong ? '点歌' : '礼物'));
+      const sender = String(it.sender || '现场观众');
+      const orderNo = String(it.orderNum || it.order_no || it.orderNo || '');
+      return {
+        id: (isSong ? '点歌 #' : '礼物 #') + refId,
+        orderNo,
+        category: isSong ? '点歌' : '礼物',
+        type: isSong ? 'event_song' : 'event_gift',
+        note: (isSong ? '点歌 · ' : '礼物 · ') + title + (!isSong && count > 1 ? ' ×' + count : '') + ' · ' + sender,
+        amount: payAmount,
+        unit: '元',
+        payAmount,
+        payAmountText: '支付金额 ¥' + payAmount.toFixed(2),
+        receivedText: '实际到账 ¥' + hostAmount.toFixed(2) + (platformShare > 0 ? '（平台抽成 ¥' + platformShare.toFixed(2) + '）' : ''),
+        balance: 0,
+        at: Number(it.at) || 0,
+        status: '已支付',
+        cloud: !!fromCloud
+      };
+    };
     if (cloudReady()) {
       try {
-        const [orderRes, logRes] = await Promise.all([
+        const [orderRes, logRes, incomeRes] = await Promise.all([
           cloud.request('GET', 'yinshu/order/index'),
-          cloud.request('GET', 'yinshu/credit/log', { query: { limit: 100 } }).catch(() => null)
+          cloud.request('GET', 'yinshu/credit/log', { query: { limit: 100 } }).catch(() => null),
+          cloud.request('GET', 'yinshu/event/host/income', { query: { limit: 200 } }).catch(() => null)
         ]);
         const list = Array.isArray(orderRes && orderRes.list) ? orderRes.list : [];
         const items = list.map(o => {
@@ -6877,7 +6901,9 @@ async function handle(req, res, settings) {
             unit: '积分', status: '已完成', cloud: true
           });
         }
-        const merged = items.concat(creditItems).sort((a, b) => (b.at || 0) - (a.at || 0));
+        const interactionItems = (Array.isArray(incomeRes && incomeRes.items) ? incomeRes.items : [])
+          .map(it => interactionToOrder(it, true)).filter(Boolean);
+        const merged = items.concat(creditItems, interactionItems).sort((a, b) => (b.at || 0) - (a.at || 0));
         const acc = cloud.status().account || {};
         return json(res, 200, {
           ok: true, orders: merged, source: 'cloud',
@@ -6902,7 +6928,9 @@ async function handle(req, res, settings) {
         balance: Number(x.balance) || 0, at: x.at, status: '已完成'
       };
     });
-    return json(res, 200, { ok: true, orders: items, summary: { balance: a.credits, totalRecharged: a.totalRecharged || 0, totalSpent: a.totalSpent || 0, count: items.length } });
+    const localInteractionItems = readInteractionIncome().map(it => interactionToOrder(it, false)).filter(Boolean);
+    const allItems = items.concat(localInteractionItems).sort((a, b) => (b.at || 0) - (a.at || 0));
+    return json(res, 200, { ok: true, orders: allItems, summary: { balance: a.credits, totalRecharged: a.totalRecharged || 0, totalSpent: a.totalSpent || 0, count: allItems.length } });
   }
 
   if (req.method === 'GET' && p === '/api/feedback') {
