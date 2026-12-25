@@ -1119,7 +1119,8 @@ let screenQueueTimer = null;
 
 function isVideoMaterial(m) {
   if (!m) return false;
-  return m.kind === 'video' || /\.(mp4|mov|mkv|webm|m4v)$/i.test(m.file || '') || /视频|video/i.test(m.style || '');
+  const videoExt = /\.(mp4|mov|mkv|webm|m4v)(?:[?#].*)?$/i;
+  return m.kind === 'video' || videoExt.test(String(m.file || '')) || videoExt.test(String(m.cloudFileUrl || '')) || /视频|video/i.test(String(m.style || ''));
 }
 function getAvailableVideoMaterials() {
   return (materials || []).filter(m => m && m.id && (m.source === 'upload' || m.owned || Number(m.price) <= 0) && m.localReady !== false && isVideoMaterial(m));

@@ -4405,7 +4405,7 @@ async function handle(req, res, settings) {
     const size = cloudRowSize(c);
     return decorateMaterial({
       id: code, title: c.title || code, seconds: Number(c.seconds) || 0,
-      badge: '云端素材', zone: cloudRowZone(c), price,
+      kind: c.kind || '', badge: '云端素材', zone: cloudRowZone(c), price,
       style: c.style || '', file: '', thumb: '',
       width: size.width, height: size.height,
       ...cloudRowCounts(c),
@@ -8689,6 +8689,7 @@ async function handle(req, res, settings) {
           return decorateMaterial({
             ...m,
             title: c.title || m.title,
+            kind: c.kind || m.kind || '',
             zone: cloudZone,
             price,
             style: c.style || m.style,
