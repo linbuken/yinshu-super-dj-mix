@@ -246,7 +246,7 @@ function makeStore(dataDir, publicDir) {
     // 云端模式下，已下架的内置默认素材不再展示；本地自建上传素材不受影响。
     const offline = filter.ignoreOffline ? new Set() : new Set((s.cloudOffline || []).map(String));
     let items = all().filter(m => !(offline.size && offline.has(String(m.id)) && !m.custom)).map(m => {
-      const owned = !!m.custom || s.owned.includes(m.id);
+      const owned = !!m.custom || Number(m.price) <= 0 || s.owned.includes(m.id);
       const isCloudCustom = !!(m.custom && m.source === 'cloud');
       const localReady = !!fileOf(m.id);
       const proxyReady = !!(m.proxyFile && fileOf(m.id, { quality: '1080p' }));

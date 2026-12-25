@@ -550,7 +550,6 @@ function syncCredits(account) {
 let materials = [];
 let zone = 'free';
 let mallTab = 'store';
-let materialPollTimer = null;
 const MATERIAL_QUALITY_KEY = 'yinshu.material.quality.v1';
 function materialQualityMap() {
   try {
@@ -594,16 +593,8 @@ function materialActionState(m) {
     return `${stage} ${Number(m.downloadProgress) || 0}%`;
   }
   if (m.downloadStatus === 'error') return '下载失败：' + (m.downloadError || '请重试');
-  if (m.owned) return '尚未下载到本地，下载完成后才能上屏';
+  if (m.owned || Number(m.price) <= 0) return '尚未下载到本地，下载完成后才能上屏';
   return '';
-}
-function scheduleMaterialPoll() {
-  if (materialPollTimer) { clearTimeout(materialPollTimer); materialPollTimer = null; }
-  const active = materials.some(m =>
-    ['queued', 'downloading'].includes(m.downloadStatus) ||
-    ['queued', 'generating'].includes(m.proxyStatus));
-  if (!active) return;
-  materialPollTimer = setTimeout(() => { materialPollTimer = null; loadMaterials(); }, 1500);
 }
 async function requestMaterialDownload(id) {
   const m = materials.find(x => x.id === id);
@@ -674,7 +665,6 @@ async function loadMaterials(opts = {}) {
     if (currentSubView === 'owned') renderOwned();
     refreshStreamMatSelect();
     if (typeof fillWelcomeVideoOptions === 'function') fillWelcomeVideoOptions();
-    scheduleMaterialPoll();
   } catch (e) {
     if (!opts.silent) $('mallGrid').innerHTML = `<div class="mallCount">素材商城读取失败：${e.message}</div>`;
   }
@@ -1023,7 +1013,7 @@ function renderMall() {
     $('mallGrid').innerHTML = list.map(m => {
       let action = '';
       let proxyBtn = '';
-      if (m.owned) {
+      if (m.owned || Number(m.price) <= 0) {
         const busy = ['queued', 'downloading'].includes(m.downloadStatus);
         const failed = m.downloadStatus === 'error';
         if (!m.localReady) {
@@ -1122,7 +1112,7 @@ function isVideoMaterial(m) {
   return m.kind === 'video' || /\.(mp4|mov|mkv|webm|m4v)$/i.test(m.file || '') || /视频|video/i.test(m.style || '');
 }
 function getAvailableVideoMaterials() {
-  return (materials || []).filter(m => m && m.id && (m.source === 'upload' || m.owned) && m.localReady !== false && isVideoMaterial(m));
+  return (materials || []).filter(m => m && m.id && (m.source === 'upload' || m.owned || Number(m.price) <= 0) && m.localReady !== false && isVideoMaterial(m));
 }
 function readScreenQueueStorage() {
   try {
@@ -2058,7 +2048,7 @@ function renderOwned() {
   const grid = $('ownedGrid');
   if (!grid) return;
   const q = (($('ownedSearch') && $('ownedSearch').value) || '').trim().toLowerCase();
-  let list = materials.filter(m => m.owned);
+  let list = materials.filter(m => m.owned || Number(m.price) <= 0);
   if (q) list = list.filter(m => (m.title || '').toLowerCase().includes(q));
   if ($('ownedMeta')) $('ownedMeta').textContent = `${list.length} 个已购素材`;
   if (!list.length) {
@@ -3134,6 +3124,39 @@ function connectHomeEvents() {
     try {
       const d = JSON.parse(ev.data || '{}');
       if (Array.isArray(d.items) && d.items.length) enqueueDjNotify(d.items);
+    } catch {}
+  });
+  es.addEventListener('materials-job', ev => {
+    __sseLastAt = Date.now();
+    try {
+      const d = JSON.parse(ev.data || '{}');
+      const job = d && d.job;
+      const id = String((d && d.id) || (job && job.id) || '');
+      if (!id || !job) return;
+      const m = (materials || []).find(x => String(x.id) === id);
+      if (!m) return;
+      if (d.kind === 'proxy') {
+        m.proxyStatus = job.status;
+        m.proxyProgress = Number(job.progress) || 0;
+        m.proxyJob = job;
+        m.proxyError = job.error || '';
+        if (job.status === 'ready') { m.proxyReady = true; m.proxyProgress = 100; }
+      } else {
+        m.downloadStatus = job.status;
+        m.downloadProgress = Number(job.progress) || 0;
+        m.downloadJob = job;
+        m.downloadError = job.error || '';
+        if (job.status === 'ready') {
+          m.owned = true;
+          m.localReady = true;
+          m.downloadable = true;
+          m.downloadProgress = 100;
+          m.downloadUrl = `/api/materials/${encodeURIComponent(id)}/file`;
+          if (!m.playUrl) m.playUrl = `/api/materials/${encodeURIComponent(id)}/file?inline=1`;
+        }
+      }
+      renderMall();
+      if (currentSubView === 'owned') renderOwned();
     } catch {}
   });
   es.addEventListener('error', () => {
@@ -7417,10 +7440,6 @@ try {
 setTimeout(sendStageSnapshot, 700);
 setInterval(() => { if (!document.hidden) loadHistory(); }, 120000);
 setInterval(() => { if (!document.hidden) loadAccount(); }, 180000);
-setInterval(() => { if (!document.hidden) loadMaterials({ silent: true }); }, 60000);
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) loadMaterials({ silent: true });
-});
 setInterval(() => { if (!document.hidden && !__sseOk) refreshLive(); }, 1000); // SSE 断线兜底（1 秒，保证切歌仍能及时跟随）
 setInterval(() => {
   if (document.hidden) return;

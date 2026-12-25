@@ -1117,6 +1117,24 @@ function materialJobInfo(job) {
     finishedAt: Number(job.finishedAt) || 0
   };
 }
+const materialJobNotifyAt = new Map();
+function notifyMaterialJob(kind, id, job, force = false) {
+  if (!job) return;
+  const key = kind + ':' + String(id);
+  const now = Date.now();
+  const terminal = ['ready', 'error', 'cancelled'].includes(job.status);
+  if (!force && !terminal && now - (materialJobNotifyAt.get(key) || 0) < 1200) return;
+  materialJobNotifyAt.set(key, now);
+  if (materialJobNotifyAt.size > 400) {
+    for (const k of materialJobNotifyAt.keys()) {
+      if (materialJobNotifyAt.size <= 200) break;
+      materialJobNotifyAt.delete(k);
+    }
+  }
+  try {
+    sseBroadcast('materials-job', { kind, id: String(id), job: materialJobInfo(job), at: now });
+  } catch {}
+}
 function materialJobFor(id) {
   return materialDownloadJobs.get(id) || null;
 }
@@ -1177,6 +1195,7 @@ function enqueueMaterialDownload(id, row, opts = {}) {
   materialDownloadJobs.set(key, job);
   materialDownloadQueue.push(key);
   pumpMaterialDownloads();
+  notifyMaterialJob('download', key, job, true);
   return job;
 }
 
@@ -1189,6 +1208,7 @@ function pumpMaterialDownloads() {
     job.status = 'downloading';
     job.stage = '连接云端素材';
     job.startedAt = Date.now();
+    notifyMaterialJob('download', id, job, true);
     runMaterialDownload(job)
       .catch(e => {
         job.status = 'error';
@@ -1197,6 +1217,7 @@ function pumpMaterialDownloads() {
         job.finishedAt = Date.now();
       })
       .finally(() => {
+        notifyMaterialJob('download', job.id, job, true);
         materialDownloadActive = Math.max(0, materialDownloadActive - 1);
         pumpMaterialDownloads();
       });
@@ -1232,10 +1253,12 @@ async function downloadCloudFileToPart(url, partPath, job) {
   job.total = total || Number(job.total) || 0;
   job.progress = job.total ? Math.min(99, Math.floor(job.received / job.total * 100)) : 0;
   job.stage = append ? '断点续传中' : '下载中';
+  notifyMaterialJob('download', job.id, job, true);
   const progress = new Transform({
     transform(chunk, enc, cb) {
       job.received += chunk.length;
       if (job.total) job.progress = Math.min(99, Math.floor(job.received / job.total * 100));
+      notifyMaterialJob('download', job.id, job);
       cb(null, chunk);
     }
   });
@@ -1395,6 +1418,7 @@ function enqueueMaterialProxy(id) {
   materialProxyJobs.set(key, job);
   materialProxyQueue.push(key);
   pumpMaterialProxies();
+  notifyMaterialJob('proxy', key, job, true);
   return job;
 }
 
@@ -1408,6 +1432,7 @@ function pumpMaterialProxies() {
     job.status = 'generating';
     job.stage = '生成 1080p 流畅版';
     job.startedAt = Date.now();
+    notifyMaterialJob('proxy', id, job, true);
     runMaterialProxy(job)
       .catch(e => {
         job.status = 'error';
@@ -1416,6 +1441,7 @@ function pumpMaterialProxies() {
         job.finishedAt = Date.now();
       })
       .finally(() => {
+        notifyMaterialJob('proxy', job.id, job, true);
         materialProxyActive = Math.max(0, materialProxyActive - 1);
         pumpMaterialProxies();
       });
@@ -4368,7 +4394,7 @@ async function handle(req, res, settings) {
     const cloudThumb = cloudAssetUrl(c.thumb_url || '');
     const cloudFile = cloudAssetUrl(c.file_url || '');
     const price = cloudRowPrice(c);
-    const owned = !!c.owned;
+    const owned = cloudRowOwned(c);
     const size = cloudRowSize(c);
     return decorateMaterial({
       id: code, title: c.title || code, seconds: Number(c.seconds) || 0,
@@ -4917,6 +4943,12 @@ async function handle(req, res, settings) {
     try {
       sseWrite(res, 'screen', screen.read());
       sseWrite(res, 'live', buildLivePayload());
+      for (const [id, job] of materialDownloadJobs) {
+        try { sseWrite(res, 'materials-job', { kind: 'download', id: String(id), job: materialJobInfo(job), at: Date.now() }); } catch {}
+      }
+      for (const [id, job] of materialProxyJobs) {
+        try { sseWrite(res, 'materials-job', { kind: 'proxy', id: String(id), job: materialJobInfo(job), at: Date.now() }); } catch {}
+      }
     } catch {}
     startSseLoops();
     const cleanup = () => { sseClients.delete(res); stopSseLoopsIfIdle(); };
@@ -8640,7 +8672,7 @@ async function handle(req, res, settings) {
           const c = cloudMap.get(m.id);
           if (!c) return decorateMaterial(m);
           seen.add(m.id);
-          const isOwned = !!c.owned || !!m.owned;
+          const isOwned = cloudRowOwned(c) || !!m.owned;
           const price = cloudRowPrice(c);
           const cloudThumb = cloudAssetUrl(c.thumb_url || '');
           const cloudFile = cloudAssetUrl(c.file_url || '');
@@ -8668,8 +8700,8 @@ async function handle(req, res, settings) {
           if (!code || seen.has(code)) continue;
           if (zone && c.category !== zone) continue;
           seen.add(code);
-          // 已购/已领取但本地还没有文件：自动补下载到本地（失败保留断点，供手动重试）
-          if (c.owned && !materials.fileOf(code)) {
+          // 已购/已领取/免费（0 积分）但本地还没有文件：自动补下载到本地（失败保留断点，供手动重试）
+          if (cloudRowOwned(c) && !materials.fileOf(code)) {
             const j = materialJobFor(code);
             if (!j || j.status === 'ready') enqueueMaterialDownload(code, c);
           }
