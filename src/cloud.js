@@ -12,6 +12,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+const DEFAULT_BASE_URL = 'https://admin.superdjmix.com';
+const DEFAULT_AID = 48;
+
 let APP_VERSION = '0.0.0';
 try { APP_VERSION = String(require('../package.json').version || APP_VERSION); } catch (e) { /* 保持默认值 */ }
 
@@ -57,8 +60,8 @@ function makeCloud(dataDir, opts = {}) {
   function defaults() {
     return {
       mode: 'cloud',
-      baseUrl: '',
-      aid: 0,
+      baseUrl: DEFAULT_BASE_URL,
+      aid: DEFAULT_AID,
       deviceUuid: crypto.randomUUID(),
       deviceName: '音术 Super DJ Mix 现场主机',
       autoSync: true
@@ -76,8 +79,8 @@ function makeCloud(dataDir, opts = {}) {
     if (process.env.YINSHU_CLOUD_URL) d.baseUrl = process.env.YINSHU_CLOUD_URL;
     if (process.env.YINSHU_CLOUD_AID) d.aid = Number(process.env.YINSHU_CLOUD_AID) || d.aid;
     if (process.env.YINSHU_CLOUD_MODE) d.mode = process.env.YINSHU_CLOUD_MODE;
-    d.baseUrl = normalizeBaseUrl(d.baseUrl);
-    d.aid = Math.max(0, Number(d.aid) || 0);
+    d.baseUrl = normalizeBaseUrl(d.baseUrl) || DEFAULT_BASE_URL;
+    d.aid = Number(d.aid) > 0 ? Math.floor(Number(d.aid)) : DEFAULT_AID;
     if (!['local', 'cloud'].includes(d.mode)) d.mode = 'cloud';
     if (!d.deviceUuid) d.deviceUuid = crypto.randomUUID();
     d.deviceName = String(d.deviceName || '音术 Super DJ Mix 现场主机').slice(0, 80);
@@ -520,4 +523,4 @@ function makeCloud(dataDir, opts = {}) {
   };
 }
 
-module.exports = { makeCloud, CloudError, normalizeBaseUrl };
+module.exports = { makeCloud, CloudError, normalizeBaseUrl, DEFAULT_BASE_URL, DEFAULT_AID };

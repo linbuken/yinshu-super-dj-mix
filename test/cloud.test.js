@@ -33,11 +33,18 @@ async function main() {
   const cloud = makeCloud(dir, { fetch: fakeFetch });
   assert.strictEqual(normalizeBaseUrl('https://admin.superdjmix.com/api/'), 'https://admin.superdjmix.com');
 
-  // 未配置地址
+  // 未配置时使用默认云端地址与租户
   assert.strictEqual(cloud.readConfig().mode, 'cloud');
+  assert.strictEqual(cloud.readConfig().baseUrl, 'https://admin.superdjmix.com');
+  assert.strictEqual(cloud.readConfig().aid, 48);
   let st = await cloud.getStatus(true);
-  assert.strictEqual(st.configured, false);
-  assert.strictEqual(st.connected, false);
+  assert.strictEqual(st.configured, true);
+  assert.strictEqual(st.connected, true);
+
+  // 旧配置为空地址/0 租户时回落默认值
+  fs.writeFileSync(cloud.CONFIG_FILE, JSON.stringify({ mode: 'cloud', baseUrl: '', aid: 0 }));
+  assert.strictEqual(cloud.readConfig().baseUrl, 'https://admin.superdjmix.com');
+  assert.strictEqual(cloud.readConfig().aid, 48);
 
   // 写入配置
   const cfg = cloud.writeConfig({ baseUrl: 'http://127.0.0.1:8099', aid: 2 });

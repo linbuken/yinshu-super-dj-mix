@@ -59,7 +59,7 @@ const { makeSetlist } = require('./setlist');
 const { makeSeratoRemote } = require('./serato-remote');
 const { makePerformance } = require('./performance');
 const { makeSongbook } = require('./songbook');
-const { makeCloud } = require('./cloud');
+const { makeCloud, DEFAULT_BASE_URL } = require('./cloud');
 const { pickNative } = require('./native-picker');
 const asrAdapter = require('./asr-adapter');
 const { createRecognitionService, normalizeServerTimeline } = require('./recognition-service');
@@ -1094,7 +1094,7 @@ function resolveCloudAssetUrl(u) {
   if (!urlStr) return '';
   if (/^https?:\/\//i.test(urlStr)) return urlStr;
   const cfg = cloud.readConfig();
-  const base = String(cfg.baseUrl || 'https://admin.superdjmix.com').replace(/\/+$/, '');
+  const base = String(cfg.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
   return urlStr.startsWith('/') ? base + urlStr : base + '/' + urlStr;
 }
 function cloudRowPrice(row) {
@@ -4342,7 +4342,7 @@ async function handle(req, res, settings) {
     if (!urlStr) return '';
     if (/^https?:\/\//i.test(urlStr)) return urlStr;
     const cfg = cloud.readConfig();
-    const base = String(cfg.baseUrl || 'https://admin.superdjmix.com').replace(/\/+$/, '');
+    const base = String(cfg.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
     return urlStr.startsWith('/') ? base + urlStr : base + '/' + urlStr;
   }
 
