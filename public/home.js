@@ -6088,14 +6088,24 @@ function buildStageSettingsPatch() {
   };
   if (effect !== 'standard' && window.StageStyle && window.StageStyle.applyTemplate) {
     const tpl = window.StageStyle.applyTemplate(effect) || {};
+    const derivedActive = typeof s.activePresetId === 'string' && s.activePresetId.indexOf('derived:') === 0;
     if (tpl.template) {
       patch.layout = tpl.layout || patch.layout;
-      /* 用户手动选择的字体优先，模板只提供默认字体 */
-      patch.unsungColor = tpl.unsungColor || patch.unsungColor;
-      patch.sungColor = tpl.sungColor || patch.sungColor;
-      patch.glowColor = tpl.glowColor || patch.glowColor;
-      patch.enter = STAGE_ENTER_MAP[s.enter] || tpl.enter || patch.enter;
-      patch.exit = STAGE_EXIT_MAP[s.exit] || tpl.exit || patch.exit;
+      if (derivedActive) {
+        /* 派生预设自带配色与入场参数，优先透传，避免被底层模板默认值覆盖 */
+        patch.unsungColor = s.unsung || tpl.unsungColor || patch.unsungColor;
+        patch.sungColor = s.sung || tpl.sungColor || patch.sungColor;
+        patch.glowColor = s.sung || tpl.glowColor || patch.glowColor;
+        patch.enter = STAGE_ENTER_MAP[s.enter] || patch.enter || tpl.enter;
+        patch.exit = STAGE_EXIT_MAP[s.exit] || patch.exit || tpl.exit;
+      } else {
+        /* 用户手动选择的字体优先，模板只提供默认字体 */
+        patch.unsungColor = tpl.unsungColor || patch.unsungColor;
+        patch.sungColor = tpl.sungColor || patch.sungColor;
+        patch.glowColor = tpl.glowColor || patch.glowColor;
+        patch.enter = STAGE_ENTER_MAP[s.enter] || tpl.enter || patch.enter;
+        patch.exit = STAGE_EXIT_MAP[s.exit] || tpl.exit || patch.exit;
+      }
       patch.intensity = Math.max(0, Math.min(1, Number(s.fxStrength) / 100));
     }
   }
@@ -6703,12 +6713,13 @@ function renderTemplateGrids() {
     const active = styleState.activePresetId === key && currentEffect === (p.patch && p.patch.effect);
     return `<button type="button" class="tplCard ${active ? 'active' : ''}" data-derived-id="${esc(p.id)}">
       <img class="tplThumb" data-thumb-id="${esc(key)}" data-thumb-name="${esc(p.name)}" alt="" loading="lazy" decoding="async" ${thumb ? 'src="' + thumb + '"' : ''} />
-      <em>${esc(p.group || '派生预设')}</em><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></button>`;
+      <em>歌词特效·派生</em><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></button>`;
   }).join('');
   if ($('templateGrid')) $('templateGrid').innerHTML = motionHtml + fxHtml + derivedHtml;
-  const total = MOTION_TEMPLATES.length + FX_TEMPLATES.length + derivedList.length;
+  const lyricCount = FX_TEMPLATES.length + derivedList.length;
+  const total = MOTION_TEMPLATES.length + lyricCount;
   if ($('templateCountTotal')) $('templateCountTotal').textContent = `共 ${total} 款 · 60fps`;
-  if ($('templateCountDetail')) $('templateCountDetail').textContent = `${MOTION_TEMPLATES.length} 款动感大模板 + ${FX_TEMPLATES.length} 款歌词特效 + ${derivedList.length} 款派生预设；点选卡片即刻从头播放特效`;
+  if ($('templateCountDetail')) $('templateCountDetail').textContent = `${MOTION_TEMPLATES.length} 款动感大模板 + ${lyricCount} 款歌词特效（含 ${derivedList.length} 款派生组合）；点选卡片即刻从头播放特效并同步大屏`;
   observeTemplateThumbs();
 }
 

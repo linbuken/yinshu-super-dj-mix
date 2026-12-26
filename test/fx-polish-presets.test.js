@@ -183,6 +183,7 @@ test('live.html 派生预设与歌词特效合并到模板网格并共用卡片�
   assert.ok(html.includes('id="templateGrid"'), '模板网格应存在');
   assert.ok(html.includes('id="templateCountTotal"'), '合并后的模板数量应可动态更新');
   assert.ok(html.includes('id="templateCountDetail"'), '合并后的模板分类说明应可动态更新');
+  assert.ok(html.includes('33 款歌词特效'), '歌词特效与派生预设应合并为 33 款歌词特效');
   for (const id of ['derivedPresetImport', 'l3PresetName', 'l3PresetSave', 'l3PresetList']) {
     assert.strictEqual((html.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, `#${id} 应唯一存在`);
   }
@@ -191,7 +192,10 @@ test('live.html 派生预设与歌词特效合并到模板网格并共用卡片�
   }
   assert.ok(homeSrc.includes('data-derived-id'), '派生预设应作为卡片渲染进模板网格');
   assert.ok(homeSrc.includes('motionHtml + fxHtml + derivedHtml'), '派生预设卡片应与动感模板/歌词特效合并展示');
+  assert.ok(homeSrc.includes('const lyricCount = FX_TEMPLATES.length + derivedList.length'), '歌词特效数量应按 21 款特效 + 12 款派生合并统计');
+  assert.ok(homeSrc.includes('<em>歌词特效·派生</em>'), '派生卡片应归入歌词特效分类');
   assert.ok(homeSrc.includes("key.indexOf('derived:') === 0"), '派生预设缩略图应复用模板预览渲染');
+  assert.ok(homeSrc.includes("s.activePresetId.indexOf('derived:') === 0"), '派生预设同步大屏时应优先透传自身配色与入场参数');
 });
 
 console.log('\n结果：' + passed + ' 通过，' + failed + ' 失败');
