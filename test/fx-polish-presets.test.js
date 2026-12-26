@@ -173,15 +173,25 @@ test('龙卷字柱已从模板库与派生预设移除', () => {
   assert.ok(!DERIVED.list().some(p => p.id === 'derived_tornado_pillar' || p.patch.effect === 'fxTornadoColumn'), '派生预设不应再包含龙卷字柱');
 });
 
-test('live.html 已加载派生预设模块并提供导入/应用入口', () => {
+test('live.html 派生预设与歌词特效合并到模板网格并共用卡片预览', () => {
   const html = fs.readFileSync(path.join(PUBLIC, 'live.html'), 'utf8');
+  const homeSrc = fs.readFileSync(path.join(PUBLIC, 'home.js'), 'utf8');
   assert.ok(html.includes('/fx-derived-presets.js'));
   const idxPreset = html.indexOf('/fx-derived-presets.js');
   const idxHome = html.indexOf('/home.js');
   assert.ok(idxPreset > 0 && idxPreset < idxHome, '派生预设模块必须在 home.js 之前加载');
-  for (const id of ['derivedPresetSelect', 'derivedPresetApply', 'derivedPresetImport', 'l3PresetName', 'l3PresetSave', 'l3PresetList']) {
+  assert.ok(html.includes('id="templateGrid"'), '模板网格应存在');
+  assert.ok(html.includes('id="templateCountTotal"'), '合并后的模板数量应可动态更新');
+  assert.ok(html.includes('id="templateCountDetail"'), '合并后的模板分类说明应可动态更新');
+  for (const id of ['derivedPresetImport', 'l3PresetName', 'l3PresetSave', 'l3PresetList']) {
     assert.strictEqual((html.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, `#${id} 应唯一存在`);
   }
+  for (const legacy of ['derivedPresetSelect', 'derivedPresetApply', 'derivedPresetDesc']) {
+    assert.ok(!html.includes(`id="${legacy}"`), `旧的独立下拉/应用控件 #${legacy} 应已移除`);
+  }
+  assert.ok(homeSrc.includes('data-derived-id'), '派生预设应作为卡片渲染进模板网格');
+  assert.ok(homeSrc.includes('motionHtml + fxHtml + derivedHtml'), '派生预设卡片应与动感模板/歌词特效合并展示');
+  assert.ok(homeSrc.includes("key.indexOf('derived:') === 0"), '派生预设缩略图应复用模板预览渲染');
 });
 
 console.log('\n结果：' + passed + ' 通过，' + failed + ' 失败');

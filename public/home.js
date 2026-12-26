@@ -6552,21 +6552,35 @@ function releaseTemplateThumbCanvases() {
 }
 function renderTemplateThumbDataUrl(id, name) {
   if (!window.FanyuLiveEffects || !window.FanyuLyricPreview) return '';
+  const key = String(id || '');
+  const isDerived = key.indexOf('derived:') === 0;
+  const derived = isDerived ? getDerivedPresetList().find(x => 'derived:' + x.id === key) : null;
+  if (isDerived && !derived) return '';
   const pool = [...((window.FanyuLiveEffects && window.FanyuLiveEffects.curated) || []), ...((window.FanyuLiveEffects && window.FanyuLiveEffects.presets) || [])];
-  let meta = pool.find(x => x && x.id === id) || null;
-  if (!meta) meta = { id, name: id === 'standard' ? '经典默认' : name, font: 'PingFang SC', isFullscreenJianying: /^club_fs_/.test(id) };
-  if (id === 'standard') meta = Object.assign({}, meta, { name: '经典默认', font: 'PingFang SC', isFullscreenJianying: false });
-  const preset = Object.assign({}, meta, { id, name: id === 'standard' ? '经典默认' : (name || meta.name || '歌词') });
-  const chars = Array.from(preset.name || '歌词');
+  let meta = null;
+  if (derived) {
+    const dp = derived.patch || {};
+    meta = { id: dp.effect || 'standard', name: derived.name, font: dp.font || 'PingFang SC', isFullscreenJianying: false };
+  } else {
+    meta = pool.find(x => x && x.id === id) || null;
+    if (!meta) meta = { id, name: id === 'standard' ? '经典默认' : name, font: 'PingFang SC', isFullscreenJianying: /^club_fs_/.test(id) };
+    if (id === 'standard') meta = Object.assign({}, meta, { name: '经典默认', font: 'PingFang SC', isFullscreenJianying: false });
+  }
+  const preset = Object.assign({}, meta, { id: derived ? meta.id : id, name: id === 'standard' ? '经典默认' : (name || meta.name || '歌词') });
+  const emphasisSample = derived && derived.patch && derived.patch.emphasisOn
+    ? String(derived.patch.emphasisWords || '').split(/[\s,，、]+/).filter(Boolean).slice(0, 2).join('')
+    : '';
+  const sampleText = emphasisSample || preset.name || '歌词';
+  const chars = Array.from(sampleText);
   const mid = Math.max(1, Math.floor(chars.length / 2));
   const w1 = chars.slice(0, mid).join('');
   const w2 = chars.slice(mid).join('') || w1;
   const isFs = Boolean(preset.isFullscreenJianying);
   const demoLine = chars.length > 1
-    ? { start: isFs ? 6 : 0, end: isFs ? 9 : 3, text: isFs ? '霓虹点亮今夜舞台' : preset.name, words: isFs
+    ? { start: isFs ? 6 : 0, end: isFs ? 9 : 3, text: isFs ? '霓虹点亮今夜舞台' : sampleText, words: isFs
       ? [{ text: '霓虹', start: 6.1, end: 6.8 }, { text: '点亮', start: 6.8, end: 7.5 }, { text: '今夜', start: 7.5, end: 8.2 }, { text: '舞台', start: 8.2, end: 9 }]
       : [{ text: w1, start: 0, end: 1.4 }, { text: w2, start: 1.4, end: 3 }] }
-    : { start: isFs ? 6 : 0, end: isFs ? 9 : 3, text: preset.name };
+    : { start: isFs ? 6 : 0, end: isFs ? 9 : 3, text: sampleText };
   const thumbLines = isFs
     ? [
       { start: 0, end: 3, text: '城市的灯火照亮每个夜晚' },
@@ -6583,7 +6597,31 @@ function renderTemplateThumbDataUrl(id, name) {
     templateThumbSmall.width = 320; templateThumbSmall.height = 180;
   }
   try {
-    window.FanyuLiveEffects.paint(templateThumbCanvas, thumbLines, { size: 92, offsetY: -170 }, isFs ? 7.65 : 1.25, { effect: id, intensity: 0.85 }, window.FanyuLyricPreview);
+    if (derived) {
+      const patch = derived.patch || {};
+      const styleInput = {
+        font: preset.font, size: 92,
+        base: patch.unsung || '#ffffff', fill: patch.sung || '#ffffff',
+        outline: patch.outlineColor || '#000000', outlineWidth: patch.outline != null ? patch.outline : 2,
+        staggerMs: patch.staggerMs || 0, charRandom: !!patch.charRandom,
+        hitMs: patch.hitMs || 380, windowMs: patch.windowMs || 350,
+        fadeIn: patch.enterMs || 0.3,
+        emphasis: {
+          enabled: !!patch.emphasisOn, words: patch.emphasisWords || '',
+          color: patch.emphasisColor || '#ffe24a', scale: patch.emphasisScale || 1.15, box: !!patch.emphasisBox
+        }
+      };
+      const prefs = window.FanyuLiveEffects.settings({
+        effect: patch.effect || 'standard',
+        intensity: Number.isFinite(Number(patch.fxStrength)) ? Math.max(0, Math.min(1, Number(patch.fxStrength) / 100)) : 0.85,
+        style: styleInput
+      });
+      const baseStyle = { size: 92, offsetY: -170, font: preset.font };
+      const st = window.FanyuLiveStyle ? window.FanyuLiveStyle.apply(baseStyle, prefs) : Object.assign({}, baseStyle, styleInput);
+      window.FanyuLiveEffects.paint(templateThumbCanvas, thumbLines, st, 1.25, prefs, window.FanyuLyricPreview);
+    } else {
+      window.FanyuLiveEffects.paint(templateThumbCanvas, thumbLines, { size: 92, offsetY: -170 }, isFs ? 7.65 : 1.25, { effect: id, intensity: 0.85 }, window.FanyuLyricPreview);
+    }
     const ctx = templateThumbSmall.getContext('2d');
     ctx.fillStyle = '#080b14';
     ctx.fillRect(0, 0, 320, 180);
@@ -6643,21 +6681,34 @@ function observeTemplateThumbs() {
 }
 function renderTemplateGrids() {
   const currentEffect = styleState.effect || 'standard';
+  const derivedActiveKey = styleState.activePresetId && String(styleState.activePresetId).indexOf('derived:') === 0 ? styleState.activePresetId : '';
   const motionHtml = MOTION_TEMPLATES.map(([name, cat, desc], i) => {
     const id = MOTION_IDS[i];
     const thumb = templateThumbCache.get(id) || '';
-    return `<button type="button" class="tplCard ${currentEffect === id ? 'active' : ''}" data-motion-idx="${i}">
+    return `<button type="button" class="tplCard ${!derivedActiveKey && currentEffect === id ? 'active' : ''}" data-motion-idx="${i}">
       <img class="tplThumb" data-thumb-id="${id}" data-thumb-name="${name}" alt="" loading="lazy" decoding="async" ${thumb ? 'src="' + thumb + '"' : ''} />
       <em>${cat}</em><b>${name}</b><small>${desc}</small></button>`;
   }).join('');
   const fxHtml = FX_TEMPLATES.map(([name, cat, desc], i) => {
     const id = FX_IDS[i];
     const thumb = templateThumbCache.get(id) || '';
-    return `<button type="button" class="tplCard ${currentEffect === id ? 'active' : ''}" data-fx-idx="${i}">
+    return `<button type="button" class="tplCard ${!derivedActiveKey && currentEffect === id ? 'active' : ''}" data-fx-idx="${i}">
       <img class="tplThumb" data-thumb-id="${id}" data-thumb-name="${name}" alt="" loading="lazy" decoding="async" ${thumb ? 'src="' + thumb + '"' : ''} />
       <em>${cat}</em><b>${name}</b><small>${desc}</small></button>`;
   }).join('');
-  if ($('templateGrid')) $('templateGrid').innerHTML = motionHtml + fxHtml;
+  const derivedList = getDerivedPresetList();
+  const derivedHtml = derivedList.map(p => {
+    const key = 'derived:' + p.id;
+    const thumb = templateThumbCache.get(key) || '';
+    const active = styleState.activePresetId === key && currentEffect === (p.patch && p.patch.effect);
+    return `<button type="button" class="tplCard ${active ? 'active' : ''}" data-derived-id="${esc(p.id)}">
+      <img class="tplThumb" data-thumb-id="${esc(key)}" data-thumb-name="${esc(p.name)}" alt="" loading="lazy" decoding="async" ${thumb ? 'src="' + thumb + '"' : ''} />
+      <em>${esc(p.group || '派生预设')}</em><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></button>`;
+  }).join('');
+  if ($('templateGrid')) $('templateGrid').innerHTML = motionHtml + fxHtml + derivedHtml;
+  const total = MOTION_TEMPLATES.length + FX_TEMPLATES.length + derivedList.length;
+  if ($('templateCountTotal')) $('templateCountTotal').textContent = `共 ${total} 款 · 60fps`;
+  if ($('templateCountDetail')) $('templateCountDetail').textContent = `${MOTION_TEMPLATES.length} 款动感大模板 + ${FX_TEMPLATES.length} 款歌词特效 + ${derivedList.length} 款派生预设；点选卡片即刻从头播放特效`;
   observeTemplateThumbs();
 }
 
@@ -6955,23 +7006,11 @@ function buildDerivedStyle(patch) {
   syncDerivedEffectIndexes(next);
   return normalizeStyleState(next);
 }
-function syncDerivedPresetDesc() {
-  const sel = $('derivedPresetSelect');
-  if (!sel) return;
-  const p = getDerivedPresetList().find(x => x.id === sel.value);
-  if ($('derivedPresetDesc')) $('derivedPresetDesc').textContent = p ? (p.name + '：' + p.desc) : '选择一款派生预设查看说明。';
-}
 function renderDerivedPresets() {
-  const sel = $('derivedPresetSelect');
   const presets = getDerivedPresetList();
-  if (!sel) return;
-  const prev = sel.value;
-  sel.innerHTML = presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.desc)}</option>`).join('');
-  if (prev && presets.some(p => p.id === prev)) sel.value = prev;
-  syncDerivedPresetDesc();
   const saved = Array.isArray(styleState.runPresets) ? styleState.runPresets : [];
   const imported = presets.filter(p => saved.some(x => x.id === 'derived:' + p.id)).length;
-  if ($('derivedPresetStatus')) $('derivedPresetStatus').textContent = imported ? `已导入 ${imported} / ${presets.length} 款派生预设到「我的方案」。` : `尚未导入派生预设（共 ${presets.length} 款）。`;
+  if ($('derivedPresetStatus')) $('derivedPresetStatus').textContent = imported ? `已导入 ${imported} / ${presets.length} 款派生预设到「我的方案」。` : `共 ${presets.length} 款派生预设，点上方卡片即可按同一预览方式应用，或导入「我的方案」。`;
 }
 function applyDerivedPreset(id) {
   const p = getDerivedPresetList().find(x => x.id === id);
@@ -6980,11 +7019,11 @@ function applyDerivedPreset(id) {
   const next = buildDerivedStyle(p.patch);
   next.runPresets = keepPresets;
   const imported = keepPresets.find(x => x.id === 'derived:' + p.id);
-  next.activePresetId = imported ? imported.id : '';
+  next.activePresetId = 'derived:' + p.id;
   styleState = next;
   saveStyleState();
   if (window.__refreshLiveStylePanel) window.__refreshLiveStylePanel(true);
-  else { renderRunPresets(); renderDerivedPresets(); }
+  else { renderTemplateGrids(); renderRunPresets(); renderDerivedPresets(); }
   setBrightness(styleState.brightness);
   syncStageSettings(true);
   if (typeof replayPreviewEffectDemo === 'function') replayPreviewEffectDemo();
@@ -7245,6 +7284,7 @@ function initLiveStylePanel() {
     const m = e.target.closest('[data-motion-idx]');
     if (m) {
       const wasStream = !!styleState.streamOn;
+      if (styleState.activePresetId && styleState.activePresetId.indexOf('derived:') === 0) styleState.activePresetId = '';
       styleState.streamOn = false;
       styleState.triGrad = false; if ($('triGrad')) $('triGrad').checked = false;
       styleState.motion = Number(m.dataset.motionIdx);
@@ -7258,6 +7298,7 @@ function initLiveStylePanel() {
     const f = e.target.closest('[data-fx-idx]');
     if (f) {
       const wasStream = !!styleState.streamOn;
+      if (styleState.activePresetId && styleState.activePresetId.indexOf('derived:') === 0) styleState.activePresetId = '';
       styleState.streamOn = false;
       styleState.triGrad = false; if ($('triGrad')) $('triGrad').checked = false;
       styleState.fx = Number(f.dataset.fxIdx);
@@ -7266,6 +7307,11 @@ function initLiveStylePanel() {
       const name = (FX_TEMPLATES[styleState.fx] || ['电音脉冲'])[0];
       saveStyleState(); renderTemplateGrids(); applyStylePreview(); syncStageSettings(true); replayPreviewEffectDemo();
       toast((wasStream ? '已关闭直播模式并应用特效模板：' : '已选特效模板：') + name);
+      return;
+    }
+    const d = e.target.closest('[data-derived-id]');
+    if (d) {
+      applyDerivedPreset(d.dataset.derivedId);
     }
   });
 
@@ -7455,8 +7501,6 @@ function initLiveStylePanel() {
     const d = e.target.closest('[data-preset-del]');
     if (d) return deleteRunPreset(d.dataset.presetDel);
   });
-  if ($('derivedPresetSelect')) $('derivedPresetSelect').addEventListener('change', syncDerivedPresetDesc);
-  if ($('derivedPresetApply')) $('derivedPresetApply').addEventListener('click', () => applyDerivedPreset($('derivedPresetSelect') ? $('derivedPresetSelect').value : ''));
   if ($('derivedPresetImport')) $('derivedPresetImport').addEventListener('click', importDerivedPresets);
   renderRunPresets();
   renderDerivedPresets();
