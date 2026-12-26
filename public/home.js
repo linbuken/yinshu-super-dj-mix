@@ -5681,23 +5681,23 @@ const FX_TEMPLATES = [
   ['电音脉冲', '歌词特效·样片', '句初砰跳 · 脉冲楔'],
   ['霓虹跑马', '歌词特效·样片', '沿边光带跑（光带跑，非字跑）'],
   ['玻璃碎裂', '歌词特效·样片', '字砸屏 · 碎面外崩'],
-  ['粒子拼装', '歌词特效·样片', '光点聚拢 · 虚到实'],
-  ['彩色故障', '歌词特效·样片', 'RGB 错位 0.35s 归位'],
+  ['粒子拼装', '歌词特效·精修', '500ms 旋涡汇聚 · 落定闪光'],
+  ['彩色故障', '歌词特效·样片', 'RGB 错位 · 窗口节拍归位'],
   ['液态水银', '歌词特效·扩容', '金属流光狂扫 · 换句弹一下'],
   ['地铁跑字', '歌词特效·扩容', '线路冲入 · 站点亮点'],
   ['激光刻字', '歌词特效·扩容', '细线扫刻 · 字随进度显'],
   ['爆裂字幕条', '歌词特效·扩容', '粗条砸入 · hit 抖动'],
   ['超新星', '歌词特效·扩容', '中心爆开 · 光环外扩'],
-  ['镭射刀光', '歌词特效·扩容', '斜切刀光 · 短促合拢'],
+  ['镭射刀光', '歌词特效·精修', '双刀斜切 · 刀锋火花合拢'],
   ['镜面反弹', '歌词特效·扩容', '镜像对撞 · 外弹淡出'],
-  ['热浪扭曲', '歌词特效·扩容', '热浪曲线 · 字轻呼吸'],
-  ['聚光追光', '歌词特效·扩容', '中心亮区 · 四周压暗'],
-  ['全息悬浮', '歌词特效·扩容', '扫描线 · 半透明浮动'],
-  ['火焰字雨', '歌词特效·扩容', '上方落定 · 火星下落'],
-  ['水墨炸开', '歌词特效·扩容', '墨斑外扩 · 由虚到实'],
-  ['星爆弹幕', '歌词特效·扩容', '四向飞入 · 聚成主句'],
-  ['雷暴闪字', '歌词特效·扩容', '单次闪光 · 下落 hit'],
-  ['龙卷字柱', '歌词特效·扩容', '旋转上升 · 展开横排'],
+  ['热浪扭曲', '歌词特效·精修', '升温入场 · 曦流热气扭曲'],
+  ['聚光追光', '歌词特效·精修', '追光随扫色 · 光束浮尘'],
+  ['全息悬浮', '歌词特效·精修', '投影基座 · 扫描故障悬浮'],
+  ['火焰字雨', '歌词特效·精修', '火雨落定 · 落地火星飞溅'],
+  ['水墨炸开', '歌词特效·精修', '墨滴坠入 · 墨浪晕开显字'],
+  ['星爆弹幕', '歌词特效·精修', '星光飞入 · 聚字持续闪烁'],
+  ['雷暴闪字', '歌词特效·精修', '多道闪电 · 频闪落定'],
+  ['龙卷字柱', '歌词特效·精修', '金龙盘柱 · 气旋环绕显字'],
   ['词级缩放变色', '词级特效', '当前词放大 · 变色 · 其余词退后'],
   ['高亮框', '词级特效', '色块跟随当前词 · 逐词高亮']
 ];
@@ -6848,10 +6848,11 @@ const PRESET_KEYS = [
   'l3Enable', 'l3Sources', 'l3Welcome', 'l3Contact', 'l3Filter', 'l3Speed', 'l3Size', 'l3Density',
   'qr', 'brightness', 'streamOn', 'streamFx', 'streamDemo', 'streamX', 'streamY', 'streamW', 'streamSize', 'streamGuide', 'streamBg', 'streamStarSplit', 'streamQuotes', 'streamDrag', 'streamMatId'
 ];
-function captureRunPreset() {
+function captureRunPreset(src) {
+  const st = src || styleState;
   const snap = {};
   PRESET_KEYS.forEach(k => {
-    snap[k] = (k === 'qr' || Array.isArray(styleState[k])) ? JSON.parse(JSON.stringify(styleState[k])) : styleState[k];
+    snap[k] = (k === 'qr' || Array.isArray(st[k])) ? JSON.parse(JSON.stringify(st[k])) : st[k];
   });
   return snap;
 }
@@ -6860,7 +6861,7 @@ function renderRunPresets() {
   if (!list) return;
   const presets = Array.isArray(styleState.runPresets) ? styleState.runPresets : [];
   if (!presets.length) {
-    list.innerHTML = '<div class="mallCount">还没有保存的跑场方案。调整好滚条、好友码、Logo 和歌词样式后，输入名称点「保存当前方案」。</div>';
+    list.innerHTML = '<div class="mallCount">还没有保存的跑场方案。可直接导入上方派生预设，或调整好滚条、好友码、Logo 和歌词样式后输入名称点「保存当前方案」。</div>';
     return;
   }
   const currentSig = JSON.stringify(captureRunPreset());
@@ -6870,8 +6871,9 @@ function renderRunPresets() {
     const tickerOn = p.snapshot && p.snapshot.l3Enable ? '滚条开' : '滚条关';
     const qrOn = p.snapshot && p.snapshot.qr && p.snapshot.qr.enabled ? '二维码开' : '二维码关';
     const bright = p.snapshot && Number.isFinite(Number(p.snapshot.brightness)) ? Number(p.snapshot.brightness) + '%' : '100%';
+    const meta = p.derived ? esc(p.desc || '现有特效组合') : `背景亮度 ${bright} · ${tickerOn} · ${qrOn}`;
     return `<div class="l3PresetItem ${active && !modified ? 'active' : ''}" data-preset-id="${esc(p.id)}">
-      <div class="l3PresetMain"><b>${esc(p.name)}${active ? (modified ? '（已改动）' : '（当前）') : ''}</b><span>背景亮度 ${bright} · ${tickerOn} · ${qrOn}</span></div>
+      <div class="l3PresetMain"><b>${esc(p.name)}${p.derived ? ' · 派生' : ''}${active ? (modified ? '（已改动）' : '（当前）') : ''}</b><span>${meta}</span></div>
       <div class="l3PresetBtns"><button type="button" class="primary" data-preset-apply="${esc(p.id)}">一键切换</button><button type="button" data-preset-del="${esc(p.id)}">删除</button></div>
     </div>`;
   }).join('');
@@ -6916,6 +6918,93 @@ function deleteRunPreset(id) {
   saveStyleState();
   renderRunPresets();
   toast('已删除跑场方案');
+}
+
+/* ---------- 派生预设：现有特效组合，可一键应用或导入我的方案 ---------- */
+function getDerivedPresetList() {
+  const lib = window.FanyuDerivedPresets;
+  if (!lib || typeof lib.list !== 'function') return [];
+  try { return lib.list() || []; } catch (e) { return []; }
+}
+function syncDerivedEffectIndexes(st) {
+  const mi = MOTION_IDS.indexOf(st.effect), fi = FX_IDS.indexOf(st.effect);
+  st.motion = mi >= 0 ? mi : -1;
+  st.fx = fi >= 0 ? fi : -1;
+  return st;
+}
+function deriveKeepState() {
+  return {
+    runPresets: styleState.runPresets, activePresetId: styleState.activePresetId, qr: styleState.qr,
+    logo: styleState.logo, logoShow: styleState.logoShow, logoAssetId: styleState.logoAssetId, logoName: styleState.logoName,
+    logoSize: styleState.logoSize, logoX: styleState.logoX, logoY: styleState.logoY, logoOpacity: styleState.logoOpacity, logoAnim: styleState.logoAnim,
+    l3Enable: styleState.l3Enable, l3Sources: styleState.l3Sources, l3Welcome: styleState.l3Welcome, l3Contact: styleState.l3Contact,
+    l3Filter: styleState.l3Filter, l3Speed: styleState.l3Speed, l3Size: styleState.l3Size, l3Density: styleState.l3Density,
+    offset: styleState.offset, brightness: styleState.brightness
+  };
+}
+function buildDerivedStyle(patch) {
+  const next = Object.assign({}, STYLE_DEFAULTS, deriveKeepState(), patch || {});
+  next.streamOn = false;
+  syncDerivedEffectIndexes(next);
+  return normalizeStyleState(next);
+}
+function syncDerivedPresetDesc() {
+  const sel = $('derivedPresetSelect');
+  if (!sel) return;
+  const p = getDerivedPresetList().find(x => x.id === sel.value);
+  if ($('derivedPresetDesc')) $('derivedPresetDesc').textContent = p ? (p.name + '：' + p.desc) : '选择一款派生预设查看说明。';
+}
+function renderDerivedPresets() {
+  const sel = $('derivedPresetSelect');
+  const presets = getDerivedPresetList();
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.desc)}</option>`).join('');
+  if (prev && presets.some(p => p.id === prev)) sel.value = prev;
+  syncDerivedPresetDesc();
+  const saved = Array.isArray(styleState.runPresets) ? styleState.runPresets : [];
+  const imported = presets.filter(p => saved.some(x => x.id === 'derived:' + p.id)).length;
+  if ($('derivedPresetStatus')) $('derivedPresetStatus').textContent = imported ? `已导入 ${imported} / ${presets.length} 款派生预设到「我的方案」。` : `尚未导入派生预设（共 ${presets.length} 款）。`;
+}
+function applyDerivedPreset(id) {
+  const p = getDerivedPresetList().find(x => x.id === id);
+  if (!p) return toast('派生预设不存在');
+  const keepPresets = Array.isArray(styleState.runPresets) ? styleState.runPresets : [];
+  const next = buildDerivedStyle(p.patch);
+  next.runPresets = keepPresets;
+  const imported = keepPresets.find(x => x.id === 'derived:' + p.id);
+  next.activePresetId = imported ? imported.id : '';
+  styleState = next;
+  saveStyleState();
+  if (window.__refreshLiveStylePanel) window.__refreshLiveStylePanel(true);
+  else { renderRunPresets(); renderDerivedPresets(); }
+  setBrightness(styleState.brightness);
+  syncStageSettings(true);
+  if (typeof replayPreviewEffectDemo === 'function') replayPreviewEffectDemo();
+  if ($('derivedPresetStatus')) $('derivedPresetStatus').textContent = '已应用派生预设「' + p.name + '」' + (imported ? '（当前方案）' : '（未导入我的方案）') + (p.patch.emphasisOn ? '，示例重点词：' + String(p.patch.emphasisWords || '').replace(/,/g, ' / ') + '（可按歌词替换）' : '');
+  toast('已应用派生预设：' + p.name);
+}
+function importDerivedPresets() {
+  const presets = getDerivedPresetList();
+  if (!presets.length) return toast('未找到派生预设库');
+  const list = Array.isArray(styleState.runPresets) ? styleState.runPresets.slice() : [];
+  let added = 0, updated = 0;
+  presets.forEach(p => {
+    const candidate = buildDerivedStyle(p.patch);
+    const item = { id: 'derived:' + p.id, name: p.name, derived: true, desc: p.desc, savedAt: Date.now(), snapshot: captureRunPreset(candidate) };
+    const idx = list.findIndex(x => x.id === item.id);
+    if (idx >= 0) { item.savedAt = list[idx].savedAt || item.savedAt; list[idx] = Object.assign({}, list[idx], item); updated++; }
+    else { list.push(item); added++; }
+  });
+  const keepActive = styleState.activePresetId;
+  styleState.runPresets = list;
+  if (keepActive && list.some(x => x.id === keepActive)) styleState.activePresetId = keepActive;
+  saveStyleState();
+  renderRunPresets();
+  renderDerivedPresets();
+  const msg = updated ? `已导入派生预设 ${presets.length} 款（新增 ${added}，更新 ${updated}）到「我的方案」` : `已导入派生预设 ${added} 款到「我的方案」`;
+  if ($('derivedPresetStatus')) $('derivedPresetStatus').textContent = msg + '，可在下方列表一键切换。';
+  toast(msg);
 }
 
 /* ---------- 面板初始化与所有配置项绑定 ---------- */
@@ -7351,7 +7440,7 @@ function initLiveStylePanel() {
     saveStyleState(); applyStylePreview(); syncStageSettings(true);
   }));
 
-  // 跑场方案
+  // 跑场方案与派生预设
   if ($('l3PresetSave')) $('l3PresetSave').addEventListener('click', saveRunPreset);
   if ($('l3PresetList')) $('l3PresetList').addEventListener('click', e => {
     const a = e.target.closest('[data-preset-apply]');
@@ -7359,7 +7448,11 @@ function initLiveStylePanel() {
     const d = e.target.closest('[data-preset-del]');
     if (d) return deleteRunPreset(d.dataset.presetDel);
   });
+  if ($('derivedPresetSelect')) $('derivedPresetSelect').addEventListener('change', syncDerivedPresetDesc);
+  if ($('derivedPresetApply')) $('derivedPresetApply').addEventListener('click', () => applyDerivedPreset($('derivedPresetSelect') ? $('derivedPresetSelect').value : ''));
+  if ($('derivedPresetImport')) $('derivedPresetImport').addEventListener('click', importDerivedPresets);
   renderRunPresets();
+  renderDerivedPresets();
 
   // 直播模式（接入源 live-stream-mode304 引擎）
   const syncStreamInputs = () => {
@@ -7644,6 +7737,7 @@ function initLiveStylePanel() {
     startStreamThumbs();
     renderTemplateGrids();
     renderRunPresets();
+    renderDerivedPresets();
     if (!fromPreset) { syncPosInputs(); }
     applyStylePreview();
   }

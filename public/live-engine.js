@@ -3454,7 +3454,7 @@ ${width} ${height}
     ["fxPulse", "电音脉冲", "歌词特效·样片 · 句初砰跳 · 脉冲楔", "PingFang SC"],
     ["fxNeonMarquee", "霓虹跑马", "歌词特效·样片 · 沿边光带跑（光带跑，非字跑）", "PingFang SC"],
     ["fxGlassShatter", "玻璃碎裂", "歌词特效·样片 · 字砸屏 · 碎面外崩", "PingFang SC"],
-    ["fxParticleAssemble", "粒子拼装", "歌词特效·样片/半成品 · 光点聚拢 · 虚到实", "PingFang SC"],
+    ["fxParticleAssemble", "粒子拼装", "歌词特效·精修 · 500ms 旋涡汇聚 · 落定闪光", "PingFang SC"],
     ["fxColorGlitch", "彩色故障", "歌词特效·样片 · RGB错位 0.35s归位", "PingFang SC"]
   ].map(([id, name, description, font]) => ({ id, name, description, font, group: "歌词特效" }));
   const lyricFxA = [
@@ -3465,19 +3465,19 @@ ${width} ${height}
     ["fxSupernova", "超新星", "歌词特效·扩容 · 中心爆开 · 光环外扩", "PingFang SC"]
   ].map(([id, name, description, font]) => ({ id, name, description, font, group: "歌词特效·扩容" }));
   const lyricFxB = [
-    ["fxLaserSlash", "镭射刀光", "歌词特效·扩容/近似 · 斜切刀光 · 短促合拢", "PingFang SC"],
-    ["fxMirrorBounce", "镜面反弹", "歌词特效·扩容/近似 · 镜像对撞 · 外弹淡出", "PingFang SC"],
-    ["fxHeatWave", "热浪扭曲", "歌词特效·扩容/半成品 · 热浪曲线 · 字轻呼吸", "PingFang SC"],
-    ["fxSpotFollow", "聚光追光", "歌词特效·扩容/近似 · 中心亮区 · 四周压暗", "PingFang SC"],
-    ["fxHoloFloat", "全息悬浮", "歌词特效·扩容/近似 · 扫描线 · 半透明浮动", "PingFang SC"]
-  ].map(([id, name, description, font]) => ({ id, name, description, font, group: "歌词特效·扩容" }));
+    ["fxLaserSlash", "镭射刀光", "歌词特效·精修 · 双刀斜切 · 刀锋火花合拢", "PingFang SC"],
+    ["fxMirrorBounce", "镜面反弹", "歌词特效·扩容 · 镜像对撞 · 外弹淡出", "PingFang SC"],
+    ["fxHeatWave", "热浪扭曲", "歌词特效·精修 · 升温入场 · 曦流热气扭曲", "PingFang SC"],
+    ["fxSpotFollow", "聚光追光", "歌词特效·精修 · 追光随扫色 · 光束浮尘", "PingFang SC"],
+    ["fxHoloFloat", "全息悬浮", "歌词特效·精修 · 投影基座 · 扫描故障悬浮", "PingFang SC"]
+  ].map(([id, name, description, font]) => ({ id, name, description, font, group: "歌词特效·精修" }));
   const lyricFxC = [
-    ["fxFireRain", "火焰字雨", "歌词特效·扩容/半成品 · 上方落定 · 火星下落", "PingFang SC"],
-    ["fxInkBurst", "水墨炸开", "歌词特效·扩容/半成品 · 墨斑外扩 · 由虚到实", "PingFang SC"],
-    ["fxStarBarrage", "星爆弹幕", "歌词特效·扩容/半成品 · 四向飞入 · 聚成主句", "PingFang SC"],
-    ["fxThunderFlash", "雷暴闪字", "歌词特效·扩容/半成品 · 单次闪光 · 下落hit", "PingFang SC"],
-    ["fxTornadoColumn", "龙卷字柱", "歌词特效·扩容/半成品 · 旋转上升 · 展开横排", "PingFang SC"]
-  ].map(([id, name, description, font]) => ({ id, name, description, font, group: "歌词特效·扩容" }));
+    ["fxFireRain", "火焰字雨", "歌词特效·精修 · 火雨落定 · 落地火星飞溅", "PingFang SC"],
+    ["fxInkBurst", "水墨炸开", "歌词特效·精修 · 墨滴坠入 · 墨浪晕开显字", "PingFang SC"],
+    ["fxStarBarrage", "星爆弹幕", "歌词特效·精修 · 星光飞入 · 聚字持续闪烁", "PingFang SC"],
+    ["fxThunderFlash", "雷暴闪字", "歌词特效·精修 · 多道闪电 · 频闪落定", "PingFang SC"],
+    ["fxTornadoColumn", "龙卷字柱", "歌词特效·精修 · 金龙盘柱 · 气旋环绕显字", "PingFang SC"]
+  ].map(([id, name, description, font]) => ({ id, name, description, font, group: "歌词特效·精修" }));
   const clubTemplates = [
     ["club_fs_aurora_wall", "满屏流动词墙", "流动极光 · 满屏五句瀑布", "PingFang SC", "剪映满屏"],
     ["club_fs_vinyl_stage", "全屏黑胶唱片", "巨幕黑胶 · 频谱环 + 滚动词", "PingFang SC", "剪映满屏"],
@@ -6569,9 +6569,13 @@ ${width} ${height}
       return { x: x - rw / 2, y: ty - fitted / 2, width: rw, height: fitted, text: row };
     });
   }
-  function fxDrawGoldText(ctx, rows, font, fitted, x, y, halfHeight, base, fill, outline, outlineWidth, age, k, revealAll) {
+  function fxDrawGoldText(ctx, rows, font, fitted, x, y, halfHeight, base, fill, outline, outlineWidth, age, k, revealAll, revealTiming) {
     const grad = ctx.createLinearGradient(0, y - halfHeight, 0, y + halfHeight);
     grad.addColorStop(0, base); grad.addColorStop(0.52, "#ffe8ae"); grad.addColorStop(1, fill);
+    const totalChars = rows.reduce((n, row) => n + [...row].length, 0);
+    const delay0 = revealTiming && Number.isFinite(revealTiming.delay) ? revealTiming.delay : 0.04;
+    const span = revealTiming && Number.isFinite(revealTiming.span) ? revealTiming.span : 0.38;
+    const stagger = revealTiming && Number.isFinite(revealTiming.stagger) ? revealTiming.stagger : Math.min(0.022, Math.max(0.008, span / Math.max(1, totalChars)));
     let order = 0;
     rows.forEach((row, ri) => {
       const ty0 = y + (ri - (rows.length - 1) / 2) * fitted * 1.15;
@@ -6580,18 +6584,30 @@ ${width} ${height}
       let cx0 = x - totalW / 2;
       chars.forEach((ch, ci) => {
         const cw = widths[ci];
-        const rv = revealAll ? 1 : Math.max(0, Math.min(1, (age - 0.05 - order * 0.025) / 0.42));
+        const charDelay = delay0 + order * stagger;
+        const rv = revealAll ? 1 : Math.max(0, Math.min(1, (age - charDelay) / span));
         const re = 1 - (1 - rv) ** 3;
         if (rv > 0) {
           const und = Math.sin(age * 3.1 + (ri * 5 + ci) * 0.62) * 4.5 * k * re;
           ctx.save();
-          ctx.translate(cx0 + cw / 2, ty0 + und + (1 - re) * 32 * k);
-          ctx.rotate((1 - re) * (hash(ri * 13 + ci * 7) * 1.3 - 0.65));
-          ctx.scale(0.32 + 0.68 * re, 0.32 + 0.68 * re);
+          ctx.translate(cx0 + cw / 2, ty0 + und + (1 - re) * 42 * k);
+          ctx.rotate((1 - re) * (hash(ri * 13 + ci * 7) * 1.6 - 0.8));
+          ctx.scale(0.26 + 0.74 * re, 0.26 + 0.74 * re);
           ctx.globalAlpha *= re;
-          ctx.shadowColor = "rgba(233,199,127,0.55)"; ctx.shadowBlur = 14 * k;
+          ctx.shadowColor = "rgba(255,210,110," + (0.45 + 0.35 * (1 - re)) + ")"; ctx.shadowBlur = (14 + 12 * (1 - re)) * k;
           if (outlineWidth) { ctx.strokeStyle = outline || "#3a1a08"; ctx.lineWidth = outlineWidth * 2.2; ctx.strokeText(ch, -cw / 2, 0); }
           ctx.fillStyle = grad; ctx.fillText(ch, -cw / 2, 0);
+          ctx.restore();
+        } else if (!revealAll && age > charDelay - 0.14) {
+          // 字块落位前的一缕金光粒子，贴近文字路径汇入
+          const lead = Math.max(0, Math.min(1, 1 - (charDelay - age) / 0.14));
+          ctx.save();
+          ctx.globalAlpha *= 0.55 * lead;
+          ctx.fillStyle = "#ffe9a8";
+          ctx.shadowColor = fill; ctx.shadowBlur = 10 * k;
+          ctx.beginPath();
+          ctx.arc(cx0 + cw / 2 + (hash(order + 3) - 0.5) * 30 * (1 - lead), ty0 - 26 * (1 - lead), 2.2 + 1.8 * lead, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         }
         cx0 += cw; order++;
@@ -6645,12 +6661,44 @@ ${width} ${height}
   function paintFxDragonColumn(ctx, o) {
     const rows = o.rows, font = o.font, fitted = o.fitted, x = o.x, y = o.y, width = o.width, halfHeight = o.halfHeight;
     const style = o.style, base = o.base, fill = o.fill, age = o.age, k = o.intensity * 0.6 + 0.4;
+    const hit = Math.max(0.08, Math.min(1.2, Number(style.hitMs) / 1000 || 0.38));
+    const win = Math.max(0.08, Math.min(1.2, Number(style.windowMs) / 1000 || 0.35));
+    const dur = Math.max(0.46, Math.min(0.85, win * 1.9));
+    const enterT = Math.min(1, age / dur), enterEase = 1 - (1 - enterT) ** 3;
     ctx.font = `700 ${fitted}px "${font}"`;
     const boxes = fxRowBoxes(ctx, rows, x, y, fitted);
-    // 龙身沿文字水平轴螺旋盘绕：左尾右头，前后穿插文字（cos(theta)>0 在文字前，<0 在文字后）
     const ax = width / 2 + fitted * 0.32, ry = Math.max(150, halfHeight + fitted * 0.62);
+    // 气旋光带：绕文字上下盘旋，分为文字后/文字前两层，增强“龙卷柱”空间感
+    function drawSwirl(front) {
+      ctx.save();
+      ctx.lineCap = "round";
+      for (let s = 0; s < 3; s++) {
+        const N2 = 46, pts2 = [];
+        for (let i = 0; i <= N2; i++) {
+          const u = i / N2;
+          const phase = u * Math.PI * 2 * 1.35 + age * (2.1 + hit * 1.4) * k + s * 2.1;
+          const py = y + Math.sin(phase) * ry * (0.46 + s * 0.08) * (0.7 + 0.3 * enterEase);
+          pts2.push({ x: x - width / 2 - fitted * 0.5 + u * (width + fitted), y: py, d: Math.cos(phase) });
+        }
+        for (let i = 0; i < N2; i++) {
+          const p0 = pts2[i], p1 = pts2[i + 1], mid = (p0.d + p1.d) / 2;
+          if ((mid >= 0) !== front) continue;
+          ctx.globalAlpha = (front ? 0.3 : 0.18) * (0.4 + 0.6 * enterEase) * (0.65 + 0.35 * Math.sin(Math.PI * i / N2));
+          ctx.strokeStyle = s === 1 ? base : fill;
+          ctx.lineWidth = (front ? 4.6 : 3.2) - s * 0.7;
+          ctx.shadowColor = fill; ctx.shadowBlur = front ? 12 * k : 6 * k;
+          ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+          if (i % 7 === 3) {
+            ctx.globalAlpha *= 0.9; ctx.fillStyle = "#fff1c4";
+            ctx.beginPath(); ctx.arc(p1.x, p1.y, 2.2 + 1.5 * hash(i + s * 11), 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+    // 龙身沿文字水平轴螺旋盘绕：左尾右头，前后穿插文字（cos(theta)>0 在文字前，<0 在文字后）
     const turns = 2.35, N = 184, pts = [];
-    const phaseOff = age * 1.55 * k;
+    const phaseOff = age * (1.55 + 0.7 * hit) * k;
     for (let i = 0; i <= N; i++) {
       const u = i / N;
       const theta = u * Math.PI * 2 * turns - phaseOff;
@@ -6701,8 +6749,34 @@ ${width} ${height}
       if ((hp.depth >= 0) === front) fxDragonHead(ctx, hp, prev, base, fill, k, age);
       ctx.restore();
     }
+    // 入场冲击环与上升金尘
+    if (age < dur) {
+      ctx.save();
+      ctx.globalAlpha *= (1 - enterT) * 0.55 * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(x, y, width * 0.18 + enterEase * width * 0.62, halfHeight * 0.32 + enterEase * halfHeight * 1.05, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.save();
+    for (let i = 0; i < 16; i++) {
+      const rise = (age * (0.22 + hash(i + 3) * 0.35) + hash(i + 7)) % 1;
+      const px = x - width / 2 - 40 + hash(i) * (width + 80) + Math.sin(age * 2.4 + i) * 20;
+      const py = y + halfHeight + 90 - rise * (halfHeight * 2 + 180);
+      ctx.globalAlpha = 0.42 * (1 - rise) * enterEase;
+      ctx.fillStyle = i % 2 ? "#ffe7a6" : fill;
+      ctx.beginPath(); ctx.arc(px, py, 1.8 + hash(i + 5) * 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    drawSwirl(false);
     drawPass(false);
-    fxDrawGoldText(ctx, rows, font, fitted, x, y, halfHeight, base, fill, style.outline, style.outlineWidth, age, k, false);
+    drawSwirl(true);
+    fxDrawGoldText(ctx, rows, font, fitted, x, y, halfHeight, base, fill, style.outline, style.outlineWidth, age, k, false, {
+      delay: 0.04,
+      span: Math.max(0.22, Math.min(0.5, dur * 0.62)),
+      stagger: Math.min(0.022, Math.max(0.007, (Math.max(0.22, Math.min(0.5, dur * 0.62))) / Math.max(1, rows.reduce((n, row) => n + [...row].length, 0) + 2)))
+    });
     drawPass(true);
     return boxes;
   }
@@ -6722,14 +6796,29 @@ ${width} ${height}
       tc.fillStyle = grad; tc.fillText(row, x, ty);
     });
     tc.restore();
-    const dropT = Math.min(1, age / 0.34);
-    const revealT = Math.max(0, Math.min(1, (age - 0.32) / 0.85));
-    const eRev = 1 - (1 - revealT) ** 2.2;
+    const hit = Math.max(0.08, Math.min(1.2, Number(style.hitMs) / 1000 || 0.38));
+    const win = Math.max(0.08, Math.min(1.2, Number(style.windowMs) / 1000 || 0.35));
+    const dropDur = Math.max(0.14, Math.min(0.32, hit * 0.55));
+    const revealDur = Math.max(0.36, Math.min(0.75, win * 1.05));
+    const dropT = Math.min(1, age / dropDur);
+    const revealT = Math.max(0, Math.min(1, (age - dropDur) / revealDur));
+    const eRev = 1 - (1 - revealT) ** 2.4;
     const ix = x + Math.sin(age * 2.3) * 8 * k, iy = y - halfHeight * 0.12;
     if (dropT < 1) {
       const dy = -120 + (iy + 120) * (dropT ** 2), dx = ix + Math.sin(dropT * 5.5) * 16 * k;
+      // 主墨滴拖尾 + 周围细碎墨珠跟随下落
       ctx.save(); ctx.globalAlpha *= 0.35; ctx.strokeStyle = fill; ctx.lineWidth = 5 + 7 * (1 - dropT); ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(dx, dy - 90 * (0.4 + dropT)); ctx.quadraticCurveTo(dx - 10, dy - 50, dx, dy + 6); ctx.stroke(); ctx.restore();
+      for (let i = 0; i < 7; i++) {
+        const lag = Math.max(0.2, dropT - 0.04 - i * 0.025);
+        const sdy = -120 + (iy + 120) * (lag ** 2);
+        const sdx = dx + (hash(i + 21) - 0.5) * (36 + 44 * lag) + Math.sin(lag * 6 + i) * 10 * k;
+        ctx.save();
+        ctx.globalAlpha *= 0.5 * lag;
+        ctx.fillStyle = i % 3 ? fill : "#140b0f";
+        ctx.beginPath(); ctx.ellipse(sdx, sdy + 20 + i * 8, 3 + hash(i + 2) * 4, 5 + hash(i + 4) * 6, 0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
       ctx.save(); ctx.shadowColor = fill; ctx.shadowBlur = 22 * k;
       const ds = 36 + 20 * dropT;
       ctx.fillStyle = fill;
@@ -6744,35 +6833,56 @@ ${width} ${height}
       ctx.restore();
       return boxes;
     }
-    const impactAge = age - 0.34;
-    const sp = Math.min(1, impactAge / 0.55), spEase = 1 - (1 - sp) ** 3;
+    const impactAge = age - dropDur;
+    const sp = Math.min(1, impactAge / Math.max(0.26, win * 0.8)), spEase = 1 - (1 - sp) ** 3;
     ctx.save();
-    for (let i = 0; i < 18; i++) {
-      const th = hash(i) * Math.PI * 2, spd = 90 + hash(i + 4) * 360, dist = spEase * spd * k;
-      const px = ix + Math.cos(th) * dist * 1.5, py = iy + Math.sin(th) * dist * 0.55 + spEase * spEase * 80 * k;
-      const r = (5 + hash(i + 9) * 14) * (1 - sp * 0.55) * k;
+    // 落点冲击波：一圈快速扩散的水墨环
+    ctx.globalAlpha *= 0.45 * (1 - sp) * k;
+    ctx.strokeStyle = fill; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(ix, iy, 30 + spEase * Math.max(width, halfHeight * 2) * 0.7, 14 + spEase * halfHeight * 1.1, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    for (let i = 0; i < 28; i++) {
+      const th = hash(i) * Math.PI * 2, spd = 90 + hash(i + 4) * 420, dist = spEase * spd * k;
+      const px = ix + Math.cos(th) * dist * 1.5, py = iy + Math.sin(th) * dist * 0.55 + spEase * spEase * 90 * k;
+      const r = (4 + hash(i + 9) * 15) * (1 - sp * 0.6) * k;
       if (r <= 0.5) continue;
-      ctx.globalAlpha *= 0.75 * (1 - sp * 0.72); ctx.fillStyle = i % 3 ? "#170b0f" : fill;
-      ctx.beginPath(); ctx.ellipse(px, py, r * 1.3, r * 0.8, th, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha *= 0.76 * (1 - sp * 0.72); ctx.fillStyle = i % 3 ? "#170b0f" : fill;
+      if (i % 5 === 0) { ctx.beginPath(); ctx.arc(px, py, r * 0.78, 0, Math.PI * 2); }
+      else { ctx.beginPath(); ctx.ellipse(px, py, r * 1.3, r * 0.8, th, 0, Math.PI * 2); }
+      ctx.fill();
     }
     ctx.restore();
     const washR = 40 + eRev * Math.max(width, halfHeight * 2) * 0.72;
-    ctx.save(); ctx.globalAlpha *= 0.22 * (1 - revealT * 0.45) * k;
+    ctx.save(); ctx.globalAlpha *= 0.24 * (1 - revealT * 0.45) * k;
     const wg = ctx.createRadialGradient(ix, iy, 0, ix, iy, washR);
     wg.addColorStop(0, fill); wg.addColorStop(0.55, "rgba(80,20,28,.5)"); wg.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = wg; ctx.beginPath(); ctx.ellipse(ix, iy, washR * 1.45, washR * 0.6, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
     if (revealT <= 0) return boxes;
-    if (eRev >= 0.995) { ctx.save(); ctx.drawImage(layer, 0, 0); ctx.restore(); return boxes; }
+    if (eRev >= 0.995) {
+      ctx.save(); ctx.drawImage(layer, 0, 0); ctx.restore();
+      // 墨迹落定后的余韵：两侧淡墨飞白与持续微颤墨晕
+      ctx.save();
+      ctx.globalAlpha *= 0.22 * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 3; ctx.lineCap = "round";
+      for (let s = 0; s < 4; s++) {
+        const side = s % 2 ? 1 : -1, yy = y - halfHeight * 0.6 + (s >> 1) * halfHeight * 0.9 + Math.sin(age * 2.1 + s) * 3 * k;
+        const sx0 = x + side * (width / 2 + fitted * 0.12), sx1 = sx0 + side * (30 + hash(s + 3) * 34) * k;
+        ctx.beginPath(); ctx.moveTo(sx0, yy); ctx.quadraticCurveTo((sx0 + sx1) / 2, yy - 8 * k, sx1, yy + Math.sin(age * 2.7 + s) * 5 * k); ctx.stroke();
+      }
+      ctx.restore();
+      return boxes;
+    }
     ctx.save();
     const R = eRev * (width * 0.64 + fitted * 0.68);
     ctx.beginPath();
-    for (let s = 0; s < 26; s++) {
-      const ox = -width / 2 - fitted * 0.15 + (width + fitted * 0.3) * (s / 25);
+    for (let s = 0; s < 34; s++) {
+      const ox = -width / 2 - fitted * 0.15 + (width + fitted * 0.3) * (s / 33);
       const dxo = ox - (ix - x);
       if (Math.abs(dxo) > R) continue;
       const edge = Math.sqrt(Math.max(0, 1 - (dxo / Math.max(1, R)) ** 2));
-      const wob = 0.86 + 0.28 * Math.sin(s * 2.3 + age * 4);
+      const wob = 0.86 + 0.28 * Math.sin(s * 2.3 + age * 4) + 0.08 * Math.sin(s * 7.1 - age * 5);
       const pr = Math.max(2, (fitted * 0.98 * edge + 8) * wob);
       rows.forEach((row, ri) => {
         const ty = y + (ri - (rows.length - 1) / 2) * fitted * 1.15;
@@ -7071,31 +7181,55 @@ ${width} ${height}
       fxDY = -55 * h2;
     }
     if (id === "fxParticleAssemble") {
-      const t = Math.min(1, age / 0.9), ease = 1 - (1 - t) ** 3;
-      for (let i = 0; i < 28; i++) {
-        const th = hash(i) * Math.PI * 2, far = 700 + hash(i + 30) * 400;
-        const tx = x + (hash(i + 60) - 0.5) * width, ty = y + (hash(i + 90) - 0.5) * halfHeight * 1.6;
-        const sx = 960 + Math.cos(th) * far, sy = 540 + Math.sin(th) * far * 0.6;
-        const px = sx + (tx - sx) * ease, py = sy + (ty - sy) * ease;
-        const settle = t < 1 ? 0.95 : 0.12 + 0.1 * Math.sin(age * 3 + i);
+      // 对标剪映「汇聚」500ms：光点沿旋涡轨迹加速收拢，落定瞬间爆出光环与余尘
+      const assembleDur = Math.max(0.36, Math.min(0.8, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.45));
+      const t = Math.min(1, age / assembleDur), ease = 1 - (1 - t) ** 4;
+      ctx.save();
+      ctx.globalAlpha *= Math.max(0, 1 - t) * 0.55 * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(x, y, 46 + ease * width * 0.58, 20 + ease * halfHeight * 0.86, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      const settleT = Math.max(0, Math.min(1, (age - assembleDur) / 0.26));
+      if (age >= assembleDur && settleT < 1) {
         ctx.save();
-        ctx.globalAlpha *= settle;
-        ctx.fillStyle = i % 2 ? fill : base;
-        ctx.shadowColor = fill;
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        ctx.arc(px, py, (t < 1 ? 7 : 3) + hash(i + 5) * 3, 0, Math.PI * 2);
-        ctx.fill();
-        if (t < 1) {
-          ctx.globalAlpha *= 0.35;
-          ctx.strokeStyle = fill;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(px, py);
-          ctx.lineTo(px - (tx - sx) * 0.08, py - (ty - sy) * 0.08);
-          ctx.stroke();
-        }
+        ctx.globalAlpha *= (1 - settleT) * 0.75 * k;
+        ctx.shadowColor = fill; ctx.shadowBlur = 18 * k;
+        ctx.strokeStyle = base; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.ellipse(x, y, width * 0.34 + settleT * width * 0.44, halfHeight * 0.5 + settleT * halfHeight * 0.8, 0, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
+      }
+      if (t < 1) {
+        for (let i = 0; i < 36; i++) {
+          const th = hash(i) * Math.PI * 2, far = 700 + hash(i + 30) * 420;
+          const p = Math.max(0, Math.min(1, (t - hash(i + 12) * 0.18) / 0.82));
+          if (p <= 0 || p >= 1) continue;
+          const pe = 1 - (1 - p) ** 4, rad = far * (1 - pe), swirl = th + (1 - pe) * (1.5 + hash(i + 18) * 1.4);
+          const tx = x + (hash(i + 60) - 0.5) * width * 0.9, ty = y + (hash(i + 90) - 0.5) * halfHeight * 1.45;
+          const px = tx + Math.cos(swirl) * rad, py = ty + Math.sin(swirl) * rad * 0.58;
+          const tailR = far * (1 - Math.max(0, pe - 0.08));
+          const tx2 = tx + Math.cos(swirl + 0.2) * tailR, ty2 = ty + Math.sin(swirl + 0.2) * tailR * 0.58;
+          const ps = 0.6 + 0.4 * k;
+          ctx.save();
+          ctx.globalAlpha *= Math.min(1, p * 3.2) * (1 - pe * 0.25) * 0.92;
+          ctx.strokeStyle = i % 2 ? fill : base; ctx.lineWidth = 1.4 + 2.2 * (1 - pe);
+          ctx.beginPath(); ctx.moveTo(tx2, ty2); ctx.lineTo(px, py); ctx.stroke();
+          ctx.fillStyle = i % 3 === 0 ? "#ffffff" : i % 2 ? fill : base;
+          ctx.shadowColor = fill; ctx.shadowBlur = (8 + 8 * (1 - pe)) * k;
+          ctx.beginPath(); ctx.arc(px, py, (2.4 + hash(i + 5) * 3.4) * (0.5 + 0.5 * (1 - pe)) * ps, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      } else {
+        // 落定后只保留少量环绕余尘，避免常驻高开销粒子
+        for (let i = 0; i < 10; i++) {
+          const orbit = age * (0.5 + hash(i + 2) * 0.5) + i * 0.9;
+          const px = x + Math.cos(orbit) * (width * 0.52 + 14 + 8 * Math.sin(age * 1.7 + i));
+          const py = y + Math.sin(orbit * 1.2) * halfHeight * 0.85 + Math.sin(age * 2.1 + i * 2) * 8;
+          ctx.save();
+          ctx.globalAlpha *= 0.3 + 0.2 * Math.sin(age * 2.4 + i * 1.3);
+          ctx.fillStyle = i % 2 ? fill : base;
+          ctx.beginPath(); ctx.arc(px, py, 1.8 + hash(i + 8) * 1.4, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
       }
       fxAlpha = 1;
     }
@@ -7262,33 +7396,54 @@ ${width} ${height}
       fxAlpha = 0.12 + 0.88 * ease;
     }
     if (id === "fxLaserSlash") {
-      const t = Math.min(1, age / 0.4), ease = 1 - (1 - t) ** 3;
+      // 对标剪映刀光类 500ms：主刀光斜切 + 副刀光交叉收束，尾部火花与字块分离
+      const slashDur = Math.max(0.38, Math.min(0.72, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.4));
+      const t = Math.min(1, age / slashDur), ease = 1 - (1 - t) ** 3;
       const slash = ease;
-      const cx0 = 180 + slash * 1560, cy0 = 160 + slash * 760;
-      const thick = 18 + 10 * (1 - Math.abs(slash - 0.5) * 2);
+      const cx0 = 140 + slash * 1640, cy0 = 140 + slash * 800;
+      const thick = 15 + 13 * (1 - Math.abs(slash - 0.5) * 2);
       const dx = 70, dy = -55;
-      poly([[cx0 - dx, cy0 - dy - thick], [cx0 + dx, cy0 + dy - thick], [cx0 + dx, cy0 + dy + thick], [cx0 - dx, cy0 - dy + thick]], fill, 0.55 + 0.35 * k * (1 - t * 0.4), 0, true);
-      poly([[cx0 - dx * 1.4, cy0 - dy * 1.4], [cx0 + dx * 1.4, cy0 + dy * 1.4]], base, 0.85 * (1 - t * 0.3), 3);
+      // 刀光拖尾：宽幅柔光 + 锐利光芯
       ctx.save();
-      ctx.globalAlpha *= 0.7 * (1 - t * 0.5);
-      ctx.fillStyle = base;
-      ctx.shadowColor = fill;
-      ctx.shadowBlur = 14;
-      ctx.beginPath();
-      ctx.arc(cx0, cy0, 5 + 3 * (1 - t), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha *= 0.28 * (1 - t * 0.35) * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = thick * 3.4; ctx.lineCap = "round"; ctx.shadowColor = fill; ctx.shadowBlur = 28 * k;
+      ctx.beginPath(); ctx.moveTo(cx0 - 190, cy0 + 153); ctx.lineTo(cx0, cy0); ctx.stroke();
       ctx.restore();
-      const split = (1 - Math.min(1, age / 0.38)) ** 2 * 55 * k;
-      if (split > 0.5) {
-        ghost(x - split, y, 1, 0.35 * (split / 55), fill, false);
-        ghost(x + split, y, 1, 0.35 * (split / 55), fill, false);
+      poly([[cx0 - dx, cy0 - dy - thick], [cx0 + dx, cy0 + dy - thick], [cx0 + dx, cy0 + dy + thick], [cx0 - dx, cy0 - dy + thick]], fill, 0.5 + 0.4 * k * (1 - t * 0.4), 0, true);
+      poly([[cx0 - dx * 1.45, cy0 - dy * 1.45], [cx0 + dx * 1.45, cy0 + dy * 1.45]], base, 0.88 * (1 - t * 0.25), 3);
+      // 副刀光反方向交叉，在句末同一点合拢
+      const s2 = Math.max(0, Math.min(1, (t - 0.24) / 0.76));
+      if (s2 > 0) {
+        const sx2 = 1770 - (1 - (1 - (1 - s2) ** 2)) * 760, sy2 = 170 + (1 - (1 - (1 - s2) ** 2)) * 700;
+        poly([[sx2 - dx * 0.75, sy2 + dy * 0.75], [sx2 + dx * 0.75, sy2 - dy * 0.75]], base, 0.65 * (1 - t * 0.3), 2);
       }
-      const h2 = (1 - Math.min(1, age / 0.28)) ** 3 * k;
-      const open = Math.max(0, 1 - age / 0.4);
-      textScaleX = 1 + 0.24 * open * k + 0.06 * h2;
-      textScaleY = 1 + 0.06 * h2;
+      // 刀锋处的星芒与飞溅火花
+      ctx.save();
+      ctx.globalAlpha *= 0.85 * (1 - t * 0.45);
+      ctx.fillStyle = base; ctx.shadowColor = fill; ctx.shadowBlur = 16 * k;
+      ctx.beginPath(); ctx.arc(cx0, cy0, 5 + 3 * (1 - t), 0, Math.PI * 2); ctx.fill();
+      for (let i = 0; i < 12; i++) {
+        const back = 0.1 + hash(i + 2) * 0.75, spread = (hash(i + 5) - 0.5) * 44 * (0.6 + back);
+        const px = cx0 - dx * 2.1 * back - dy * 0.12 * spread / 20, py = cy0 - dy * 2.1 * back + dx * 0.12 * spread / 20;
+        const rr = (2.2 + hash(i + 8) * 3.2) * (0.4 + back);
+        ctx.fillStyle = i % 3 === 0 ? "#ffffff" : i % 2 ? fill : base;
+        ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      // 被刀光切开的文字左右分离残影
+      const split = (1 - Math.min(1, age / (slashDur * 0.78))) ** 2 * 62 * k;
+      if (split > 0.5) {
+        ghost(x - split, y, 1, 0.36 * (split / 62), fill, false);
+        ghost(x + split, y, 1, 0.36 * (split / 62), fill, false);
+      }
+      const h2 = (1 - Math.min(1, age / (slashDur * 0.6))) ** 3 * k;
+      const open = Math.max(0, 1 - age / slashDur);
+      textScaleX = 1 + 0.22 * open * k + 0.06 * h2;
+      textScaleY = 1 + 0.06 * h2 - 0.08 * open * k;
       textRot = -0.06 * open * k;
+      textSkewX = 0.05 * open * k;
       fxDX += Math.sin(age * 36) * 5 * open * k;
+      fxAlpha = 0.78 + 0.22 * Math.min(1, age / (slashDur * 0.45));
     }
     if (id === "fxMirrorBounce") {
       const t = Math.min(1, age / 0.55), ease = 1 - (1 - t) ** 3;
@@ -7315,87 +7470,211 @@ ${width} ${height}
       fxAlpha = 0.72 + 0.28 * Math.min(1, ease * 1.2);
     }
     if (id === "fxHeatWave") {
+      // 热浪类 500ms：先升温入场，再保持低频热气扭曲与上升热尘
+      const heatDur = Math.max(0.34, Math.min(0.72, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.4));
+      const heatT = Math.min(1, age / heatDur), heatEase = 1 - (1 - heatT) ** 3, heatBoost = 1 + (1 - heatEase) * 0.9;
       const slow = age * 1.25 * k;
-      for (const sign of [-1, 1]) for (let row = 0; row < 4; row++) {
+      ctx.save();
+      ctx.globalAlpha *= (0.12 + 0.12 * heatEase) * k;
+      const hg = ctx.createLinearGradient(0, y + halfHeight * 0.35, 0, y + halfHeight + 170);
+      hg.addColorStop(0, "rgba(255,120,60,0)"); hg.addColorStop(0.72, fill); hg.addColorStop(1, "rgba(255,60,20,0)");
+      ctx.fillStyle = hg; ctx.fillRect(x - width * 0.68, y + halfHeight * 0.35, width * 1.36, halfHeight + 170);
+      ctx.restore();
+      for (const sign of [-1, 1]) for (let row = 0; row < 6; row++) {
         const points = [];
-        for (let i = 0; i <= 24; i++) {
-          const px = 120 + i * 70;
-          const py = y + sign * (halfHeight + 36 + row * 22) + 18 * Math.sin(i * 0.35 + slow + row * 0.4);
+        for (let i = 0; i <= 30; i++) {
+          const px = 80 + i * 60;
+          const py = y + sign * (halfHeight + 28 + row * 19)
+            + Math.sin(i * 0.34 + slow + row * 0.45) * (11 + 12 * (heatBoost - 1)) * k
+            + Math.sin(i * 0.12 - slow * 0.75 + row * 1.1) * 8 * k;
           points.push([px, py]);
         }
-        poly(points, fill, 0.12 + row * 0.05, 2);
+        poly(points, row < 2 ? base : fill, Math.max(0.04, (0.17 - row * 0.018) * heatBoost), 1.6 + row * 0.35);
       }
-      for (let i = 0; i < 10; i++) {
-        const px = x - width / 2 + hash(i) * width;
-        const rise = (age * (0.4 + hash(i + 2) * 0.6) + hash(i + 5)) % 1;
-        const py = y + halfHeight + 40 - rise * (halfHeight * 2 + 120);
+      for (let i = 0; i < 16; i++) {
+        const px = x - width / 2 - 30 + hash(i) * (width + 60) + Math.sin(age * 1.9 + i * 1.7) * 14 * k;
+        const rise = (age * (0.36 + hash(i + 2) * 0.55) + hash(i + 5)) % 1;
+        const py = y + halfHeight + 52 - rise * (halfHeight * 2 + 130);
+        const rr = (2 + hash(i + 8) * 2.8) * (0.6 + 0.4 * heatBoost);
         ctx.save();
-        ctx.globalAlpha *= 0.35 * (1 - rise);
-        ctx.fillStyle = i % 2 ? fill : base;
-        ctx.beginPath();
-        ctx.arc(px, py, 2 + hash(i + 8) * 2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha *= 0.4 * (1 - rise) * heatBoost;
+        ctx.fillStyle = i % 3 === 0 ? "#fff1d6" : i % 2 ? fill : base;
+        ctx.shadowColor = fill; ctx.shadowBlur = 8 * k;
+        ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
       const breath = Math.sin(slow * 1.4);
-      textScaleX = 1 + breath * 0.025 * k;
-      textScaleY = 1 - breath * 0.055 * k;
+      textScaleX = 1 + breath * 0.025 * k + 0.14 * (1 - heatEase) * k;
+      textScaleY = 1 - breath * 0.055 * k + 0.24 * (1 - heatEase) * k;
       textRot = Math.sin(slow * 0.7) * 0.018 * k;
       fxDX = Math.sin(slow * 1.5) * 11 * k;
-      fxDY = Math.sin(slow * 2.1) * 6 * k;
+      fxDY = 34 * (1 - heatEase) * k + Math.sin(slow * 2.1) * 6 * k;
+      fxAlpha = 0.25 + 0.75 * heatEase;
     }
     if (id === "fxSpotFollow") {
-      const sx = x + Math.sin(age * 1.05) * 120 * k, sy = y + Math.cos(age * 0.8) * 42 * k;
+      // 聚光追光：500ms 开灯入场，亮区随扫色进度从左到右逐字追踪
+      const spotDur = Math.max(0.36, Math.min(0.72, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.45));
+      const st = Math.min(1, age / spotDur), se = 1 - (1 - st) ** 3;
+      const totalGlyphs = Math.max(1, [...line.text].length);
+      const midProgress = glyphProgress(line, time, style.sweepMode, Math.floor((totalGlyphs - 1) / 2));
+      const follow = Math.max(0, Math.min(1, Number.isFinite(midProgress) ? midProgress : 0.5));
+      const sx = x + (follow - 0.5) * width * 0.78 + Math.sin(age * 0.9) * 16 * k;
+      const sy = y + Math.cos(age * 0.8) * 34 * k;
       const dark = "#05060a";
-      const rx = Math.max(420, width / 2 + 160), ry = Math.max(160, halfHeight + 90);
-      poly([[0, 0], [1920, 0], [1920, sy - ry], [0, sy - ry]], dark, 0.45, 0, true);
-      poly([[0, sy + ry], [1920, sy + ry], [1920, 1080], [0, 1080]], dark, 0.45, 0, true);
-      poly([[0, sy - ry], [sx - rx, sy - ry], [sx - rx, sy + ry], [0, sy + ry]], dark, 0.4, 0, true);
-      poly([[sx + rx, sy - ry], [1920, sy - ry], [1920, sy + ry], [sx + rx, sy + ry]], dark, 0.4, 0, true);
-      ring(rx * 0.55, ry * 0.7, 0, 0.35, 0, Math.PI * 2);
+      const rx = Math.max(420, width / 2 + 150), ry = Math.max(160, halfHeight + 88);
+      // 四周压暗，保留中心圆形亮区
+      poly([[0, 0], [1920, 0], [1920, sy - ry], [0, sy - ry]], dark, 0.48, 0, true);
+      poly([[0, sy + ry], [1920, sy + ry], [1920, 1080], [0, 1080]], dark, 0.48, 0, true);
+      poly([[0, sy - ry], [sx - rx, sy - ry], [sx - rx, sy + ry], [0, sy + ry]], dark, 0.44, 0, true);
+      poly([[sx + rx, sy - ry], [1920, sy - ry], [1920, sy + ry], [sx + rx, sy + ry]], dark, 0.44, 0, true);
+      // 顶部追光光锥与舞台地面光斑
+      poly([[sx - 26, 0], [sx + 26, 0], [sx + rx * 0.92, sy + ry * 0.34], [sx - rx * 0.92, sy + ry * 0.34]], fill, (0.055 + 0.075 * k) * (0.4 + 0.6 * se), 0, true);
+      poly([[sx - 12, 0], [sx + 12, 0], [sx + rx * 0.5, sy + ry * 0.2], [sx - rx * 0.5, sy + ry * 0.2]], base, (0.05 + 0.055 * k) * se, 0, true);
+      ctx.save();
+      ctx.globalAlpha *= (0.14 + 0.16 * se) * k;
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.ellipse(sx, sy + ry * 0.46, rx * 0.68, ry * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // 光束中的浮尘
+      for (let i = 0; i < 14; i++) {
+        const fall = (age * (0.1 + hash(i + 4) * 0.12) + hash(i + 9)) % 1;
+        const py = fall * (sy + ry * 0.3);
+        const beamW = 34 + (rx * 1.25) * (py / Math.max(1, sy + ry * 0.3));
+        const px = sx + (hash(i + 2) - 0.5) * beamW + Math.sin(age * 1.6 + i) * 12;
+        ctx.save();
+        ctx.globalAlpha *= 0.32 * (1 - fall) * se;
+        ctx.fillStyle = i % 2 ? fill : base;
+        ctx.beginPath(); ctx.arc(px, py, 1.6 + hash(i + 7) * 1.8, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      ring(rx * 0.56, ry * 0.7, 0, 0.36, 0, Math.PI * 2);
       ring(rx * 0.35, ry * 0.45, age * 0.2, 0.22, 0, Math.PI * 2);
-      poly([[sx - rx * 0.4, sy - ry * 0.35], [sx + rx * 0.4, sy - ry * 0.35], [sx + rx * 0.45, sy + ry * 0.35], [sx - rx * 0.45, sy + ry * 0.35]], fill, 0.08 + 0.06 * k, 0, true);
-      fxDX = (sx - x) * 0.72;
-      fxDY = (sy - y) * 0.72 + Math.sin(age * 2.1) * 6 * k;
-      const spotPulse = 1 + Math.sin(age * 1.8) * 0.04 * k;
+      poly([[sx - rx * 0.38, sy - ry * 0.32], [sx + rx * 0.38, sy - ry * 0.32], [sx + rx * 0.44, sy + ry * 0.34], [sx - rx * 0.44, sy + ry * 0.34]], fill, 0.08 + 0.07 * k, 0, true);
+      const spotPulse = 1 + 0.12 * (1 - se) * k + Math.sin(age * 1.8) * 0.025 * k;
+      fxDX = (sx - x) * 0.2;
+      fxDY = (sy - y) * 0.2 + 26 * (1 - se) * k + Math.sin(age * 2.1) * 4 * k;
+      textRot = ((sx - x) / Math.max(1, width)) * 0.035;
       textScaleX = spotPulse; textScaleY = spotPulse;
+      fxAlpha = 0.3 + 0.7 * se;
     }
     if (id === "fxHoloFloat") {
-      const scanY = age * 90 * k % 1080;
-      for (let i = 0; i < 18; i++) {
-        const ly = (scanY + i * 58) % 1080;
-        poly([[80, ly], [1840, ly]], fill, 0.08 + (i % 3 === 0 ? 0.08 : 0), 1);
+      // 全息悬浮：500ms 投影开机，基座光环/光锥/扫描束 + RGB 色散微故障
+      const holoDur = Math.max(0.36, Math.min(0.72, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.45));
+      const ht = Math.min(1, age / holoDur), he = 1 - (1 - ht) ** 3;
+      const scanY = (age * 96 * k) % 1080;
+      ctx.save();
+      ctx.globalAlpha *= (0.08 + 0.09 * he) * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 1;
+      for (let i = 0; i < 16; i++) {
+        const ly = (scanY + i * 64) % 1080;
+        ctx.beginPath(); ctx.moveTo(70, ly); ctx.lineTo(1850, ly); ctx.stroke();
       }
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha *= (0.08 + 0.06 * he) * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 1;
       for (let i = 0; i < 6; i++) {
-        const gx = 200 + i * 280 + Math.sin(age * 0.8 + i) * 10;
-        poly([[gx, 120], [gx + 40, 960]], fill, 0.1, 1);
+        const gx = 160 + i * 320 + Math.sin(age * 0.8 + i) * 8;
+        ctx.beginPath(); ctx.moveTo(gx, 110); ctx.lineTo(gx + 34, 970); ctx.stroke();
       }
-      ghost(x, y + Math.sin(age * 2.2) * 6 * k - 8, 1.02, 0.22 + 0.1 * k, fill, true);
-      fxDY += Math.sin(age * 2.1) * 16 * k;
-      textSkewX = Math.sin(age * 1.4) * 0.05 * k;
-      textScaleY = 1 + Math.sin(age * 2.6) * 0.03 * k;
+      ctx.restore();
+      // 底部投影基座与向上光锥
+      const baseY = y + halfHeight + Math.max(58, fitted * 0.68);
+      ctx.save();
+      ctx.globalAlpha *= (0.34 + 0.44 * he) * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 2; ctx.shadowColor = fill; ctx.shadowBlur = 14 * k;
+      ctx.beginPath(); ctx.ellipse(x, baseY, Math.max(128, width * 0.34), 16, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha *= 0.55;
+      ctx.beginPath(); ctx.ellipse(x, baseY, Math.max(66, width * 0.19), 9, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      poly([[x - width * 0.3, baseY], [x + width * 0.3, baseY], [x + width * 0.64, y - halfHeight - 22], [x - width * 0.64, y - halfHeight - 22]], fill, (0.045 + 0.045 * k) * (0.35 + 0.65 * he), 0, true);
+      // 左右全息投影括角
+      const bw = width / 2 + 46, bh = halfHeight + 26;
+      for (const sxSign of [-1, 1]) {
+        const bx = x + sxSign * bw;
+        poly([[bx, y - bh], [bx - sxSign * 34, y - bh]], base, 0.55 * he, 3);
+        poly([[bx, y - bh], [bx, y - bh + 34]], base, 0.55 * he, 3);
+        poly([[bx, y + bh], [bx - sxSign * 34, y + bh]], base, 0.55 * he, 3);
+        poly([[bx, y + bh], [bx, y + bh - 34]], base, 0.55 * he, 3);
+      }
+      // 扫描束
+      const beamY = y - halfHeight - 16 + ((age * 0.85 * k) % 1) * (halfHeight * 2 + 32);
+      ctx.save();
+      ctx.globalAlpha *= (0.32 + 0.3 * he) * k;
+      ctx.fillStyle = base; ctx.shadowColor = fill; ctx.shadowBlur = 16 * k;
+      ctx.fillRect(x - width / 2 - 34, beamY, width + 68, 2.4);
+      ctx.restore();
+      // 全息重影与瞬时横向撕裂
+      const tear = hash(Math.floor(age * 12)) > 0.76 ? (hash(Math.floor(age * 12) + 5) - 0.5) * 22 : 0;
+      ghost(x + 8 + tear, y + 4, 1.02, (0.1 + 0.12 * he) * k, "#58f5ff", true);
+      ghost(x - 8 + tear, y - 3, 1.02, (0.08 + 0.1 * he) * k, "#ff6ad5", true);
+      fxDX += tear * k;
+      fxDY += Math.sin(age * 2.1) * 10 * k - 42 * (1 - he) * k;
+      textSkewX = Math.sin(age * 1.4) * 0.045 * k + tear * 0.004;
+      textScaleY = 1 + Math.sin(age * 2.6) * 0.028 * k;
       textRot = Math.sin(age * 1.1) * 0.012 * k;
-      fxAlpha = 0.78 + 0.14 * Math.sin(age * 3);
+      fxAlpha = (0.82 + 0.12 * Math.sin(age * 3)) * (0.25 + 0.75 * he);
     }
     if (id === "fxFireRain") {
-      const t = Math.min(1, age / 0.45), ease = 1 - (1 - t) ** 3;
-      for (let i = 0; i < 16; i++) {
-        const px = x - width / 2 - 80 + hash(i) * (width + 160);
-        const fall = (age * (0.35 + hash(i + 4) * 0.45) + hash(i + 9)) % 1;
-        const py = 80 + fall * 900;
-        if (Math.abs(py - y) < halfHeight * 0.8 && Math.abs(px - x) < width / 2) continue;
-        const len = 8 + hash(i + 2) * 14;
-        poly([[px, py - len], [px, py]], i % 3 ? fill : base, 0.6 * (1 - fall) * k, 2 + hash(i + 6) * 2);
-      }
+      // 火焰字雨：500ms 从上方砸落 + 落地火星，火雨贯穿前景与背景
+      const fireDur = Math.max(0.36, Math.min(0.72, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.45));
+      const t = Math.min(1, age / fireDur), ease = 1 - (1 - t) ** 3;
       const fall = 1 - ease;
-      fxDY = -180 * fall * k + Math.sin(age * 2.8) * 4 * k;
-      textScaleY = 1 + 0.45 * fall * k;
+      ctx.save();
+      ctx.globalAlpha *= (0.12 + 0.11 * t) * k;
+      const fg = ctx.createLinearGradient(0, y + halfHeight * 0.3, 0, y + halfHeight + 150);
+      fg.addColorStop(0, "rgba(255,100,20,0)"); fg.addColorStop(0.75, fill); fg.addColorStop(1, "rgba(255,50,0,0)");
+      ctx.fillStyle = fg; ctx.fillRect(x - width * 0.62, y + halfHeight * 0.3, width * 1.24, halfHeight + 150);
+      ctx.restore();
+      for (let i = 0; i < 26; i++) {
+        const px = x - width / 2 - 130 + hash(i) * (width + 260);
+        const drop = (age * (0.44 + hash(i + 4) * 0.5) + hash(i + 9)) % 1;
+        const py = 40 + drop * 940;
+        if (Math.abs(py - y) < halfHeight * 0.85 && Math.abs(px - x) < width / 2 + 20) continue;
+        const len = 18 + hash(i + 2) * 30;
+        const tilt = -4 - hash(i + 12) * 8;
+        ctx.save();
+        ctx.globalAlpha *= 0.58 * (1 - drop) * k;
+        ctx.strokeStyle = i % 3 ? fill : base; ctx.lineWidth = 2.2 + hash(i + 6) * 2.4; ctx.lineCap = "round";
+        ctx.shadowColor = fill; ctx.shadowBlur = 12 * k;
+        ctx.beginPath(); ctx.moveTo(px, py - len); ctx.lineTo(px + tilt, py); ctx.stroke();
+        ctx.fillStyle = i % 4 === 0 ? "#fff5d0" : base;
+        ctx.beginPath(); ctx.arc(px + tilt, py, 2.6 + hash(i + 7) * 2, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      const landed = Math.max(0, age - fireDur * 0.5);
+      if (landed > 0 && landed < 0.42) {
+        const lt = landed / 0.42, le = 1 - (1 - lt) ** 3;
+        ctx.save();
+        ctx.globalAlpha *= (1 - lt) * 0.8 * k;
+        for (let i = 0; i < 12; i++) {
+          const px = x - width / 2 + hash(i + 21) * width;
+          const py = y + halfHeight + 12 - le * (36 + hash(i + 24) * 92);
+          ctx.fillStyle = i % 2 ? fill : "#fff0c2";
+          ctx.shadowColor = fill; ctx.shadowBlur = 10 * k;
+          ctx.beginPath(); ctx.arc(px + Math.sin(lt * 8 + i) * 14, py, 2 + hash(i + 27) * 3.2, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      }
+      for (let i = 0; i < 10; i++) {
+        const rise = (age * (0.28 + hash(i + 33) * 0.32) + hash(i + 36)) % 1;
+        const px = x - width / 2 + hash(i + 31) * width + Math.sin(age * 2.4 + i) * 16;
+        const py = y + halfHeight + 30 - rise * (halfHeight * 2 + 140);
+        ctx.save();
+        ctx.globalAlpha *= 0.36 * (1 - rise) * t * k;
+        ctx.fillStyle = i % 2 ? fill : base;
+        ctx.beginPath(); ctx.arc(px, py, 1.8 + hash(i + 39) * 2, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      fxDY = -210 * fall * k - 26 * fall + Math.sin(age * 2.8) * 4 * k;
+      textScaleY = 1 + 0.44 * fall * k + 0.025 * Math.sin(age * 4.2) * t;
       textScaleX = 1 - 0.08 * fall * k;
-      textRot = Math.sin(age * 3.2) * 0.014 * k;
-      fxAlpha = 0.2 + 0.8 * ease;
+      textRot = Math.sin(age * 3.2) * 0.016 * k + fall * 0.025 * Math.sin(hash(line.start + 2) * 6);
+      fxAlpha = 0.15 + 0.85 * ease;
     }
     if (id === "fxInkBurst") {
-      const t = Math.min(1, age / 0.6), ease = 1 - (1 - t) ** 3;
+      const inkDur = Math.max(0.42, Math.min(0.75, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.3));
+      const t = Math.min(1, age / inkDur), ease = 1 - (1 - t) ** 3;
       for (let i = 0; i < 9; i++) {
         const th = i * 2.4 + hash(i) * 0.8, rr = ease * (120 + hash(i + 1) * 260) * k;
         ctx.save();
@@ -7411,58 +7690,148 @@ ${width} ${height}
       fxDY = (1 - ease) * 24 * k;
       textRot = (1 - ease) * 0.045 * k;
       textSkewX = (1 - ease) * 0.08 * k;
-      fxAlpha = 0.15 + 0.85 * Math.min(1, age / 0.35);
+      fxAlpha = 0.15 + 0.85 * Math.min(1, age / Math.max(0.2, inkDur * 0.58));
     }
     if (id === "fxStarBarrage") {
-      const t = Math.min(1, age / 0.5), ease = 1 - (1 - t) ** 3;
+      // 对标剪映「星光闪闪 II」700ms：八向星光带尾飞入，落点小星爆，定帧后持续闪烁
+      const starDur = Math.max(0.46, Math.min(0.85, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.9));
+      const t = Math.min(1, age / starDur), ease = 1 - (1 - t) ** 3;
+      ctx.save();
+      ctx.globalAlpha *= Math.max(0, 1 - ease) * 0.55 * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 2.5;
+      for (const rr of [0.35, 0.7]) {
+        ctx.beginPath(); ctx.ellipse(x, y, width * 0.25 * rr + ease * width * 0.5, halfHeight * 0.35 * rr + ease * halfHeight * 0.75, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
       const src = [[0, 540], [1920, 540], [960, 0], [960, 1080], [0, 0], [1920, 0], [0, 1080], [1920, 1080]];
-      src.forEach(([sx, sy], i) => {
+      src.forEach(([sx0, sy0], i) => {
         const tx = x + (hash(i) - 0.5) * width * 0.8, ty = y + (hash(i + 3) - 0.5) * halfHeight;
-        const px = sx + (tx - sx) * ease, py = sy + (ty - sy) * ease;
-        if (t < 1) {
-          poly([[px - (tx - sx) * 0.06, py - (ty - sy) * 0.06], [px, py]], fill, 0.7 * (1 - t), 3);
+        const p = Math.max(0, Math.min(1, (t - i * 0.018) / 0.9));
+        if (p <= 0) return;
+        const pe = 1 - (1 - p) ** 3;
+        const px = sx0 + (tx - sx0) * pe, py = sy0 + (ty - sy0) * pe;
+        if (p < 1) {
+          const pe2 = Math.max(0, pe - 0.09);
+          const px2 = sx0 + (tx - sx0) * pe2, py2 = sy0 + (ty - sy0) * pe2;
           ctx.save();
-          ctx.globalAlpha *= 0.85 * (1 - t);
-          ctx.fillStyle = base;
-          ctx.shadowColor = fill;
-          ctx.shadowBlur = 10;
-          ctx.beginPath();
-          ctx.arc(px, py, 5 + hash(i + 7) * 4, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha *= 0.7 * (1 - p * 0.3);
+          ctx.strokeStyle = i % 2 ? fill : base; ctx.lineWidth = 2.5 + 2.5 * (1 - p); ctx.lineCap = "round";
+          ctx.shadowColor = fill; ctx.shadowBlur = 12 * k;
+          ctx.beginPath(); ctx.moveTo(px2, py2); ctx.lineTo(px, py); ctx.stroke();
           ctx.restore();
+          drawSparkStar(ctx, px, py, 8 + hash(i + 7) * 9, i % 2 ? base : fill, 0.9 * (1 - p * 0.4));
         }
       });
-      if (t < 1) for (const [dx2, dy2] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) ghost(x + dx2 * (1 - ease) * 320, y + dy2 * (1 - ease) * 180, 1, 0.2 * (1 - ease), fill, true);
+      // 落点星爆
+      const burstT = Math.max(0, Math.min(1, (age - starDur * 0.72) / Math.max(0.18, starDur * 0.45)));
+      if (age >= starDur * 0.72 && burstT < 1) {
+        ctx.save();
+        ctx.globalAlpha *= (1 - burstT) * 0.8 * k;
+        for (let i = 0; i < 12; i++) {
+          const th = i * Math.PI * 2 / 12 + 0.3, rr = 26 + burstT * (90 + hash(i + 5) * 120) * k;
+          drawSparkStar(ctx, x + Math.cos(th) * rr * 1.2, y + Math.sin(th) * rr * 0.7, 3.5 + (1 - burstT) * 5, i % 2 ? fill : base, 0.9 * (1 - burstT));
+        }
+        ctx.restore();
+      }
+      // 落定后的常态星光：低密度呼吸闪烁，避免每一帧全屏重绘
+      if (age > starDur * 0.5) {
+        for (let i = 0; i < 10; i++) {
+          const th = i * 0.628 + hash(i + 2) * 0.5 + age * 0.16;
+          const tw = 0.28 + 0.34 * Math.abs(Math.sin(age * (1.8 + hash(i + 4) * 1.6) + i * 1.7));
+          const px = x + Math.cos(th) * (width / 2 + 26 + 26 * Math.sin(age * 0.8 + i));
+          const py = y + Math.sin(th * 1.3) * (halfHeight + 16) + Math.cos(age * 1.1 + i) * 10;
+          drawSparkStar(ctx, px, py, 3.6 + hash(i + 9) * 4.6, i % 3 === 0 ? "#ffffff" : i % 2 ? fill : base, tw * k);
+        }
+      }
       fxAlpha = 1;
     }
     if (id === "fxThunderFlash") {
-      const flash = age < 0.08 ? 1 - age / 0.08 : 0;
-      if (flash > 0) {
-        ghost(x, y, 1.04, 0.7 * flash * k, base, false);
-        const bx = x + (hash(line.start) - 0.5) * width * 0.6;
-        poly([[bx, y - halfHeight - 160], [bx - 30, y - halfHeight - 70], [bx + 12, y - halfHeight - 60], [bx - 18, y - halfHeight + 10]], fill, 0.9 * flash, 4);
+      // 对标剪映「电光 II」500ms：多道闪电劈落 + 高频频闪 + 落定抖动
+      const thunderDur = Math.max(0.38, Math.min(0.72, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.45));
+      const flashDur = Math.max(0.12, Math.min(0.32, hitWindow * 0.62));
+      const flicker = age < flashDur ? Math.max(0, 1 - age / flashDur) * (0.52 + 0.48 * Math.abs(Math.sin(age * 96 + 1.1))) : 0;
+      if (flicker > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= 0.16 * flicker * k;
+        ctx.fillStyle = "#cfd9ff"; ctx.fillRect(0, 0, 1920, 1080);
+        ctx.restore();
+        ghost(x, y, 1.05, 0.68 * flicker * k, base, false);
+        const boltSeed = Math.floor(line.start * 5) + 3;
+        for (let b = 0; b < 3; b++) {
+          const startX = x + (hash(b + boltSeed) - 0.5) * width * 0.95;
+          const endX = x + (hash(b + boltSeed + 4) - 0.5) * width * 0.6;
+          const endY = y - halfHeight + 10 + b * 14;
+          const ptsBolt = [];
+          const segs = 7;
+          for (let s = 0; s <= segs; s++) {
+            const u = s / segs;
+            const jag = s === 0 || s === segs ? 0 : (hash(b * 17 + s + Math.floor(age * 42)) - 0.5) * 72 * (1 - u * 0.45);
+            ptsBolt.push([startX + (endX - startX) * u + jag, -16 + (endY + 16) * u]);
+          }
+          ctx.save();
+          ctx.lineJoin = "round"; ctx.lineCap = "round";
+          ctx.shadowColor = fill; ctx.shadowBlur = (18 + 12 * flicker) * k;
+          ctx.strokeStyle = fill; ctx.lineWidth = 7 * (0.6 + 0.4 * flicker);
+          ctx.beginPath(); ptsBolt.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+          ctx.strokeStyle = "#f4f8ff"; ctx.lineWidth = 2.6; ctx.shadowBlur = 8 * k;
+          ctx.beginPath(); ptsBolt.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+          // 闪电分叉
+          const mid = ptsBolt[4];
+          ctx.lineWidth = 2.2; ctx.strokeStyle = base;
+          ctx.beginPath(); ctx.moveTo(mid[0], mid[1]);
+          ctx.lineTo(mid[0] - 26 - b * 8, mid[1] + 34); ctx.lineTo(mid[0] - 10, mid[1] + 62); ctx.stroke();
+          ctx.restore();
+        }
       }
-      const t = Math.min(1, age / 0.3), ease = 1 - (1 - t) ** 3;
-      const h2 = (1 - Math.min(1, age / 0.3)) ** 3 * k;
-      fxDY = -(1 - ease) * 110 * k + Math.sin(age * 40) * (1 - ease) * 7 * k;
+      const sparkT = Math.max(0, age - flashDur * 0.5);
+      if (sparkT > 0 && sparkT < 0.34) {
+        const spk = sparkT / 0.34;
+        ctx.save();
+        ctx.globalAlpha *= (1 - spk) * 0.72 * k;
+        for (let i = 0; i < 8; i++) {
+          const px = x + (hash(i + 41) - 0.5) * width * 1.15;
+          const py = y - halfHeight + hash(i + 44) * halfHeight * 2 - spk * 26 * (0.4 + hash(i + 47));
+          ctx.fillStyle = i % 3 ? base : fill;
+          ctx.shadowColor = fill; ctx.shadowBlur = 10 * k;
+          ctx.beginPath(); ctx.arc(px, py, 1.8 + hash(i + 51) * 2.8 * (1 - spk), 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      }
+      const t = Math.min(1, age / thunderDur), ease = 1 - (1 - t) ** 3;
+      const h2 = (1 - Math.min(1, age / (thunderDur * 0.6))) ** 3 * k;
+      fxDY = -(1 - ease) * 118 * k + Math.sin(age * 40) * (1 - ease) * 7 * k;
       textScaleY = 1 + 0.4 * (1 - ease) * k + 0.06 * h2;
       textScaleX = 1 - 0.12 * (1 - ease) * k;
-      textRot = Math.sin(age * 55) * 0.045 * (1 - ease) * k;
-      fxAlpha = age < 0.32 ? (0.62 + 0.38 * Math.abs(Math.sin(age * 58))) : 1;
+      textRot = Math.sin(age * 55) * 0.045 * (1 - ease) * k + Math.sin(age * 72) * 0.006 * flicker;
+      fxAlpha = age < flashDur + 0.12 ? (0.62 + 0.38 * Math.abs(Math.sin(age * 58))) : 1;
     }
     if (id === "fxTornadoColumn") {
-      const t = Math.min(1, age / 0.7), ease = 1 - (1 - t) ** 3;
-      for (let i = 0; i < 14; i++) {
-        const th = i * 0.9 + age * 6 * (1 - ease) + hash(i) * 0.5;
-        const rise = (1 - ease) * (i / 14) * 260;
-        const rr = (60 + i * 6) * (1 - ease) + ease * (width / 2 + 40) * (i % 2 ? 1 : 0.85);
-        const px = x + Math.cos(th) * rr, py = y + halfHeight - rise + Math.sin(th) * 18 - ease * halfHeight * (i / 14);
-        ctx.save();
-        ctx.globalAlpha *= 0.75 * (1 - ease) + 0.1;
-        ctx.fillStyle = i % 2 ? fill : base;
+      // 对标剪映「圆柱体滚动」700ms：气旋从底部卷起并逐渐展开成横排
+      const torDur = Math.max(0.46, Math.min(0.85, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.9));
+      const t = Math.min(1, age / torDur), ease = 1 - (1 - t) ** 3;
+      ctx.save();
+      ctx.globalAlpha *= Math.max(0, 1 - ease) * 0.5 * k;
+      ctx.strokeStyle = fill; ctx.lineWidth = 3;
+      for (let s = 0; s < 3; s++) {
         ctx.beginPath();
-        ctx.arc(px, py, 3 + hash(i + 2) * 3, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.ellipse(x, y + halfHeight * (0.55 - s * 0.12) * (1 - ease * 0.4), (width * 0.12 + ease * width * 0.46) * (1 - s * 0.16), 26 + s * 10, age * (2.4 + s), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      for (let i = 0; i < 22; i++) {
+        const th = i * 0.68 + age * (5 + hitWindow * 3) * (0.4 + ease) + hash(i) * 0.5;
+        const rise = (1 - ease) * (i / 22) * 280;
+        const rr = (56 + i * 5) * (1 - ease) + ease * (width / 2 + 34) * (i % 2 ? 1 : 0.82);
+        const px = x + Math.cos(th) * rr;
+        const py = y + halfHeight - rise + Math.sin(th) * (18 + 10 * (1 - ease)) - ease * halfHeight * (i / 22);
+        const trailPx = x + Math.cos(th - 0.25) * rr * 1.02, trailPy = y + halfHeight - rise + Math.sin(th - 0.25) * 20 - ease * halfHeight * (i / 22);
+        ctx.save();
+        ctx.globalAlpha *= (0.72 * (1 - ease) + 0.12) * k;
+        ctx.strokeStyle = i % 2 ? fill : base; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(trailPx, trailPy); ctx.lineTo(px, py); ctx.stroke();
+        ctx.fillStyle = i % 3 === 0 ? "#fff2c8" : i % 2 ? fill : base;
+        ctx.shadowColor = fill; ctx.shadowBlur = 8 * k;
+        ctx.beginPath(); ctx.arc(px, py, 2.8 + hash(i + 2) * 3.4, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
       textScaleX = 0.2 + 0.8 * ease;
@@ -7689,6 +8058,8 @@ ${width} ${height}
       rows.forEach((row, index) => {
         const ty = y + (index - (rows.length - 1) / 2) * fitted * 1.15, rw = ctx.measureText(row).width;
         if (id === "fxHeatWave") {
+          const heatDur = Math.max(0.34, Math.min(0.72, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.4));
+          const heatT = Math.min(1, age / heatDur), heatBoost = 1 + (1 - (1 - heatT) ** 3) * 0.9;
           const chars = [...row];
           let cx0 = x - rw / 2;
           ctx.save();
@@ -7696,10 +8067,12 @@ ${width} ${height}
           ctx.font = `700 ${fitted}px "${font}"`;
           chars.forEach((ch, ci) => {
             const cw = ctx.measureText(ch).width;
-            const wave = Math.sin(age * 4.4 + (before + ci) * 0.85) * 12 * k;
-            const rot = Math.cos(age * 3.8 + (before + ci) * 0.65) * 0.06 * k;
+            const abs = before + ci;
+            const wave = Math.sin(age * (4.4 - (heatBoost - 1) * 1.2) + abs * 0.85) * (10 + 8 * (heatBoost - 1)) * k;
+            const rot = Math.cos(age * 3.8 + abs * 0.65) * 0.065 * k + Math.sin(abs * 1.3 + age * 2) * 0.025 * (heatBoost - 1) * k;
+            const jitterY = (hash(abs + 3) - 0.5) * 36 * (heatBoost - 1) * k;
             ctx.save();
-            ctx.translate(cx0 + cw / 2, ty + wave);
+            ctx.translate(cx0 + cw / 2, ty + wave + jitterY);
             ctx.rotate(rot);
             ctx.fillStyle = sweepFill;
             if (style.outlineWidth) { ctx.strokeStyle = style.outline; ctx.lineWidth = style.outlineWidth * 2; ctx.strokeText(ch, -cw / 2, 0); }
@@ -7713,16 +8086,22 @@ ${width} ${height}
           return;
         }
         if (id === "fxParticleAssemble") {
-          const pt = Math.min(1, age / 0.9), pe = 1 - (1 - pt) ** 3, dist = 1 - pe;
+          const assembleDur = Math.max(0.36, Math.min(0.8, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.45));
           const chars = [...row]; let cx0 = x - rw / 2;
           ctx.save(); ctx.textAlign = "left"; ctx.font = `700 ${fitted}px "${font}"`;
           chars.forEach((ch, ci) => {
             const cw = ctx.measureText(ch).width;
-            const h1 = hash((before + ci) * 7.3), h2 = hash((before + ci) * 11.7 + 3);
-            const ox = (h1 - 0.5) * 520 * dist * k, oy = (h2 - 0.5) * 260 * dist * k;
-            const rot = (h1 - 0.5) * 1.4 * dist, sc = 0.55 + 0.45 * pe;
+            const abs = before + ci;
+            const delay = Math.min(0.16, abs * 0.012);
+            const pt = Math.max(0, Math.min(1, (age - delay) / Math.max(0.2, assembleDur - 0.16)));
+            const pe = 1 - (1 - pt) ** 4, dist = 1 - pe;
+            const h1 = hash(abs * 7.3), h2 = hash(abs * 11.7 + 3), swirl = dist * (1.5 + h1 * 1.3);
+            const ox = ((h1 - 0.5) * 560 - Math.sin(swirl) * 220) * dist * k;
+            const oy = ((h2 - 0.5) * 280 + Math.cos(swirl) * 120) * dist * k;
+            const rot = (h1 - 0.5) * 1.5 * dist, sc = 0.5 + 0.5 * pe + 0.08 * Math.sin(Math.min(1, pe) * Math.PI);
             ctx.save(); ctx.translate(cx0 + cw / 2 + ox, ty + oy); ctx.rotate(rot); ctx.scale(sc, sc);
-            ctx.globalAlpha *= Math.min(1, pe * 1.15 + 0.05); ctx.fillStyle = sweepFill;
+            ctx.globalAlpha *= Math.min(1, pe * 1.3 + 0.02); ctx.fillStyle = sweepFill;
+            if (dist > 0.02) { ctx.shadowColor = fill; ctx.shadowBlur = 12 * dist * k; }
             if (style.outlineWidth) { ctx.strokeStyle = style.outline; ctx.lineWidth = style.outlineWidth * 2; ctx.strokeText(ch, -cw / 2, 0); }
             ctx.fillText(ch, -cw / 2, 0); ctx.restore();
             cx0 += cw;
@@ -7733,19 +8112,24 @@ ${width} ${height}
           return;
         }
         if (id === "fxStarBarrage") {
-          const st = Math.min(1, age / 0.5), se = 1 - (1 - st) ** 3, dist = 1 - se;
-          const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+          const starDur = Math.max(0.46, Math.min(0.85, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.9));
+          const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.72, -0.7], [0.72, -0.7], [-0.72, 0.7], [0.72, 0.7]];
           const chars = [...row]; let cx0 = x - rw / 2;
           ctx.save(); ctx.textAlign = "left"; ctx.font = `700 ${fitted}px "${font}"`;
           chars.forEach((ch, ci) => {
             const cw = ctx.measureText(ch).width;
-            const dir = dirs[(before + ci) % 4];
-            const ox = dir[0] * (900 + hash(before + ci) * 260) * dist * k;
-            const oy = dir[1] * (560 + hash(before + ci + 5) * 200) * dist * k;
-            const rot = (hash(before + ci + 9) - 0.5) * 1.6 * dist;
-            const sc = 1 - 0.2 * dist;
+            const abs = before + ci;
+            const delay = Math.min(0.14, abs * 0.011);
+            const pt = Math.max(0, Math.min(1, (age - delay) / Math.max(0.24, starDur - 0.14)));
+            const se = 1 - (1 - pt) ** 3, dist = 1 - se;
+            const dir = dirs[abs % dirs.length];
+            const ox = dir[0] * (820 + hash(abs + 11) * 280) * dist * k;
+            const oy = dir[1] * (520 + hash(abs + 5) * 200) * dist * k;
+            const rot = (hash(abs + 9) - 0.5) * 1.9 * dist + Math.sin(age * 1.8 + abs) * 0.03 * (1 - dist);
+            const sc = 1 - 0.22 * dist + 0.1 * Math.sin(Math.min(1, se) * Math.PI);
             ctx.save(); ctx.translate(cx0 + cw / 2 + ox, ty + oy); ctx.rotate(rot); ctx.scale(sc, sc);
-            ctx.globalAlpha *= Math.min(1, se * 1.3 + 0.04); ctx.fillStyle = sweepFill;
+            ctx.globalAlpha *= Math.min(1, se * 1.35 + 0.03); ctx.fillStyle = sweepFill;
+            if (dist > 0.02) { ctx.shadowColor = fill; ctx.shadowBlur = 14 * dist * k; }
             if (style.outlineWidth) { ctx.strokeStyle = style.outline; ctx.lineWidth = style.outlineWidth * 2; ctx.strokeText(ch, -cw / 2, 0); }
             ctx.fillText(ch, -cw / 2, 0); ctx.restore();
             cx0 += cw;
@@ -7756,18 +8140,23 @@ ${width} ${height}
           return;
         }
         if (id === "fxTornadoColumn") {
-          const tt = Math.min(1, age / 0.7), te = 1 - (1 - tt) ** 3, dist = 1 - te;
+          const torDur = Math.max(0.46, Math.min(0.85, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.9));
           const chars = [...row]; let cx0 = x - rw / 2;
           ctx.save(); ctx.textAlign = "left"; ctx.font = `700 ${fitted}px "${font}"`;
           chars.forEach((ch, ci) => {
             const cw = ctx.measureText(ch).width;
-            const phase = (before + ci) * 0.55;
-            const ox = Math.sin(age * 6 + phase) * 70 * dist * k + Math.sin(phase) * 28 * dist;
-            const oy = (150 + (ci % 5) * 34) * dist * k + Math.cos(age * 5 + phase) * 38 * dist * k;
-            const rot = Math.sin(age * 5.5 + phase) * 1.35 * dist;
-            const sc = 0.55 + 0.45 * te;
+            const abs = before + ci;
+            const delay = Math.min(0.14, abs * 0.012);
+            const pt = Math.max(0, Math.min(1, (age - delay) / Math.max(0.26, torDur - 0.14)));
+            const te = 1 - (1 - pt) ** 3, dist = 1 - te;
+            const phase = abs * 0.55;
+            const ox = Math.sin(age * 6 + phase) * 82 * dist * k + Math.sin(phase) * 28 * dist;
+            const oy = (150 + (ci % 5) * 34) * dist * k + Math.cos(age * 5 + phase) * 42 * dist * k;
+            const rot = Math.sin(age * 5.5 + phase) * 1.45 * dist;
+            const sc = 0.5 + 0.5 * te + 0.08 * Math.sin(Math.min(1, te) * Math.PI);
             ctx.save(); ctx.translate(cx0 + cw / 2 + ox, ty + oy); ctx.rotate(rot); ctx.scale(sc, sc);
-            ctx.globalAlpha *= Math.min(1, te * 1.15 + 0.08); ctx.fillStyle = sweepFill;
+            ctx.globalAlpha *= Math.min(1, te * 1.18 + 0.06); ctx.fillStyle = sweepFill;
+            if (dist > 0.02) { ctx.shadowColor = fill; ctx.shadowBlur = 12 * dist * k; }
             if (style.outlineWidth) { ctx.strokeStyle = style.outline; ctx.lineWidth = style.outlineWidth * 2; ctx.strokeText(ch, -cw / 2, 0); }
             ctx.fillText(ch, -cw / 2, 0); ctx.restore();
             cx0 += cw;

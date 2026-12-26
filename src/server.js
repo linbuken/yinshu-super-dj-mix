@@ -4716,6 +4716,9 @@ async function handle(req, res, settings) {
   if (req.method === 'GET' && p === '/home.js') {
     return serveStatic(res, path.join(PUBLIC, 'home.js'), MIME['.js']);
   }
+  if (req.method === 'GET' && p === '/fx-derived-presets.js') {
+    return serveStatic(res, path.join(PUBLIC, 'fx-derived-presets.js'), MIME['.js']);
+  }
   if (req.method === 'GET' && p === '/track-sync.js') {
     return serveStatic(res, path.join(PUBLIC, 'track-sync.js'), MIME['.js']);
   }
