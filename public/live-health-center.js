@@ -134,9 +134,12 @@
   function toggle() { const m = $('#yhModal'); if (!m) return; if (m.hidden) open(); else close(); }
   function start() {
     buildUi();
-    refresh(false);
     clearInterval(state.timer);
-    state.timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(false); }, 6000);
+    // 仅当健康中心弹窗实际打开时刷新；空闲时不再后台每 6 秒轮询一次 /api/live/health
+    state.timer = setInterval(() => {
+      const m = $('#yhModal');
+      if (document.visibilityState === 'visible' && m && !m.hidden) refresh(false);
+    }, 6000);
     window.YinshuHealth = { open, close, toggle, refresh, last: () => state.last };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

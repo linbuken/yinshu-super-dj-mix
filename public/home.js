@@ -11,6 +11,29 @@ function syncStage(msg) {
   try { stageBC && stageBC.postMessage(msg); } catch {}
 }
 
+// 约 1MB 的繁体字库按需加载：默认简体不加载；切到繁體或启动时已是繁體才加载
+let __zhConvertPromise = null;
+function ensureZhConvertLoaded() {
+  if (window.FanyuZhConvert) return Promise.resolve(window.FanyuZhConvert);
+  if (__zhConvertPromise) return __zhConvertPromise;
+  __zhConvertPromise = new Promise((resolve, reject) => {
+    try {
+      const s = document.createElement('script');
+      s.src = '/zh-trad-convert.js?v=20261226a';
+      s.async = true;
+      s.onload = () => {
+        __zhConvertPromise = null;
+        if (window.FanyuZhConvert) resolve(window.FanyuZhConvert);
+        else reject(new Error('繁体字库不可用'));
+      };
+      s.onerror = () => { __zhConvertPromise = null; reject(new Error('繁体字库加载失败')); };
+      document.head.appendChild(s);
+    } catch (e) { __zhConvertPromise = null; reject(e); }
+  });
+  return __zhConvertPromise;
+}
+window.__ensureZhConvertLoaded = ensureZhConvertLoaded;
+
 async function postScreen(patch) {
   try {
     const r = await api('/api/screen', {
@@ -3122,6 +3145,16 @@ function connectHomeEvents() {
     __sseLastAt = Date.now();
     try {
       __sseLive = JSON.parse(ev.data);
+      // 切歌/换曲目时刷新演出历史（替代原来 120s 定时轮询）
+      try {
+        const p = __sseLive || {};
+        const cur = p[liveSource] || p.serato || p.rekordbox || {};
+        const hk = String(cur.title || '') + '|' + String(cur.artist || '');
+        if (hk !== '|' && hk !== __historyTrackKey) {
+          __historyTrackKey = hk;
+          loadHistory();
+        }
+      } catch {}
       refreshLive();
     } catch {}
   });
@@ -3129,6 +3162,7 @@ function connectHomeEvents() {
     __sseLastAt = Date.now();
     // 礼物/点歌变化：事件驱动刷新，替代原来 3 秒轮询
     try { if (typeof loadScreen === 'function') loadScreen(); } catch {}
+    try { window.YinshuInteractGifts && window.YinshuInteractGifts.reloadState && window.YinshuInteractGifts.reloadState(); } catch {}
   });
   es.addEventListener('interact-notify', ev => {
     __sseLastAt = Date.now();
@@ -3181,6 +3215,12 @@ let __sseLive = null;
 let __sseOk = false;
 let __sseES = null;
 let __sseLastAt = 0;
+let __historyTrackKey = null;
+// 页面级 SSE 健康判定：供 TrackSync 等模块决定是否跳过兜底轮询（服务端云端互动拉取不受影响）
+function __yinshuSseHealthy() {
+  return !!(__sseOk && __sseLastAt && (Date.now() - __sseLastAt < 12000));
+}
+window.__yinshuSseHealthy = __yinshuSseHealthy;
 
 /* ---------- 礼物 / 点歌广播：页面顶部悬浮提醒（每条 10 秒） ---------- */
 let __djNotifyQueue = [];
@@ -4137,6 +4177,16 @@ function syncStageBlessing() {
 }
 function syncStageOverlay() { syncStageWelcome(); syncStageBlessing(); }
 
+function __setChipText(id, text) {
+  const el = $(id);
+  if (!el || el.textContent === text) return;
+  el.textContent = text;
+}
+function __setChipOn(el, on) {
+  if (!el) return;
+  const want = !!on;
+  if (el.classList.contains('on') !== want) el.classList.toggle('on', want);
+}
 function updateScreenChips() {
   if (!screenState) return;
   const now = Date.now();
@@ -4150,18 +4200,23 @@ function updateScreenChips() {
   wsSetStateLabel(label, on);
   const b = screenState.blessing || {};
   const blVisible = isBlessingVisible(b, now);
-  if ($('blStateChip')) {
-    $('blStateChip').textContent = blVisible ? (b.mode === 'album' ? '相册正在上屏' : '祝福正在展示') : (b.album && b.album.paused ? '相册已暂停' : '祝福未展示');
-    $('blStateChip').classList.toggle('on', blVisible);
+  const blChip = $('blStateChip');
+  if (blChip) {
+    const txt = blVisible ? (b.mode === 'album' ? '相册正在上屏' : '祝福正在展示') : (b.album && b.album.paused ? '相册已暂停' : '祝福未展示');
+    if (blChip.textContent !== txt) blChip.textContent = txt;
+    __setChipOn(blChip, blVisible);
   }
-  if ($('alStateChip')) {
+  const alChip = $('alStateChip');
+  if (alChip) {
     const alOn = !!(b.show && b.mode === 'album' && !albumExpired(b, now));
-    $('alStateChip').textContent = alOn ? (b.album && b.album.paused ? '相册已暂停' : '相册正在展示') : '相册未展示';
-    $('alStateChip').classList.toggle('on', alOn);
+    const txt = alOn ? (b.album && b.album.paused ? '相册已暂停' : '相册正在展示') : '相册未展示';
+    if (alChip.textContent !== txt) alChip.textContent = txt;
+    __setChipOn(alChip, alOn);
   }
-  if ($('blConnChip')) { $('blConnChip').textContent = '大屏状态已同步'; $('blConnChip').classList.add('on'); }
-  if ($('alPause')) $('alPause').textContent = (b.album && b.album.paused) ? '继续' : '暂停';
-  if ($('blBlackout')) $('blBlackout').textContent = black ? '恢复画面' : '黑场';
+  __setChipText('blConnChip', '大屏状态已同步');
+  if ($('blConnChip')) __setChipOn($('blConnChip'), true);
+  __setChipText('alPause', (b.album && b.album.paused) ? '继续' : '暂停');
+  __setChipText('blBlackout', black ? '恢复画面' : '黑场');
 }
 function setBlStatus(text, isError) {
   const el = $('blStatus');
@@ -4220,13 +4275,27 @@ document.querySelectorAll('.interactTabs [data-interact-tab]').forEach(b => {
   b.addEventListener('click', () => setInteractTab(b.dataset.interactTab));
 });
 
-let overlayPreviewResumeTimer = 0;
+let overlayPreviewRaf = 0;
+let overlayPreviewTimer = 0;
+let overlayPreviewLastChipAt = 0;
+let overlayPreviewIdleKey = '';
+function scheduleOverlayPreview(delayMs) {
+  if (overlayPreviewRaf || overlayPreviewTimer || document.hidden) return;
+  if (delayMs > 0) {
+    overlayPreviewTimer = setTimeout(() => {
+      overlayPreviewTimer = 0;
+      overlayPreviewRaf = requestAnimationFrame(overlayPreviewLoop);
+    }, delayMs);
+  } else {
+    overlayPreviewRaf = requestAnimationFrame(overlayPreviewLoop);
+  }
+}
+window.__kickOverlayPreview = function () { scheduleOverlayPreview(0); };
 function overlayPreviewLoop(nowPerf) {
-  // 页面隐藏时暂停画布预览绘制，只保留低频唤醒，回到前台再恢复 60fps
+  overlayPreviewRaf = 0;
+  // 页面隐藏时彻底停掉 rAF 与画布预览（回到前台由 visibilitychange 恢复）
   if (document.hidden) {
     try { homePerfGuard && homePerfGuard.suspend(); } catch (e) {}
-    clearTimeout(overlayPreviewResumeTimer);
-    overlayPreviewResumeTimer = setTimeout(() => requestAnimationFrame(overlayPreviewLoop), 1000);
     return;
   }
   try {
@@ -4236,31 +4305,62 @@ function overlayPreviewLoop(nowPerf) {
       if (res && res.changed && !lagEco) setHomeAutoLean(res.lean, res.changedReason || res.reason || 'lag');
     }
   } catch (e) {}
+  let active = false;
   try {
     const now = Date.now();
     const wcv = $('previewWelcomeCanvas');
     const bcv = $('previewBlessingCanvas');
     const legacyPaint = !previewIframeActive() && !isPreviewLeanNow();
-    if (black) {
-      if (wcv) clearCanvas(wcv);
-      if (bcv) clearCanvas(bcv);
-    } else if (legacyPaint) {
-      try { paintWelcomeLive(wcv, screenState && screenState.welcome, now); } catch (e) { try { document.body.dataset.ovErr = 'welcome:' + e.message; } catch {} }
-      try { paintBlessingLive(bcv, screenState && screenState.blessing, now); } catch (e) { try { document.body.dataset.ovErr = 'blessing:' + e.message; } catch {} }
-    }
-    if (now - lastChipAt > 220) { updateScreenChips(); lastChipAt = now; }
+    const welcomeOn = !!(screenState && screenState.welcome && screenState.welcome.show);
+    const blessingOn = !!(screenState && screenState.blessing && screenState.blessing.show);
     const panel = document.querySelector('.interactPanel');
-    if (panel && panel.classList.contains('is-open')) {
+    const panelOpen = !!(panel && panel.classList.contains('is-open'));
+    // 空闲（无欢迎词/祝福、互动面板未打开）时不跑 60fps rAF：只在状态切换时清一次画布，
+    // 随后每 500ms 低频检查；有动画内容/面板打开时保持 60fps 实时绘制，不降低可见流畅度。
+    if (black) {
+      if (overlayPreviewIdleKey !== 'black') {
+        if (wcv) clearCanvas(wcv);
+        if (bcv) clearCanvas(bcv);
+        overlayPreviewIdleKey = 'black';
+      }
+    } else if (legacyPaint) {
+      if (!welcomeOn && !blessingOn) {
+        if (overlayPreviewIdleKey !== 'clear') {
+          if (wcv) clearCanvas(wcv);
+          if (bcv) clearCanvas(bcv);
+          overlayPreviewIdleKey = 'clear';
+        }
+      } else {
+        overlayPreviewIdleKey = 'active';
+        active = true;
+        try { paintWelcomeLive(wcv, screenState && screenState.welcome, now); } catch (e) { try { document.body.dataset.ovErr = 'welcome:' + e.message; } catch {} }
+        try { paintBlessingLive(bcv, screenState && screenState.blessing, now); } catch (e) { try { document.body.dataset.ovErr = 'blessing:' + e.message; } catch {} }
+      }
+    } else if (overlayPreviewIdleKey !== '') {
+      overlayPreviewIdleKey = '';
+    }
+    if (panelOpen) {
+      active = true;
       try {
         if (interactTab === 'welcome' && !$('interactPaneWelcome').hidden) paintWelcomeDraft($('wsPreview'), nowPerf);
         else if (interactTab === 'screen' && !$('interactPaneScreen').hidden) paintBlessingDraft(nowPerf);
         else if (interactTab === 'album' && !$('interactPaneAlbum').hidden) paintAlbumDraft(nowPerf);
       } catch (e) { try { document.body.dataset.ovErr = 'draft:' + e.message; } catch {} }
     }
+    if (now - overlayPreviewLastChipAt > (active ? 400 : 1000)) { overlayPreviewLastChipAt = now; updateScreenChips(); }
   } catch (e) { try { document.body.dataset.ovErr = 'loop:' + e.message; } catch {} }
-  requestAnimationFrame(overlayPreviewLoop);
+  if (active) scheduleOverlayPreview(0);
+  else scheduleOverlayPreview(500);
 }
-requestAnimationFrame(overlayPreviewLoop);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  try { homePerfGuard && homePerfGuard.resume && homePerfGuard.resume(); } catch (e) {}
+  scheduleOverlayPreview(0);
+});
+scheduleOverlayPreview(0);
+try {
+  if (window.YinshuMemoryGuard) window.YinshuMemoryGuard.onResume(() => scheduleOverlayPreview(0));
+} catch {}
 
 /* ---------- 欢迎词（源 live-announcement 面板） ---------- */
 function wsValidate(s) {
@@ -6191,6 +6291,8 @@ function ensurePreviewStageFrame() {
     previewIframeEl = null;
     host.classList.remove('iframePreview');
     host.dataset.previewMode = 'legacy';
+    // iframe 加载失败时回退到首页 Canvas 歌词预览
+    try { startCanvasPreviewLoop(); } catch (e) {}
     try { applyEcoPreviewVideo(); } catch (e) {}
   });
   host.classList.add('iframePreview');
@@ -6394,6 +6496,16 @@ function cleanAdWords(text) {
 
 const templateThumbCache = new Map();
 let templateThumbCanvas = null, templateThumbSmall = null, templateThumbTimer = 0;
+let templateThumbReleaseTimer = 0, templateThumbObserver = null;
+const templateThumbQueue = [];
+const templateThumbQueued = new Set();
+function releaseTemplateThumbCanvases() {
+  templateThumbReleaseTimer = 0;
+  try { if (templateThumbCanvas) { templateThumbCanvas.width = 0; templateThumbCanvas.height = 0; } } catch (e) {}
+  try { if (templateThumbSmall) { templateThumbSmall.width = 0; templateThumbSmall.height = 0; } } catch (e) {}
+  templateThumbCanvas = null;
+  templateThumbSmall = null;
+}
 function renderTemplateThumbDataUrl(id, name) {
   if (!window.FanyuLiveEffects || !window.FanyuLyricPreview) return '';
   const pool = [...((window.FanyuLiveEffects && window.FanyuLiveEffects.curated) || []), ...((window.FanyuLiveEffects && window.FanyuLiveEffects.presets) || [])];
@@ -6424,15 +6536,15 @@ function renderTemplateThumbDataUrl(id, name) {
     templateThumbCanvas = document.createElement('canvas');
     templateThumbCanvas.width = 1920; templateThumbCanvas.height = 1080;
     templateThumbSmall = document.createElement('canvas');
-    templateThumbSmall.width = 480; templateThumbSmall.height = 270;
+    templateThumbSmall.width = 320; templateThumbSmall.height = 180;
   }
   try {
     window.FanyuLiveEffects.paint(templateThumbCanvas, thumbLines, { size: 92, offsetY: -170 }, isFs ? 7.65 : 1.25, { effect: id, intensity: 0.85 }, window.FanyuLyricPreview);
     const ctx = templateThumbSmall.getContext('2d');
     ctx.fillStyle = '#080b14';
-    ctx.fillRect(0, 0, 480, 270);
-    ctx.drawImage(templateThumbCanvas, 0, 0, 480, 270);
-    return templateThumbSmall.toDataURL('image/png');
+    ctx.fillRect(0, 0, 320, 180);
+    ctx.drawImage(templateThumbCanvas, 0, 0, 320, 180);
+    return templateThumbSmall.toDataURL('image/jpeg', 0.84);
   } catch (e) {
     console.warn('template thumb failed', id, e);
     return '';
@@ -6441,22 +6553,49 @@ function renderTemplateThumbDataUrl(id, name) {
 function applyTemplateThumb(id, url) {
   if (!url) return;
   templateThumbCache.set(id, url);
-  document.querySelectorAll('img.tplThumb[data-thumb-id="' + id + '"]').forEach(img => { img.src = url; });
+  document.querySelectorAll('img.tplThumb[data-thumb-id="' + id + '"]').forEach(img => {
+    if (img.getAttribute('src') !== url) img.src = url;
+  });
 }
 function scheduleTemplateThumbs() {
   if (templateThumbTimer) return;
-  const list = [
-    ...MOTION_TEMPLATES.map(([name], i) => ({ id: MOTION_IDS[i], name })),
-    ...FX_TEMPLATES.map(([name], i) => ({ id: FX_IDS[i], name }))
-  ].filter(x => x.id && !templateThumbCache.has(x.id));
-  let idx = 0;
-  const run = () => {
-    if (idx >= list.length) { templateThumbTimer = 0; return; }
-    const item = list[idx++];
-    applyTemplateThumb(item.id, renderTemplateThumbDataUrl(item.id, item.name));
-    templateThumbTimer = setTimeout(run, list.length > 24 ? 28 : 16);
-  };
-  templateThumbTimer = setTimeout(run, 90);
+  if (!templateThumbQueue.length) return;
+  templateThumbTimer = setTimeout(() => {
+    templateThumbTimer = 0;
+    const item = templateThumbQueue.shift();
+    if (!item) return;
+    templateThumbQueued.delete(item.id);
+    try { applyTemplateThumb(item.id, renderTemplateThumbDataUrl(item.id, item.name)); } catch (e) {}
+    if (templateThumbQueue.length) scheduleTemplateThumbs();
+    else {
+      clearTimeout(templateThumbReleaseTimer);
+      templateThumbReleaseTimer = setTimeout(releaseTemplateThumbCanvases, 1800);
+    }
+  }, 24);
+}
+function queueTemplateThumb(id, name) {
+  if (!id || templateThumbCache.has(id) || templateThumbQueued.has(id)) return;
+  templateThumbQueued.add(id);
+  templateThumbQueue.push({ id, name: name || '' });
+  scheduleTemplateThumbs();
+}
+function observeTemplateThumbs() {
+  if (templateThumbObserver) { try { templateThumbObserver.disconnect(); } catch (e) {} templateThumbObserver = null; }
+  const imgs = document.querySelectorAll('#templateGrid img.tplThumb[data-thumb-id]');
+  if (!imgs.length) return;
+  if (typeof IntersectionObserver === 'undefined') {
+    imgs.forEach(img => { if (!templateThumbCache.has(img.dataset.thumbId)) queueTemplateThumb(img.dataset.thumbId, img.dataset.thumbName); });
+    return;
+  }
+  templateThumbObserver = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      const img = en.target;
+      try { templateThumbObserver.unobserve(img); } catch (e) {}
+      queueTemplateThumb(img.dataset.thumbId, img.dataset.thumbName || '');
+    });
+  }, { rootMargin: '120px', threshold: 0.01 });
+  imgs.forEach(img => { if (!templateThumbCache.has(img.dataset.thumbId)) templateThumbObserver.observe(img); });
 }
 function renderTemplateGrids() {
   const currentEffect = styleState.effect || 'standard';
@@ -6464,18 +6603,18 @@ function renderTemplateGrids() {
     const id = MOTION_IDS[i];
     const thumb = templateThumbCache.get(id) || '';
     return `<button type="button" class="tplCard ${currentEffect === id ? 'active' : ''}" data-motion-idx="${i}">
-      <img class="tplThumb" data-thumb-id="${id}" alt="" ${thumb ? 'src="' + thumb + '"' : ''} />
+      <img class="tplThumb" data-thumb-id="${id}" data-thumb-name="${name}" alt="" loading="lazy" decoding="async" ${thumb ? 'src="' + thumb + '"' : ''} />
       <em>${cat}</em><b>${name}</b><small>${desc}</small></button>`;
   }).join('');
   const fxHtml = FX_TEMPLATES.map(([name, cat, desc], i) => {
     const id = FX_IDS[i];
     const thumb = templateThumbCache.get(id) || '';
     return `<button type="button" class="tplCard ${currentEffect === id ? 'active' : ''}" data-fx-idx="${i}">
-      <img class="tplThumb" data-thumb-id="${id}" alt="" ${thumb ? 'src="' + thumb + '"' : ''} />
+      <img class="tplThumb" data-thumb-id="${id}" data-thumb-name="${name}" alt="" loading="lazy" decoding="async" ${thumb ? 'src="' + thumb + '"' : ''} />
       <em>${cat}</em><b>${name}</b><small>${desc}</small></button>`;
   }).join('');
   if ($('templateGrid')) $('templateGrid').innerHTML = motionHtml + fxHtml;
-  scheduleTemplateThumbs();
+  observeTemplateThumbs();
 }
 
 /* ---------- 源项目 Canvas 歌词引擎（60fps 实时预览） ---------- */
@@ -6614,13 +6753,15 @@ function startCanvasPreviewLoop() {
   const canvas = $('previewLyricCanvas');
   if (!canvas || !window.FanyuLiveEffects) return;
   if (canvasPreviewRaf) cancelAnimationFrame(canvasPreviewRaf);
+  canvasPreviewRaf = 0;
+  // 现场预览已由同源 stage iframe 渲染时，首页历史 Canvas 循环不再空转（保留 60fps 给真正可见的预览）
+  if (previewIframeActive()) return;
   previewBaseAt = performance.now();
   canvasPreviewLastTick = previewBaseAt;
   canvasPreviewFrames = 0;
   const tick = now => {
     if (document.hidden) {
-      clearTimeout(canvasPreviewResumeTimer);
-      canvasPreviewResumeTimer = setTimeout(() => { canvasPreviewRaf = requestAnimationFrame(tick); }, 1000);
+      canvasPreviewRaf = 0;
       return;
     }
     const minGap = isPreviewLeanNow() ? 32 : 0;
@@ -6640,6 +6781,12 @@ function startCanvasPreviewLoop() {
     canvasPreviewRaf = requestAnimationFrame(tick);
   };
   canvasPreviewRaf = requestAnimationFrame(tick);
+  if (!window.__canvasPreviewVisBound) {
+    window.__canvasPreviewVisBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !previewIframeActive() && !canvasPreviewRaf) startCanvasPreviewLoop();
+    });
+  }
 }
 
 /* ---------- 3.0 跑场方案快照 ---------- */
@@ -6873,6 +7020,11 @@ function initLiveStylePanel() {
     styleState.glyph = b.dataset.glyph === 'tc' ? 'tc' : 'sc';
     panel.querySelectorAll('.segBtns [data-glyph]').forEach(x => x.classList.toggle('active', x === b));
     saveStyleState(); applyStylePreview();
+    if (styleState.glyph === 'tc') {
+      ensureZhConvertLoaded().then(() => {
+        try { applyStylePreview(); syncStageSettings(true); } catch (e) {}
+      }).catch(() => toast('繁体字库加载失败，请检查资源文件后重试'));
+    }
     toast(styleState.glyph === 'tc' ? '歌词字形：繁體' : '歌词字形：简体');
   }));
 
@@ -7249,18 +7401,16 @@ function initLiveStylePanel() {
       window.addEventListener('pointerup', up);
     });
   }
-  // 4 款动效卡片实时缩略图（仅直播面板可见时绘制）
+  // 4 款动效卡片实时缩略图（仅直播面板可见时满速绘制；不可见/隐藏时低频检查，不再空跑 rAF）
   let streamThumbStarted = false;
   let streamThumbResumeTimer = 0;
+  let streamThumbRaf = 0;
   function startStreamThumbs() {
     if (streamThumbStarted || !window.FanyuStreamEngine) return;
     streamThumbStarted = true;
     const tick = now => {
-      if (document.hidden) {
-        clearTimeout(streamThumbResumeTimer);
-        streamThumbResumeTimer = setTimeout(() => requestAnimationFrame(tick), 1000);
-        return;
-      }
+      streamThumbRaf = 0;
+      if (document.hidden) return;
       const pane = panel.querySelector('.stylePane[data-pane="stream"]');
       const visible = pane && !pane.hidden;
       if (visible) {
@@ -7276,10 +7426,21 @@ function initLiveStylePanel() {
             fuguangQuotes: styleState.streamQuotes !== false
           });
         });
+        streamThumbRaf = requestAnimationFrame(tick);
+      } else {
+        streamThumbResumeTimer = setTimeout(() => {
+          streamThumbResumeTimer = 0;
+          if (!document.hidden && !streamThumbRaf) streamThumbRaf = requestAnimationFrame(tick);
+        }, 700);
       }
-      requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
+    streamThumbRaf = requestAnimationFrame(tick);
+    if (!window.__streamThumbVisBound) {
+      window.__streamThumbVisBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !streamThumbRaf && !streamThumbResumeTimer) streamThumbRaf = requestAnimationFrame(tick);
+      });
+    }
   }
   const styleTabsEl = panel.querySelector('.styleTabs');
   if (styleTabsEl) styleTabsEl.addEventListener('click', e => {
@@ -7432,6 +7593,12 @@ function initLiveStylePanel() {
   });
 }
 initLiveStylePanel();
+// 仅当已保存字形为繁體时加载繁体字库；默认简体保持按需加载，减少启动解析与内存占用
+if (styleState && styleState.glyph === 'tc') {
+  ensureZhConvertLoaded().then(() => {
+    try { applyStylePreview(); syncStageSettings(true); } catch (e) {}
+  }).catch(() => {});
+}
 
 loadMaterials();
 refreshLive();
@@ -7449,7 +7616,6 @@ try {
   if (manual === 'serato' || manual === 'rekordbox') { setLiveSource(manual, false); liveSourceAuto = false; }
 } catch {}
 setTimeout(sendStageSnapshot, 700);
-setInterval(() => { if (!document.hidden) loadHistory(); }, 120000);
 setInterval(() => { if (!document.hidden) loadAccount(); }, 180000);
 setInterval(() => { if (!document.hidden && !__sseOk) refreshLive(); }, 1000); // SSE 断线兜底（1 秒，保证切歌仍能及时跟随）
 setInterval(() => {

@@ -329,6 +329,7 @@ const sseClients = new Set();
 let sseLiveTimer = null;
 let sseHeartbeat = null;
 let sseLastLiveKey = '';
+let sseLastLiveSentAt = 0;
 let sseInteractTimer = null;
 // 云端辅助函数定义在 handle() 内部；由 handle 初始化时注入，避免顶层 SSE 轮询拿不到闭包而静默失效
 let cloudInteractBridge = { ready: () => false, hostState: null, hostPayload: null };
@@ -349,9 +350,10 @@ function pruneSeenSet(set, max) {
   let drop = set.size - max;
   for (const v of set) { if (drop-- <= 0) break; set.delete(v); }
 }
-/** 服务端统一低频拉取云端互动状态：发现新礼物/新点歌 → SSE 广播 screen 更新 + interact-notify 提醒 DJ */
-async function pollInteractBroadcast() {
-  if (sseInteractBusy || !sseClients.size) return;
+/** 服务端统一低频拉取云端互动状态：发现新礼物/新点歌 → SSE 广播 screen 更新 + interact-notify 提醒 DJ
+ *  注意：此云端拉取是手机送礼/点歌进入本地的唯一入口，必须独立于 SSE 连接数持续运行，不能删。 */
+async function pollInteractBroadcast(forceBroadcast) {
+  if (sseInteractBusy) return;
   if (!cloudInteractBridge.ready || !cloudInteractBridge.ready()) return;
   sseInteractBusy = true;
   try {
@@ -411,8 +413,8 @@ async function pollInteractBroadcast() {
     });
     const changed = sig !== sseInteractSig;
     sseInteractSig = sig;
-    // 首次轮询也广播当前云端互动状态：避免「大屏刚连上 SSE、首次基线轮询前送出的礼物」被当成旧数据吞掉
-    if (changed) {
+    // 首次轮询/SSE 新连接也广播当前云端互动状态：避免「大屏刚连上 SSE、首次基线轮询前送出的礼物」被当成旧数据吞掉
+    if (changed || forceBroadcast) {
       const base = screen.read();
       const giftState = {
         selected: host.selected, settings: host.settings, queue,
@@ -732,67 +734,78 @@ function collectHealthSnapshot(existingPayload) {
   });
 }
 
-function startSseLoops() {
-  if (sseHeartbeat) return;
-  // 心跳：防浏览器/代理把长连接判超时，同时给大屏做 SSE 半开连接看门狗（带事件名，页面可感知）
-  sseHeartbeat = setInterval(() => {
-    const line = 'event: ping\ndata: ' + Date.now() + '\n\n';
-    for (const res of sseClients) { try { res.write(line); } catch {} }
-  }, 3000);
-  if (sseHeartbeat.unref) sseHeartbeat.unref();
-  // 现场状态：高频推一次（更低的切歌发现延迟）
-  sseLiveTimer = setInterval(() => {
-    if (!sseClients.size) return;
-    try {
-      const payload = buildLivePayload();
-      const sd = payload.serato && payload.serato.deck;
-      const rd = payload.rekordbox && payload.rekordbox.deck;
-      const key = JSON.stringify({
-        sc: payload.serato && payload.serato.connected,
-        srun: payload.serato && payload.serato.running,
-        srem: !!(payload.serato && payload.serato.remote && payload.serato.remote.connected),
-        sphase: (payload.serato && payload.serato.connection && payload.serato.connection.phase) || '',
-        sreason: (payload.serato && payload.serato.connection && payload.serato.connection.reason) || '',
-        st: payload.serato && payload.serato.title,
-        sa: payload.serato && payload.serato.artist,
-        sp: sd ? sd.position : null,
-        sr: sd ? sd.rate : null,
-        sdr: sd ? !!sd.ready : false,
-        sdk: payload.serato && Number.isInteger(payload.serato.deckIndex) ? payload.serato.deckIndex : null,
-        ssm: (payload.serato && payload.serato.selection && payload.serato.selection.selectionMode) || '',
-        ssr: (payload.serato && payload.serato.selection && payload.serato.selection.reason) || '',
-        rc: payload.rekordbox && payload.rekordbox.connected,
-        rt: payload.rekordbox && payload.rekordbox.title,
-        ra: payload.rekordbox && payload.rekordbox.artist,
-        rp: rd ? rd.position : null,
-        rm: !!(payload.rekordbox && payload.rekordbox.minimized),
-        rwe: !!(payload.rekordbox && payload.rekordbox.windowEmpty),
-        rpr: (payload.rekordbox && payload.rekordbox.probeReason) || '',
-        rps: (payload.rekordbox && payload.rekordbox.probeStatus) || '',
-        rh: !!(payload.rekordbox && payload.rekordbox.holding),
-        rpst: (payload.rekordbox && payload.rekordbox.playState) || '',
-        rcf: (payload.rekordbox && payload.rekordbox.clockFreshness) || '',
-        rtp: payload.rekordbox && payload.rekordbox.deck ? payload.rekordbox.deck.transportPlaying : null,
-        as: payload.activeSource || ''
-      });
-      if (key !== sseLastLiveKey) {
-        sseLastLiveKey = key;
-        sseBroadcast('live', payload);
-      }
-    } catch {}
-  }, 300);
-  if (sseLiveTimer.unref) sseLiveTimer.unref();
+function ensureInteractLoop() {
+  if (sseInteractTimer) return;
   // 互动广播：每 4 秒集中拉一次云端，发现新礼物 / 新点歌即推送给现场页与大屏
-  sseInteractTimer = setInterval(() => { pollInteractBroadcast().catch(() => {}); }, 4000);
+  // 独立于 SSE 连接数常驻（unref 不阻止进程退出），SSE 短暂断开也不会停止接收手机送礼/点歌
+  sseInteractTimer = setInterval(() => { pollInteractBroadcast(false).catch(() => {}); }, 4000);
   if (sseInteractTimer.unref) sseInteractTimer.unref();
+}
+function startSseLoops() {
+  if (!sseHeartbeat) {
+    // 心跳：防浏览器/代理把长连接判超时，同时给大屏做 SSE 半开连接看门狗（带事件名，页面可感知）
+    sseHeartbeat = setInterval(() => {
+      const line = 'event: ping\ndata: ' + Date.now() + '\n\n';
+      for (const res of sseClients) { try { res.write(line); } catch {} }
+    }, 3000);
+    if (sseHeartbeat.unref) sseHeartbeat.unref();
+  }
+  if (!sseLiveTimer) {
+    // 现场状态：高频检测，变化时立即推（更低的切歌发现延迟）；空闲时每 2.5s 发一次 live 心跳，
+    // 让大屏知道 SSE 仍健康、无需每 1s 回退请求 /api/live。
+    sseLiveTimer = setInterval(() => {
+      if (!sseClients.size) return;
+      try {
+        const payload = buildLivePayload();
+        const sd = payload.serato && payload.serato.deck;
+        const rd = payload.rekordbox && payload.rekordbox.deck;
+        const key = JSON.stringify({
+          sc: payload.serato && payload.serato.connected,
+          srun: payload.serato && payload.serato.running,
+          srem: !!(payload.serato && payload.serato.remote && payload.serato.remote.connected),
+          sphase: (payload.serato && payload.serato.connection && payload.serato.connection.phase) || '',
+          sreason: (payload.serato && payload.serato.connection && payload.serato.connection.reason) || '',
+          st: payload.serato && payload.serato.title,
+          sa: payload.serato && payload.serato.artist,
+          sp: sd ? sd.position : null,
+          sr: sd ? sd.rate : null,
+          sdr: sd ? !!sd.ready : false,
+          sdk: payload.serato && Number.isInteger(payload.serato.deckIndex) ? payload.serato.deckIndex : null,
+          ssm: (payload.serato && payload.serato.selection && payload.serato.selection.selectionMode) || '',
+          ssr: (payload.serato && payload.serato.selection && payload.serato.selection.reason) || '',
+          rc: payload.rekordbox && payload.rekordbox.connected,
+          rt: payload.rekordbox && payload.rekordbox.title,
+          ra: payload.rekordbox && payload.rekordbox.artist,
+          rp: rd ? rd.position : null,
+          rm: !!(payload.rekordbox && payload.rekordbox.minimized),
+          rwe: !!(payload.rekordbox && payload.rekordbox.windowEmpty),
+          rpr: (payload.rekordbox && payload.rekordbox.probeReason) || '',
+          rps: (payload.rekordbox && payload.rekordbox.probeStatus) || '',
+          rh: !!(payload.rekordbox && payload.rekordbox.holding),
+          rpst: (payload.rekordbox && payload.rekordbox.playState) || '',
+          rcf: (payload.rekordbox && payload.rekordbox.clockFreshness) || '',
+          rtp: payload.rekordbox && payload.rekordbox.deck ? payload.rekordbox.deck.transportPlaying : null,
+          as: payload.activeSource || ''
+        });
+        const now = Date.now();
+        if (key !== sseLastLiveKey || now - sseLastLiveSentAt >= 2500) {
+          sseLastLiveKey = key;
+          sseLastLiveSentAt = now;
+          sseBroadcast('live', payload);
+        }
+      } catch {}
+    }, 300);
+    if (sseLiveTimer.unref) sseLiveTimer.unref();
+  }
+  ensureInteractLoop();
 }
 function stopSseLoopsIfIdle() {
   if (sseClients.size) return;
   if (sseHeartbeat) { clearInterval(sseHeartbeat); sseHeartbeat = null; }
   if (sseLiveTimer) { clearInterval(sseLiveTimer); sseLiveTimer = null; }
-  if (sseInteractTimer) { clearInterval(sseInteractTimer); sseInteractTimer = null; }
   sseLastLiveKey = '';
-  resetInteractNotifyState();
+  sseLastLiveSentAt = 0;
+  // 注意：sseInteractTimer 不随 SSE 连接数停止，保证手机送礼/点歌在页面重连/断线期间仍持续进入本地
 }
 
 const MAX_UPLOAD = 300 * 1024 * 1024; // 300MB
@@ -4958,6 +4971,8 @@ async function handle(req, res, settings) {
       }
     } catch {}
     startSseLoops();
+    // 新连接补发一次云端互动快照（礼物/点歌队列），避免重连/刚打开大屏时漏掉上一次轮询之后的手机送礼与点歌
+    pollInteractBroadcast(true).catch(() => {});
     const cleanup = () => { sseClients.delete(res); stopSseLoopsIfIdle(); };
     req.on('close', cleanup);
     req.on('error', cleanup);
@@ -10773,6 +10788,8 @@ function start({ port } = {}) {
       ensureSeratoRemote().catch(() => {});
     }, 5000);
     if (seratoKeepAlive.unref) seratoKeepAlive.unref();
+    // 云端互动轮询常驻：不依赖页面/SSE 是否连接，手机送礼/点歌在断线重连期间也不会丢
+    ensureInteractLoop();
   });
 
   return server;

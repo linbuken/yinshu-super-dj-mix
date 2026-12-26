@@ -29,7 +29,10 @@ const converters = {};
 
 const canvas = $('stageCanvas');
 const ctx = canvas.getContext('2d', { alpha: false });
-let dirty = true;
+let dirty = false;
+let lastEcoFrameAt = 0;
+let stageFrameRaf = 0;
+let stageFrameTimer = 0;
 let lastT = -1;
 let activeTplTab = 'club';
 
@@ -49,7 +52,7 @@ function ensureFontLoaded(font) {
   if (!font || !document.fonts || !document.fonts.load) return;
   document.fonts.load(`100px "${font}"`, '夜色慢慢降临').catch(() => {}).then(() => {
     RenderCore.clearMeasureCache();
-    dirty = true;
+    markDirty();
   });
 }
 
@@ -67,7 +70,7 @@ function applySettings() {
   applyLogo();
   syncStageDynAvailability();
   applyStreamStageClasses();
-  dirty = true;
+  markDirty();
 }
 
 /* ---------- 顶部滚条 ---------- */
@@ -359,7 +362,7 @@ function applyLivePayload(d) {
       // 但状态必须明确提示“已最小化”，不能伪装成正常实时同步。
       // 现场流使用更小的硬对齐阈值（80ms），保证大屏与首页预览落在同一句歌词上。
       applyState({ playing, currentTimeMs: ph.positionMs, rate: playing ? ph.rate : 1 }, { hardSeekMs: 80 });
-      dirty = true;
+      markDirty();
       if (rbMinimizedTip) setStatus(true, playing, '已连接 · rekordbox 已最小化，请恢复窗口同步');
       else if (clockStale) setStatus(true, false, '已连接 · 同步暂缓，正在重新读取 rekordbox');
       else setStatus(true, playing, '');
@@ -370,7 +373,7 @@ function applyLivePayload(d) {
       // 但必须立刻停住旧歌词时钟，否则会表现为“读盘软件已暂停，歌词仍在播放”。
       applyState({ playing: false, currentTimeMs: nowMs(), rate: 1 });
       setStatus(true, false, '已连接 · 切歌同步中');
-      dirty = true;
+      markDirty();
     }
   } else if (rbMinimizedTip) {
     setStatus(true, undefined, '已连接 · rekordbox 已最小化，请恢复窗口同步');
@@ -700,7 +703,13 @@ function applyMpQr() {
   }
 }
 loadMpQr();
-setInterval(function () { if (!document.hidden) loadMpQr(); }, 20000);
+// 二维码状态由 SSE `interact-qr` 事件驱动；仅在独立大屏且 SSE 超过 15s 无事件时兜底拉取。
+// 首页嵌入预览（?embed=1）只初始化一次，避免空闲每 20s 请求 /api/interact/qr。
+if (!stageEmbed) {
+  setInterval(function () {
+    if (!document.hidden && Date.now() - sseLastEventAt > 15000) loadMpQr();
+  }, 20000);
+}
 
 let logoApplyToken = 0;
 async function applyLogo() {
@@ -819,7 +828,7 @@ async function ensureConverter(mode) {
     console.warn('简繁词表加载失败', mode, e);
     converters[mode] = t => String(t == null ? '' : t);
   }
-  dirty = true;
+  markDirty();
 }
 
 function conv(text) {
@@ -901,7 +910,7 @@ function resize() {
     if (snapshot) {
       try { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(snapshot, 0, 0, w, h); } catch {}
     }
-    dirty = true;
+    markDirty();
   }
   if (safe) {
     safe.hidden = !safeVisible;
@@ -959,7 +968,7 @@ function ensureBgMedia(item) {
       // 只有拿到首帧（HAVE_CURRENT_DATA）才算就绪，避免元数据到了就切过去画黑帧。
       if (rec.ready || v.readyState < 2) return;
       rec.ready = true;
-      dirty = true;
+      markDirty();
     };
     v.addEventListener('loadedmetadata', markDimensions);
     v.addEventListener('loadeddata', markReady);
@@ -967,7 +976,7 @@ function ensureBgMedia(item) {
     rec.el = v;
   } else {
     const img = new Image();
-    img.onload = () => { rec.ready = true; rec.iw = img.naturalWidth || 0; rec.ih = img.naturalHeight || 0; dirty = true; };
+    img.onload = () => { rec.ready = true; rec.iw = img.naturalWidth || 0; rec.ih = img.naturalHeight || 0; markDirty(); };
     img.onerror = () => { rec.ready = false; };
     img.src = bgMediaUrl(item);
     rec.el = img;
@@ -1168,7 +1177,7 @@ function stagePhotoImages(photos) {
     if (!rec) {
       const img = new Image();
       rec = { img, ready: false };
-      img.onload = () => { rec.ready = true; dirty = true; };
+      img.onload = () => { rec.ready = true; markDirty(); };
       img.src = '/api/screen/photos/' + encodeURIComponent(p.id);
       stagePhotoCache.set(p.id, rec);
     }
@@ -1215,7 +1224,7 @@ function syncWarmupVideo(url) {
   }
   v.src = want;
   v.muted = true; v.loop = true; v.playsInline = true;
-  v.onloadeddata = () => { warmupVideoReady = true; dirty = true; };
+  v.onloadeddata = () => { warmupVideoReady = true; markDirty(); };
   try { v.play().catch(() => {}); } catch {}
 }
 function paintWarmupVideoFrame(ctx, W, H) {
@@ -1327,7 +1336,7 @@ function updateLeanMode(force) {
     try { if (stageGiftLayer && typeof stageGiftLayer.stop === 'function') stageGiftLayer.stop(); } catch (e) {}
     stageGiftPlayingId = '';
     lastGiftState = null;
-    dirty = true;
+    markDirty();
   } else if (prev) {
     try { applyLogo(); applyQr(); applyTicker(); } catch (e) {}
     if (lastGiftState) {
@@ -1335,7 +1344,7 @@ function updateLeanMode(force) {
       lastGiftState = null;
       try { applyGiftState(gs); } catch (e) {}
     }
-    dirty = true;
+    markDirty();
   }
 }
 
@@ -1457,7 +1466,23 @@ function draw(t) {
   }, tLyrMs, { lean: leanMode });
 }
 
-let lastEcoFrameAt = 0;
+function scheduleStageFrame(delayMs) {
+  if (document.hidden) return;
+  if (stageFrameRaf || stageFrameTimer) return;
+  if (delayMs > 0) {
+    stageFrameTimer = setTimeout(() => {
+      stageFrameTimer = 0;
+      if (!document.hidden) stageFrameRaf = requestAnimationFrame(frame);
+    }, delayMs);
+  } else {
+    stageFrameRaf = requestAnimationFrame(frame);
+  }
+}
+function markDirty() {
+  dirty = true;
+  if (stageFrameTimer) { clearTimeout(stageFrameTimer); stageFrameTimer = 0; }
+  scheduleStageFrame(0);
+}
 /** 当前是否处于播放中（时钟在走），用于判断需要连续重绘 */
 function playingNow() {
   try {
@@ -1470,28 +1495,39 @@ function playingNow() {
 }
 
 function frame() {
+  stageFrameRaf = 0;
+  if (document.hidden) return;
   const nowPf = performance.now();
   sampleStagePerf(nowPf);
   reportStageLean(false);
   // 防卡顿（仅首页预览）：限到 ~30fps 渲染并隐藏非歌词功能；大屏不降级
-  if (stageEmbed && (lagEcoStage || leanMode) && nowPf - lastEcoFrameAt < 30) { requestAnimationFrame(frame); return; }
+  if (stageEmbed && (lagEcoStage || leanMode) && nowPf - lastEcoFrameAt < 30) {
+    scheduleStageFrame(Math.max(1, 30 - (nowPf - lastEcoFrameAt)));
+    return;
+  }
   lastEcoFrameAt = nowPf;
   const t = clock.step(nowPf);
   const b = settings.background;
   const videoBg = !leanMode && b && b.enabled && b.items.some(x => x.kind === 'video');
   const movingGradient = !leanMode && settings.gradient && settings.gradient.enabled && settings.gradient.sweep === 'follow';
   const streamMoving = !!(streamMode && streamMode.enabled);
-  // 只要画面里还有动态内容（视频/动效/叠加层）就每帧重绘；静态画面才靠 dirty 省电。
-  // 之前用 Math.abs(t - lastT) > 0.5 当兜底，实际 t 是毫秒，等于每帧都画，
-  // 但和 videoBg 判定并存时会因 dirty 抖动产生跳帧感 —— 这里显式统一。
-  const needFrame = dirty || videoBg || movingGradient || streamMoving || (!leanMode && overlayNeedsFrame()) || playingNow();
+  const overlayMoving = !leanMode && overlayNeedsFrame();
+  const playing = playingNow();
+  // 只要画面里还有动态内容（视频/动效/叠加层/正在播放）就每帧重绘；静态暂停画面靠 dirty 唤醒，
+  // 空闲时改为 220ms 检查一次，不跑 60fps 空转（状态变化由 markDirty 立即唤醒）。
+  const needFrame = dirty || videoBg || movingGradient || streamMoving || overlayMoving || playing;
   if (needFrame) {
     draw(t);
     lastT = t;
     dirty = false;
   }
-  requestAnimationFrame(frame);
+  const continuous = !!(videoBg || movingGradient || streamMoving || overlayMoving || playing);
+  if (continuous) scheduleStageFrame(0);
+  else scheduleStageFrame(220);
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) markDirty();
+});
 
 /* ---------- 连接状态 ---------- */
 
@@ -1535,7 +1571,7 @@ bc.onmessage = e => {
       applyTicker();
       $('waiting').hidden = true;
       setStatus(true, state.playing, '');
-      dirty = true;
+      markDirty();
     } else if (serverTrackActive()) {
       // 编辑页清空本地预览时，若服务端仍绑定着大屏曲目，则恢复服务端曲目，避免误清屏
       bcPreviewActive = false;
@@ -1550,20 +1586,20 @@ bc.onmessage = e => {
       applyTicker();
       $('waiting').hidden = false;
       setStatus(false, state.playing);
-      dirty = true;
+      markDirty();
     }
   } else if (m.type === 'state') {
     // 现场播放中，编辑页常驻广播的 paused 状态不能把大屏时钟改成暂停
     if (!canAcceptBcState(m)) return;
     applyState(m);
     setStatus(connected || !!timeline, state.playing);
-    dirty = true;
+    markDirty();
   } else if (m.type === 'stream' && m.streamMode) {
     streamMode = window.FanyuStreamEngine ? window.FanyuStreamEngine.sanitizeState(m.streamMode) : m.streamMode;
     applyStreamStageClasses();
     resize();
     applyTicker(); applyQr(); applyLogo();
-    dirty = true;
+    markDirty();
   } else if (m.type === 'style' && m.settings) {
     settings = StageStyle.normalizeSettings(m.settings);
     applySettings();
@@ -1571,7 +1607,7 @@ bc.onmessage = e => {
     RenderCore.clearMeasureCache();
     if (typeof syncPanel === 'function') syncPanel();
     if (typeof paintStageSwitches === 'function') paintStageSwitches();
-    dirty = true;
+    markDirty();
   } else if (m.type === 'control') {
     if (typeof m.blackout === 'boolean') {
       settings.blackout = m.blackout;
@@ -1581,18 +1617,18 @@ bc.onmessage = e => {
     if (typeof m.brightness === 'number') {
       currentBrightness = Math.max(0, Math.min(100, m.brightness));
       syncQuickControls();
-      dirty = true;
+      markDirty();
     }
     if (m.screenMode === 'contain' || m.screenMode === 'cover') {
       screenMode = m.screenMode;
       try { localStorage.setItem('lyriclab.stage.screenMode', screenMode); } catch {}
       resize();
       applyQr(); applyLogo();
-      dirty = true;
+      markDirty();
     }
-    if (typeof m.offsetMs === 'number') { lyricOffsetMs = m.offsetMs; dirty = true; }
-    if (typeof m.lagEco === 'boolean') { if (stageEmbed) { lagEcoStage = m.lagEco; updateLeanMode(); dirty = true; } }
-    if (typeof m.autoLean === 'boolean') { if (stageEmbed) { remoteAutoLean = m.autoLean; updateLeanMode(); dirty = true; } }
+    if (typeof m.offsetMs === 'number') { lyricOffsetMs = m.offsetMs; markDirty(); }
+    if (typeof m.lagEco === 'boolean') { if (stageEmbed) { lagEcoStage = m.lagEco; updateLeanMode(); markDirty(); } }
+    if (typeof m.autoLean === 'boolean') { if (stageEmbed) { remoteAutoLean = m.autoLean; updateLeanMode(); markDirty(); } }
     if (m.resetAuto && stageEmbed) {
       localAutoLean = false;
       localAutoReason = '';
@@ -1600,17 +1636,17 @@ bc.onmessage = e => {
       if (leanMode && !lagEcoStage && !remoteAutoLean) updateLeanMode();
       reportStageLean(true);
     }
-    dirty = true;
+    markDirty();
   } else if (m.type === 'welcome') {
     overlayWelcome = { show: !!m.show, text: m.text || '', settings: m.settings || null, startedAt: Number(m.startedAt) || 0, repeat: !!m.repeat };
     if (Number(m.updatedAt) > lastScreenUpdatedAt) lastScreenUpdatedAt = Number(m.updatedAt) || 0;
     const box = $('welcomeOverlay'); if (box) box.hidden = true;
     applyTicker();
-    dirty = true;
+    markDirty();
   } else if (m.type === 'blessing') {
     overlayBlessing = m.blessing || null;
     if (Number(m.updatedAt) > lastScreenUpdatedAt) lastScreenUpdatedAt = Number(m.updatedAt) || 0;
-    dirty = true;
+    markDirty();
   } else if (m.type === 'dj-show') {
     setDjShow(!!m.on);
   } else if (m.type === 'scheme-applied') {
@@ -1957,7 +1993,7 @@ async function applyScreenTrackFromServer(tr, force) {
       const waiting = $('waiting');
       if (waiting) waiting.hidden = false;
       setStatus(false, false);
-      dirty = true;
+      markDirty();
     }
     return;
   }
@@ -2000,7 +2036,7 @@ async function applyScreenTrackFromServer(tr, force) {
     const waiting = $('waiting');
     if (waiting) waiting.hidden = true;
     setStatus(true, state.playing, '');
-    dirty = true;
+    markDirty();
   }
 }
 
@@ -2025,7 +2061,7 @@ function applyScreen(s) {
   if (typeof s.brightness === 'number') {
     currentBrightness = Math.max(0, Math.min(100, s.brightness));
     syncQuickControls();
-    dirty = true;
+    markDirty();
   }
   const wall = $('blessingWall'), list = $('bwList');
   if (wall && list) {
@@ -2043,7 +2079,7 @@ function applyScreen(s) {
   const sig = screenSignature(s);
   if (sig !== applyScreen.lastSig) {
     applyScreen.lastSig = sig;
-    dirty = true;
+    markDirty();
   }
 }
 
@@ -2067,9 +2103,9 @@ function screenSignature(s) {
 
 let playheadSyncing = false;
 async function syncLivePlayhead() {
-  // SSE 暂停后服务端不会继续推送不变的 live 状态；超过 2 秒没有新的 live 事件时，
-  // 即使 SSE 连接仍在线，也用 /api/live 低频校准一次，避免暂停态丢失或预览广播反超。
-  const liveEventFresh = lastLiveEventAt > 0 && (Date.now() - lastLiveEventAt) <= 2000;
+  // SSE 暂停后服务端不会继续推送变化的 live 状态；服务端空闲时约 2.5s 发一次 live 心跳，
+  // 超过 7s 没有 live 事件才用 /api/live 低频校准一次，避免空闲态每 1s 轮询。
+  const liveEventFresh = lastLiveEventAt > 0 && (Date.now() - lastLiveEventAt) <= 7000;
   if ((sseOk && liveEventFresh) || playheadSyncing || document.hidden) return;
   playheadSyncing = true;
   try {
@@ -2093,7 +2129,7 @@ async function syncLivePlayhead() {
     if (shown && live && !matched) {
       applyState({ playing: false, currentTimeMs: nowMs(), rate: 1 });
       setStatus(true, false, '已连接 · 切歌同步中');
-      dirty = true;
+      markDirty();
       return;
     }
     const ph = window.LivePlayhead && LivePlayhead.resolveLivePlayhead
@@ -2115,7 +2151,7 @@ async function syncLivePlayhead() {
     setStatus(true, playing, clockStale
       ? '已连接 · 同步暂缓，正在重新读取 rekordbox'
       : (playing ? '' : undefined));
-    dirty = true;
+    markDirty();
   } catch {} finally {
     playheadSyncing = false;
   }
@@ -2254,7 +2290,7 @@ async function applyLqEdit() {
     const data = await r.json().catch(() => ({}));
     if (!r.ok || !data.ok) throw new Error(data.error || '改词失败');
     timeline = data.timeline;
-    dirty = true;
+    markDirty();
     selectLq(Math.min(lqIndex, timeline.segments.length - 1));
     $('lqStatus').textContent = '已应用到大屏；' + (projectId ? '可继续保存到工程。' : '当前没有工程，未写回文件。');
     bc.postMessage({ type: 'lyric-edit', timeline, title, audioId, projectId });
@@ -2328,7 +2364,7 @@ function toggleFullscreen() {
 document.addEventListener('fullscreenchange', () => {
   $('btnFull').textContent = document.fullscreenElement ? '⛶ 退出全屏' : '⛶ 全屏';
   $('btnFull').classList.toggle('on', !!document.fullscreenElement);
-  dirty = true;
+  markDirty();
 });
 
 /* ---------- 样式面板 ---------- */
@@ -2600,7 +2636,7 @@ function bindPanel() {
   const set = (patch, rerenderAfter) => {
     Object.assign(settings, StageStyle.normalizeSettings({ ...settings, ...patch }));
     applySettings(); saveSettings();
-    if (rerenderAfter) dirty = true;
+    if (rerenderAfter) markDirty();
   };
   const setTicker = patch => {
     settings.ticker = StageStyle.normalizeTicker({ ...settings.ticker, ...patch });
@@ -2657,7 +2693,7 @@ function bindPanel() {
   $('stVariant').addEventListener('change', async e => {
     set({ variant: e.target.value });
     await ensureConverter(e.target.value);
-    dirty = true;
+    markDirty();
   });
   $('stHoldTail').addEventListener('change', e => set({ holdTail: e.target.checked }, true));
   $('stCountdown').addEventListener('change', e => set({ countdown: e.target.checked }, true));
@@ -2809,7 +2845,7 @@ function bindPanel() {
   $('stPortraitOn').addEventListener('change', e => {
     setPortrait({ enabled: e.target.checked });
     resize();
-    dirty = true;
+    markDirty();
   });
   $('stPortraitCaption').addEventListener('change', e => setPortrait({ caption: e.target.value }));
   $('stPortraitSafe').addEventListener('change', e => { setPortrait({ safe: e.target.checked }); resize(); });
@@ -2954,10 +2990,10 @@ function bindPanel() {
     if (!item.settings.background) settings.background = keepBg;
     if (typeof item.brightness === 'number') {
       currentBrightness = Math.max(0, Math.min(100, item.brightness));
-      dirty = true;
+      markDirty();
       pushScreen({ brightness: currentBrightness });
     }
-    applySettings(); saveSettings(); syncPanel(); dirty = true;
+    applySettings(); saveSettings(); syncPanel(); markDirty();
     setPresetStatus('已切到方案「' + item.name + '」');
   });
 
@@ -2978,7 +3014,7 @@ function bindPanel() {
       portrait: settings.portrait, ticker: settings.ticker,
       qr: settings.qr, logo: settings.logo
     });
-    applySettings(); saveSettings(); syncPanel(); dirty = true;
+    applySettings(); saveSettings(); syncPanel(); markDirty();
     setPresetStatus('歌词样式已恢复默认');
   });
 }
@@ -2989,7 +3025,7 @@ function toggleStylePanel(force) {
   panel.hidden = !show;
   $('btnStyle').classList.toggle('on', show);
   if (show) { wakeControls(); syncPanel(); }
-  dirty = true;
+  markDirty();
 }
 
 $('btnStyle').addEventListener('click', () => toggleStylePanel());
@@ -3086,7 +3122,7 @@ let quickBrightnessPushTimer = null;
 function setStageBrightnessFromQuick(n) {
   currentBrightness = Math.max(20, Math.min(100, Number(n) || 100));
   syncQuickControls();
-  dirty = true;
+  markDirty();
   clearTimeout(quickBrightnessPushTimer);
   quickBrightnessPushTimer = setTimeout(() => {
     pushScreen({ brightness: currentBrightness });
@@ -3325,7 +3361,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'b') { e.preventDefault(); settings.blackout = !settings.blackout; applySettings(); saveSettings(); }
   else if (k === 'h') { e.preventDefault(); settings.hideLyrics = !settings.hideLyrics; applySettings(); saveSettings(); }
   else if (k === 's') { e.preventDefault(); toggleStylePanel(); }
-  else if (k === 'm') { e.preventDefault(); document.body.classList.toggle('controls-locked'); dirty = true; }
+  else if (k === 'm') { e.preventDefault(); document.body.classList.toggle('controls-locked'); markDirty(); }
   else if (k === 'l') { e.preventDefault(); openLyricQuick(); }
   else if (k === '+' || k === '=') { settings.fontSize = Math.min(12, settings.fontSize + 0.5); applySettings(); saveSettings(); syncPanel(); }
   else if (k === '-') { settings.fontSize = Math.max(2, settings.fontSize - 0.5); applySettings(); saveSettings(); syncPanel(); }
@@ -3404,8 +3440,7 @@ syncControlSwitches();
 ensureConverter(settings.variant).finally(() => {
   $('waiting').hidden = !!timeline;
   setStatus(false);
-  dirty = true;
-  requestAnimationFrame(frame);
+  markDirty();
 });
 
 if (document.fonts && document.fonts.load) {
@@ -3415,17 +3450,17 @@ if (document.fonts && document.fonts.load) {
     document.fonts.load('100px "Anton"', 'Screen Test 123')
   ]).catch(() => {}).then(() => {
     RenderCore.clearMeasureCache();
-    dirty = true;
+    markDirty();
   });
 }
 if (document.fonts && document.fonts.ready) {
   document.fonts.ready.then(() => {
     RenderCore.clearMeasureCache();   // 字体加载前量过的宽度不能复用
-    dirty = true;
+    markDirty();
   });
 }
 
-window.addEventListener('resize', () => { dirty = true; applyTicker(); });
+window.addEventListener('resize', () => { markDirty(); applyTicker(); });
 
 // 其他窗口改了同一份设置（比如从调试页）时即时同步
 window.addEventListener('storage', e => {
@@ -3440,7 +3475,7 @@ window.addEventListener('storage', e => {
     lastBgKey = '';
     warmupVideoUrl = '';
     warmupVideoReady = false;
-    dirty = true;
+    markDirty();
     return;
   }
   if (e.key === 'yinshu.live.style.v1') {
@@ -3448,13 +3483,13 @@ window.addEventListener('storage', e => {
     applyStreamStageClasses();
     resize();
     applyTicker(); applyQr(); applyLogo();
-    dirty = true;
+    markDirty();
     return;
   }
   if (e.key !== STORE_KEY) return;
   settings = loadSettings();
   applySettings();
   syncPanel();
-  dirty = true;
+  markDirty();
 });
 

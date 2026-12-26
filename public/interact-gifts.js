@@ -128,7 +128,7 @@
       if (price === '' || Number(price) < MIN_PRICE) price = MIN_PRICE;
       return '<div class="giSelectedRow" data-gi-row="' + esc(g.id) + '">' +
         '<span class="giOrder">' + (i + 1) + '</span>' +
-        '<img src="' + esc(g.thumbUrl) + '" alt="" />' +
+        '<img src="' + esc(g.thumbUrl) + '" alt="" loading="lazy" decoding="async" />' +
         '<b>' + esc(g.name) + '</b>' +
         '<label class="giPriceLabel" title="观众送这款礼物的价格（最低 1 元）">' + esc(cur) +
           '<input type="number" min="1" step="1" data-gi-price="' + esc(g.id) + '" value="' + esc(price) + '" placeholder="1" />' +
@@ -260,7 +260,7 @@
     box.innerHTML = giftQueue.map(function (g, i) {
       return '<div class="giQueueRow' + (i === 0 ? ' is-head' : '') + '">' +
         '<span class="giQueueIdx">' + (i === 0 ? '待播' : i + 1) + '</span>' +
-        '<img src="' + esc(g.thumbUrl || ('/gifts/' + g.giftId + '.png')) + '" alt="" />' +
+        '<img src="' + esc(g.thumbUrl || ('/gifts/' + g.giftId + '.png')) + '" alt="" loading="lazy" decoding="async" />' +
         '<div class="giQueueMeta"><b>' + esc(g.sender || '现场观众') + ' <i>送出</i> ' + esc(g.giftName || g.giftId) + (g.count > 1 ? ' ×' + g.count : '') + '</b>' +
         '<span>' + (g.message ? '“' + esc(g.message) + '” · ' : '') + fmtTime(g.at) + '</span></div>' +
         '<button type="button" class="danger" data-gi-qremove="' + esc(g.id) + '">移除</button></div>';
@@ -769,9 +769,8 @@
     var interactTick = 0;
     setInterval(function () {
       if (document.hidden) return;
-      interactTick++;
-      var visible = interactTabVisible();
-      if (!visible && (interactTick % 4) !== 0) return; // 不可见时每 4 拍(≈20s)才刷一次
+      // 礼物/点歌页签不可见时不再后台轮询；SSE gifts 事件仍会触发 reloadState 即时刷新
+      if (!interactTabVisible()) return;
       loadState();
     }, 5000);
     // 切到该页签时立即刷新一次
@@ -790,6 +789,7 @@
   });
   window.YinshuInteractGifts = {
     reloadPricing: function () { return loadPricing().then(function () { loadQr(); }); },
+    reloadState: function () { return loadState(); },
     reloadAll: function () { return loadCatalog().then(function () { loadPricing(); loadQr(); loadSongbook(true); loadState(); loadIncome(); }); }
   };
 

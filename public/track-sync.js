@@ -1257,7 +1257,13 @@
       try { window.YinshuTrackBridge.refreshLive(); } catch {}
     }
   }, 600);
-  setInterval(() => { if (!document.hidden) refresh({ silent: true }); }, 1500);
+  // SSE 推送正常时完全事件驱动（切歌 / 大屏 / 识别完成都会触发刷新）；仅在 SSE 不可用时做 1.5s 兜底轮询。
+  setInterval(() => {
+    if (document.hidden) return;
+    if (window.__yinshuSseHealthy && window.__yinshuSseHealthy()) return;
+    refresh({ silent: true });
+  }, 1500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh({ silent: true }); });
 
   window.TrackSync = {
     refresh,
