@@ -88,7 +88,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const TMP = path.join(config.DATA_DIR, 'tmp');
 fs.mkdirSync(TMP, { recursive: true });
 
-/* ── 客服信息（微信 / 邮箱 / 二维码），可在「在线客服」页面自行设置 ── */
+/* ── 客服信息（微信 / 邮箱 / 二维码）：由管理员统一配置，客户端只读 ── */
 const SUPPORT_FILE = path.join(config.DATA_DIR, 'support-info.json');
 const SUPPORT_QR_FILE = path.join(config.DATA_DIR, 'support-qr.png');
 const DEFAULT_SUPPORT = {
@@ -107,22 +107,6 @@ function readSupportInfo() {
     return out;
   } catch { return { ...DEFAULT_SUPPORT }; }
 }
-function writeSupportInfo(patch) {  const cur = readSupportInfo();
-  const next = { ...cur };
-  for (const k of ['name', 'wechat', 'email', 'phone', 'hours', 'note']) {
-    if (patch && typeof patch[k] === 'string') next[k] = patch[k].trim().slice(0, 160);
-  }
-  if (patch && typeof patch.qr === 'string') {
-    if (!patch.qr) next.qr = '';
-    else if (/^data:image\/(png|jpe?g|webp);base64,/i.test(patch.qr) && patch.qr.length < 900 * 1024) next.qr = patch.qr;
-    else throw new Error('二维码图片格式不支持（请用 PNG/JPG，且小于 600KB）');
-  }
-  const tmp = SUPPORT_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, SUPPORT_FILE);
-  return next;
-}
-
 /* ── 中控热键配置（本地持久化，支持默认 / rekordbox 风格 / 自定义） ── */
 const HOTKEYS_FILE = path.join(config.DATA_DIR, 'control-hotkeys.json');
 function readHotkeysConfig() {
@@ -5527,13 +5511,7 @@ async function handle(req, res, settings) {
   }
 
   if (req.method === 'POST' && p === '/api/support') {
-    try {
-      const body = JSON.parse((await readBody(req, 2 * 1024 * 1024)).toString('utf8') || '{}');
-      const next = writeSupportInfo(body);
-      return json(res, 200, { ok: true, support: next });
-    } catch (e) {
-      return json(res, 400, { ok: false, error: e.message });
-    }
+    return json(res, 403, { ok: false, error: '客服信息由管理员统一配置，客户端不支持修改' });
   }
 
   /* ── 礼物 / 点歌定价 ── */

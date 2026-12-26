@@ -62,6 +62,7 @@
     <div class="spContactGrid">
       <section class="pageCard">
         <h2>客服联系方式</h2>
+        <p class="pageHint" style="margin:0 0 10px">客服信息由管理员统一配置，客户端仅支持查看与复制，不支持修改。</p>
         <div class="spContactGrid" style="grid-template-columns:1fr 1fr">
           <div class="spContactCard"><span class="k">客服微信</span><span class="v" id="supWechat">读取中…</span><button class="btn sm" type="button" data-copy="supWechat">复制微信号</button></div>
           <div class="spContactCard"><span class="k">客服邮箱</span><span class="v" id="supEmail">读取中…</span><button class="btn sm" type="button" data-copy="supEmail">复制邮箱</button></div>
@@ -72,34 +73,6 @@
           <div id="supQrBox" hidden style="text-align:center">
             <img id="supQrImg" alt="客服二维码" width="132" height="132" style="border-radius:12px;background:#fff;padding:6px" />
             <div style="font-size:12px;color:var(--text-2,#8fa0b8);margin-top:6px">扫码添加客服</div>
-          </div>
-          <div style="flex:1;min-width:260px">
-            <button class="btn sm" type="button" id="supEditToggle">编辑客服信息</button>
-            <div id="supEditBox" hidden style="margin-top:10px;display:grid;gap:8px;max-width:420px">
-              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服微信
-                <input id="supInWechat" type="text" maxlength="60" placeholder="例如 yinshu-dj" style="width:100%;margin-top:4px" />
-              </label>
-              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服邮箱
-                <input id="supInEmail" type="text" maxlength="120" placeholder="例如 support@example.com" style="width:100%;margin-top:4px" />
-              </label>
-              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服电话（选填）
-                <input id="supInPhone" type="text" maxlength="40" placeholder="选填" style="width:100%;margin-top:4px" />
-              </label>
-              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">服务时间
-                <input id="supInHours" type="text" maxlength="60" placeholder="例如 每天 10:00–23:00" style="width:100%;margin-top:4px" />
-              </label>
-              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">联系提示
-                <input id="supInNote" type="text" maxlength="160" placeholder="例如 请附上诊断包与问题截图" style="width:100%;margin-top:4px" />
-              </label>
-              <label style="font-size:12px;color:var(--text-2,#8fa0b8)">客服二维码（PNG/JPG，≤600KB）
-                <input id="supInQr" type="file" accept="image/png,image/jpeg,image/webp" style="width:100%;margin-top:4px" />
-              </label>
-              <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
-                <button class="btn primary sm" type="button" id="supSave">保存</button>
-                <button class="btn sm" type="button" id="supClearQr">移除二维码</button>
-                <span id="supMsg" style="font-size:12px;color:var(--text-2,#8fa0b8)"></span>
-              </div>
-            </div>
           </div>
         </div>
       </section>
@@ -149,11 +122,6 @@
       if ($('supEmail')) $('supEmail').textContent = s.email || 'support@yinshu.local';
       if ($('supHours')) $('supHours').textContent = s.hours || '每天 10:00–23:00';
       if ($('supNote')) $('supNote').textContent = s.note || '请附上诊断包与问题截图，便于快速定位';
-      if ($('supInWechat')) $('supInWechat').value = s.wechat || '';
-      if ($('supInEmail')) $('supInEmail').value = s.email || '';
-      if ($('supInPhone')) $('supInPhone').value = s.phone || '';
-      if ($('supInHours')) $('supInHours').value = s.hours || '';
-      if ($('supInNote')) $('supInNote').value = s.note || '';
       var box = $('supQrBox'), img = $('supQrImg');
       if (box && img) {
         if (s.qr) { img.src = s.qr; box.hidden = false; }
@@ -166,53 +134,6 @@
       if ($('supNote')) $('supNote').textContent = '请附上诊断包与问题截图，便于快速定位';
     }
   }
-  function readFileDataUrl(file){
-    return new Promise(function(resolve, reject){
-      var fr = new FileReader();
-      fr.onload = function(){ resolve(String(fr.result || '')); };
-      fr.onerror = function(){ reject(new Error('读取图片失败')); };
-      fr.readAsDataURL(file);
-    });
-  }
-  async function save(){
-    var msg = $('supMsg');
-    var payload = {
-      wechat: ($('supInWechat') && $('supInWechat').value || '').trim(),
-      email: (($('supInEmail') && $('supInEmail').value) || '').trim(),
-      phone: (($('supInPhone') && $('supInPhone').value) || '').trim(),
-      hours: (($('supInHours') && $('supInHours').value) || '').trim(),
-      note: (($('supInNote') && $('supInNote').value) || '').trim()
-    };
-    try {
-      var f = $('supInQr') && $('supInQr').files && $('supInQr').files[0];
-      if (f) {
-        if (f.size > 600 * 1024) throw new Error('二维码图片请小于 600KB');
-        payload.qr = await readFileDataUrl(f);
-      }
-      if (msg) msg.textContent = '保存中…';
-      var r = await fetch('/api/support', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-      }).then(function(x){ return x.json(); });
-      if (!r.ok) throw new Error(r.error || '保存失败');
-      if (msg) msg.textContent = '已保存';
-      if (f && $('supInQr')) $('supInQr').value = '';
-      await load();
-      SP.toast('客服信息已保存');
-    } catch(e) {
-      if (msg) msg.textContent = e.message || '保存失败';
-      SP.toast(e.message || '保存失败');
-    }
-  }
-  async function clearQr(){
-    try {
-      var r = await fetch('/api/support', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qr: '' })
-      }).then(function(x){ return x.json(); });
-      if (!r.ok) throw new Error(r.error || '操作失败');
-      await load();
-      SP.toast('已移除客服二维码');
-    } catch(e) { SP.toast(e.message || '操作失败'); }
-  }
   document.addEventListener('DOMContentLoaded', function(){
     document.addEventListener('click', function(e){
       var btn = e.target.closest('[data-copy]');
@@ -224,13 +145,6 @@
         navigator.clipboard.writeText(text).then(function(){ SP.toast('已复制：' + text); }).catch(function(){ SP.toast('复制失败，请手动选择复制'); });
       } else { SP.toast('请手动复制：' + text); }
     });
-    var toggle = $('supEditToggle'), box = $('supEditBox');
-    if (toggle && box) toggle.addEventListener('click', function(){
-      box.hidden = !box.hidden;
-      toggle.textContent = box.hidden ? '编辑客服信息' : '收起编辑';
-    });
-    if ($('supSave')) $('supSave').addEventListener('click', save);
-    if ($('supClearQr')) $('supClearQr').addEventListener('click', clearQr);
     load();
   });
 })();
