@@ -6,9 +6,38 @@
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
+function readPerfProfile() {
+  const fallback = { tier: 'a', dprCap: 2, maxCanvasSide: 0, defaultMaterialQuality: 'original', preloadNextBgVideo: true, bgVideoPreload: 'auto' };
+  try {
+    const prefix = '--yinshu-perf=';
+    const arg = process.argv.find((item) => typeof item === 'string' && item.startsWith(prefix));
+    if (!arg) return fallback;
+    const parsed = JSON.parse(decodeURIComponent(arg.slice(prefix.length)));
+    return parsed && typeof parsed === 'object' ? { ...fallback, ...parsed } : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+const PERF_PROFILE = Object.freeze(readPerfProfile());
+function applyPerfTierAttr() {
+  try {
+    const root = document.documentElement;
+    if (!root) return false;
+    const tier = String(PERF_PROFILE.tier || 'a').toLowerCase();
+    root.setAttribute('data-perf-tier', tier);
+    root.classList.add('perf-tier-' + tier);
+    return true;
+  } catch (e) { return false; }
+}
+if (!applyPerfTierAttr()) {
+  try { document.addEventListener('DOMContentLoaded', applyPerfTierAttr, { once: true }); } catch (e) {}
+}
+
 contextBridge.exposeInMainWorld('yinshuNative', {
   isElectron: true,
   platform: process.platform,
+  perf: PERF_PROFILE,
   pickFile: (options) => ipcRenderer.invoke('yinshu:dialog:open', { ...(options || {}), mode: 'file' }),
   pickFolder: (options) => ipcRenderer.invoke('yinshu:dialog:open', { ...(options || {}), mode: 'folder' }),
   update: {

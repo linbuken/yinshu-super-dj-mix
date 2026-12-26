@@ -1,0 +1,17 @@
+/*
+ * 性能档位样式（由 preload 写入 html[data-perf-tier]）
+ * A：默认，全部视觉效果保留
+ * B：老 Intel Mac / 低内存，关闭毛玻璃背景模糊，保留 GPU 合成与全部布局
+ * C：更低内存 / 更老 CPU，在 B 基础上关闭大面积 CSS 滤镜
+ * 说明：这里只降合成开销，不隐藏任何功能、不改布局结构、不关闭硬件加速。
+ */
+html[data-perf-tier="b"] *,
+html[data-perf-tier="c"] * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-perf-tier="c"] .previewBg,
+html[data-perf-tier="c"] .photoImg {
+  filter: none !important;
+}

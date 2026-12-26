@@ -1,6 +1,11 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
+function homePerf() {
+  const perf = window.yinshuNative && window.yinshuNative.perf;
+  if (perf && typeof perf === 'object') return perf;
+  return { tier: 'a', dprCap: 2, maxCanvasSide: 0, defaultMaterialQuality: 'original', preloadNextBgVideo: true, bgVideoPreload: 'auto' };
+}
 
 let stageBC = null;
 try { stageBC = new BroadcastChannel('lyriclab-stage'); } catch {}
@@ -591,12 +596,16 @@ function materialQualityMap() {
   } catch { return {}; }
 }
 function materialQualityFor(id) {
-  return materialQualityMap()[String(id || '')] === '1080' ? '1080' : 'original';
+  const map = materialQualityMap();
+  const explicit = map[String(id || '')];
+  if (explicit === '1080') return '1080';
+  if (explicit === 'original') return 'original';
+  return homePerf().defaultMaterialQuality === '1080' ? '1080' : 'original';
 }
 function setMaterialQualityPreference(id, mode) {
   const map = materialQualityMap();
-  if (mode === '1080') map[String(id)] = '1080';
-  else delete map[String(id)];
+  // 显式保存 'original'，否则在默认 1080p 的老 Mac 档位上无法切回原画
+  map[String(id)] = mode === '1080' ? '1080' : 'original';
   try { localStorage.setItem(MATERIAL_QUALITY_KEY, JSON.stringify(map)); } catch {}
 }
 function materialFileUrl(mOrId, inline = true) {
@@ -7630,8 +7639,25 @@ setInterval(() => {
     __homeSseReconnect(500);
   }
 }, 3000);
+let homeHiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) {
+    homeHiddenAt = performance.now();
+    // 隐藏/最小化时立刻停止所有视频解码与预览轮询
+    try { document.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} }); } catch {}
+    if (screenQueueTimer) { clearInterval(screenQueueTimer); screenQueueTimer = null; }
+    return;
+  }
+  if (homeHiddenAt) {
+    const pausedMs = Math.max(0, performance.now() - homeHiddenAt);
+    if (screenQueueBase) screenQueueBase += pausedMs;
+    homeHiddenAt = 0;
+  }
+  screenQueueCurrentId = '';
+  try {
+    if (screenQueue && screenQueue.ids && screenQueue.ids.length) startScreenQueuePreview(false);
+  } catch {}
+  try { syncWelcomePreviewVideo(); } catch {}
   if (!__sseOk || !__sseLastAt || Date.now() - __sseLastAt > 12000) {
     try { if (__sseES) __sseES.close(); } catch {}
     connectHomeEvents();

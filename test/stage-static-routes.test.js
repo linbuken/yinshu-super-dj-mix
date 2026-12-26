@@ -34,6 +34,24 @@ function localScriptSrcs(html) {
     .filter(s => s.startsWith('/'));
 }
 
+function localStyleHrefs(html) {
+  return [...String(html).matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"/gi)]
+    .map(m => m[1])
+    .filter(s => s.startsWith('/'));
+}
+
+async function checkStyles(base, page) {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', page.replace(/^\//, '')), 'utf8');
+  const hrefs = localStyleHrefs(html);
+  for (const href of hrefs) {
+    const res = await fetch(base + href, { cache: 'no-store' });
+    assert.equal(res.status, 200, `${page} -> ${href} stylesheet should be 200, got ${res.status}`);
+    const ct = String(res.headers.get('content-type') || '');
+    assert.match(ct, /text\/css/i, `${page} -> ${href} should be served as CSS, got ${ct}`);
+  }
+  return hrefs;
+}
+
 async function checkPage(base, page) {
   // 页面本身未登录会 302 到登录页，这里直接读磁盘 HTML 提取脚本清单，再验证服务端对每个脚本的响应
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', page.replace(/^\//, '')), 'utf8');
@@ -69,6 +87,8 @@ child.stdout.on('data', async x => {
   try {
     const stageSrcs = await checkPage(base, '/stage.html');
     const liveSrcs = await checkPage(base, '/live.html');
+    await checkStyles(base, '/stage.html');
+    await checkStyles(base, '/live.html');
     const all = new Set(stageSrcs.concat(liveSrcs));
     for (const must of [
       '/stage-track-match.js',

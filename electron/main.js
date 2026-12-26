@@ -198,8 +198,49 @@ async function startLocalServer() {
   return serverPort;
 }
 
+function detectPerfProfile() {
+  const presets = {
+    a: { tier: 'a', dprCap: 2, maxCanvasSide: 0, defaultMaterialQuality: 'original', preloadNextBgVideo: true, bgVideoPreload: 'auto' },
+    b: { tier: 'b', dprCap: 1.5, maxCanvasSide: 2560, defaultMaterialQuality: '1080', preloadNextBgVideo: true, bgVideoPreload: 'auto' },
+    c: { tier: 'c', dprCap: 1, maxCanvasSide: 1920, defaultMaterialQuality: '1080', preloadNextBgVideo: false, bgVideoPreload: 'metadata' }
+  };
+  const envTier = String(process.env.YINSHU_PERF_TIER || '').trim().toLowerCase();
+  if (envTier && presets[envTier]) {
+    return { ...presets[envTier], reason: 'env:YINSHU_PERF_TIER', platform: process.platform, arch: process.arch };
+  }
+  if (process.platform !== 'darwin') {
+    return { ...presets.a, reason: 'non-darwin-default', platform: process.platform, arch: process.arch };
+  }
+  const cpuModel = String((os.cpus()[0] && os.cpus()[0].model) || '');
+  if (process.arch === 'arm64' || /apple\s*m\d/i.test(cpuModel)) {
+    return { ...presets.a, reason: 'apple-silicon', platform: process.platform, arch: process.arch, cpuModel };
+  }
+  const memGB = os.totalmem() / (1024 * 1024 * 1024);
+  const genMatch = /i[3579][- ](\d{4,5})/i.exec(cpuModel);
+  let cpuGen = 0;
+  if (genMatch) {
+    const digits = genMatch[1];
+    // 10/11 代型号以 10xx / 11xx 开头（如 1065G7、10510U、1165G7），其余取首位代数（如 7360U=7）
+    cpuGen = /^1[01]/.test(digits) ? Number(digits.slice(0, 2)) : (Number(digits[0]) || 0);
+  }
+  let tier = 'a';
+  if (memGB <= 4.5 || (cpuGen > 0 && cpuGen <= 4)) tier = 'c';
+  else if (memGB <= 8.5 || (cpuGen > 0 && cpuGen <= 7)) tier = 'b';
+  else if (!cpuGen && memGB <= 16.5) tier = 'b';
+  return {
+    ...presets[tier],
+    reason: `darwin-intel mem=${memGB.toFixed(1)}GB cpuGen=${cpuGen || 'unknown'}`,
+    platform: process.platform,
+    arch: process.arch,
+    cpuModel
+  };
+}
+
+const PERF_PROFILE = detectPerfProfile();
+const PERF_ARGS = ['--yinshu-perf=' + encodeURIComponent(JSON.stringify(PERF_PROFILE))];
+
 function createMainWindow(port) {
-  log('creating main window for port ' + port);
+  log('creating main window for port ' + port + ' perf=' + JSON.stringify(PERF_PROFILE));
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -214,7 +255,9 @@ function createMainWindow(port) {
       preload: PRELOAD,
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      backgroundThrottling: true,
+      additionalArguments: PERF_ARGS
     }
   });
   Menu.setApplicationMenu(null);
@@ -238,7 +281,8 @@ function createMainWindow(port) {
             contextIsolation: true,
             nodeIntegration: false,
             // 只有大屏窗口需要被遮挡时继续满速渲染；主窗口/普通弹窗交给 Chromium 后台节流以降低内存和 CPU
-            backgroundThrottling: isStage ? false : true
+            backgroundThrottling: isStage ? false : true,
+            additionalArguments: PERF_ARGS
           }
         }
       };

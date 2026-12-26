@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';if(window.self!==window.top)document.documentElement.classList.add('embed-mode');if(localStorage.getItem('yinshu.nav.railCollapsed.v1')==='1')document.documentElement.classList.add('rail-collapsed');}catch(e){try{document.documentElement.dataset.theme='dark';}catch(_){}}</script>
+<script>try{var t=localStorage.getItem('yinshu.theme.v2');document.documentElement.dataset.theme=t==='light'?'light':'dark';if(window.self!==window.top)document.documentElement.classList.add('embed-mode');if(localStorage.getItem('yinshu.nav.railCollapsed.v1')==='1')document.documentElement.classList.add('rail-collapsed');if(window.yinshuNative&&window.yinshuNative.perf){var pt=String(window.yinshuNative.perf.tier||'a');document.documentElement.dataset.perfTier=pt;document.documentElement.classList.add('perf-tier-'+pt);}}catch(e){try{document.documentElement.dataset.theme='dark';}catch(_){}}</script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>音术 Super DJ Mix · 现场首页</title>
@@ -14,6 +14,7 @@
 <script src="/ui.js?v=20261226a" defer></script>
   <link rel="stylesheet" href="/ui-refresh.css?v=20261226a" />
 <link rel="stylesheet" href="/live-tools.css?v=20261231d" />
+<link rel="stylesheet" href="/perf-tier.css?v=20261226a" />
 </head>
 <body>
 <div class="homeShell">

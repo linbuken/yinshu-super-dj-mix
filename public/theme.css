@@ -5,6 +5,8 @@
             主色 #7549da · 高亮边 #a78bfa · 选中底 #392b60 · 正文 #e8ecf5 · 次要 #a3b1c9
    ========================================================================== */
 
+@import url("/perf-tier.css?v=20261226a");
+
 :root,
 html[data-theme="dark"] {
   color-scheme: dark;

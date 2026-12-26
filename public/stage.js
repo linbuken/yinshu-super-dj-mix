@@ -6,6 +6,11 @@
  * 不再依赖 DOM 与 CSS 动画。编辑页通过 BroadcastChannel 同步时间轴与播放状态。
  */
 const $ = id => document.getElementById(id);
+function stagePerf() {
+  const perf = window.yinshuNative && window.yinshuNative.perf;
+  if (perf && typeof perf === 'object') return perf;
+  return { tier: 'a', dprCap: 2, maxCanvasSide: 0, defaultMaterialQuality: 'original', preloadNextBgVideo: true, bgVideoPreload: 'auto' };
+}
 const bc = new BroadcastChannel('lyriclab-stage');
 const stageInstanceId = 'stage-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
 
@@ -850,7 +855,9 @@ function applyState(m, opts) {
 
 let lastResizeKey = '';
 function resize() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const perf = stagePerf();
+  const dprCap = Math.min(2, Math.max(1, Number(perf.dprCap) || 2));
+  const dpr = Math.min(dprCap, window.devicePixelRatio || 1);
   const hostW = Math.max(1, window.innerWidth || 1280);
   const hostH = Math.max(1, window.innerHeight || 720);
   const portrait = !!(settings && settings.portrait && settings.portrait.enabled);
@@ -874,8 +881,14 @@ function resize() {
     cssW = hostW;
     cssH = hostH;
   }
-  const w = Math.max(1, Math.round(cssW * dpr));
-  const h = Math.max(1, Math.round(cssH * dpr));
+  let w = Math.max(1, Math.round(cssW * dpr));
+  let h = Math.max(1, Math.round(cssH * dpr));
+  const maxCanvasSide = Math.max(0, Number(perf.maxCanvasSide) || 0);
+  if (maxCanvasSide > 0 && Math.max(w, h) > maxCanvasSide) {
+    const scale = maxCanvasSide / Math.max(w, h);
+    w = Math.max(1, Math.round(w * scale));
+    h = Math.max(1, Math.round(h * scale));
+  }
   const sm = streamMode || {};
   const safe = $('portraitSafe');
   const safeVisible = !!(safe && portrait && settings.portrait.safe !== false);
@@ -932,8 +945,11 @@ const STAGE_MATERIAL_QUALITY_KEY = 'yinshu.material.quality.v1';
 function stageMaterialQuality(id) {
   try {
     const map = JSON.parse(localStorage.getItem(STAGE_MATERIAL_QUALITY_KEY) || '{}');
-    return map && map[String(id || '')] === '1080' ? '1080' : 'original';
-  } catch { return 'original'; }
+    const explicit = map && map[String(id || '')];
+    if (explicit === '1080') return '1080';
+    if (explicit === 'original') return 'original';
+    return stagePerf().defaultMaterialQuality === '1080' ? '1080' : 'original';
+  } catch { return stagePerf().defaultMaterialQuality === '1080' ? '1080' : 'original'; }
 }
 function stageMaterialFileUrl(id, inline = true) {
   const key = String(id || '').trim();
@@ -956,7 +972,7 @@ function ensureBgMedia(item) {
     v.muted = true;
     v.loop = true;
     v.playsInline = true;
-    v.preload = 'auto';
+    v.preload = stagePerf().bgVideoPreload === 'metadata' ? 'metadata' : 'auto';
     v.src = bgMediaUrl(item);
     // 只预载、不自动播放：由 drawBackground 决定当前该播哪一条，
     // 否则多个素材会同时解码，导致顺序轮播时掉帧抖动。
@@ -1047,7 +1063,8 @@ function drawBackground() {
   const item = items[idx];
 
   // 预载下一个素材：短暂 play 一下促使浏览器缓冲（随后立即暂停），切过去时已经 ready
-  if (n > 1) {
+  // C 档（老 Intel / 低内存）关闭预载，避免同时创建第二个视频解码器。
+  if (n > 1 && stagePerf().preloadNextBgVideo !== false) {
     try {
       const nextRec = ensureBgMedia(items[(idx + 1) % n]);
       if (nextRec && nextRec.kind === 'video' && nextRec.el && !nextRec.ready && !nextRec.el.dataset.warmed) {
@@ -1525,8 +1542,28 @@ function frame() {
   if (continuous) scheduleStageFrame(0);
   else scheduleStageFrame(220);
 }
+function pauseStageVideosForHidden() {
+  for (const id of ['stageLogoVideo', 'warmupVideo']) {
+    const v = $(id);
+    if (v) { try { v.pause(); } catch {} }
+  }
+  for (const rec of bgMedia.values()) {
+    if (rec && rec.kind === 'video' && rec.el) { try { rec.el.pause(); } catch {} }
+  }
+}
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) markDirty();
+  if (document.hidden) {
+    pauseStageVideosForHidden();
+    return;
+  }
+  try { applyLogo(); } catch {}
+  try {
+    if (overlayWelcome && overlayWelcome.show) {
+      const ws = normalizeStageWelcome(overlayWelcome);
+      if (ws.video) syncWarmupVideo(ws.video);
+    }
+  } catch {}
+  markDirty();
 });
 
 /* ---------- 连接状态 ---------- */
@@ -2175,9 +2212,10 @@ pollScreen();
 pollLiveTracks();
 connectEvents();
 // SSE 断线/暂停静默时的兜底轮询：1 秒检查一次，SSE 正常且 live 新鲜时内部会自动跳过
-setInterval(() => { pollScreen(); syncLivePlayhead(); }, 1000);
+setInterval(() => { if (document.hidden) return; pollScreen(); syncLivePlayhead(); }, 1000);
 // SSE 看门狗：服务端每 3 秒发 ping；超过 12 秒没有任何事件视为半开连接，主动重建
 setInterval(() => {
+  if (document.hidden) return;
   const now = Date.now();
   if (sseES && sseOk && sseLastEventAt && now - sseLastEventAt > 12000) {
     sseOk = false;

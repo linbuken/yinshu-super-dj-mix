@@ -10,6 +10,9 @@
  *   POST /api/config    保存模型/语言
  *   POST /api/recognize 识别（multipart 上传音频，本地 Mock）→ 返回 JSON
  */
+// 必须在其它模块 require 之前加载：macOS 下降级探针/ffmpeg/ASR 等子进程优先级
+require('./child-priority');
+
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -4811,6 +4814,9 @@ async function handle(req, res, settings) {
   }
   if (req.method === 'GET' && p === '/live-tools.css') {
     return serveStatic(res, path.join(PUBLIC, 'live-tools.css'), MIME['.css']);
+  }
+  if (req.method === 'GET' && p === '/perf-tier.css') {
+    return serveStatic(res, path.join(PUBLIC, 'perf-tier.css'), MIME['.css']);
   }
   if (req.method === 'GET' && p === '/interact-gifts.js') {
     return serveStatic(res, path.join(PUBLIC, 'interact-gifts.js'), MIME['.js']);
