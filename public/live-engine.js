@@ -2489,10 +2489,19 @@ if (typeof module === "object" && module.exports) module.exports = FanyuLyricMot
       renderMotion = { version: 1, preset: m.preset, enter: m.enter !== false, exit: m.exit !== false, enterSeconds: seconds(m.enterSeconds), exitSeconds: seconds(m.exitSeconds) };
     }
     const color = (value, fallback) => /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+    const emphasisIn = input.emphasis && typeof input.emphasis === "object" ? input.emphasis : {};
+    const emphasisWords = typeof emphasisIn.words === "string" ? emphasisIn.words.split(/[\s,，、;；|]+/).map(w => w.trim()).filter(Boolean).filter((w, i, arr) => arr.indexOf(w) === i).slice(0, 12).map(w => w.slice(0, 20)).join(",") : "";
+    const emphasis = {
+      enabled: emphasisIn.enabled === true,
+      words: emphasisWords,
+      color: color(emphasisIn.color, "#ffe24a"),
+      scale: Math.max(1, Math.min(1.6, Number.isFinite(Number(emphasisIn.scale)) ? Number(emphasisIn.scale) : 1.15)),
+      box: emphasisIn.box === true
+    };
     return { ...renderMotion ? { renderMotion } : {}, ...["top", "middle", "bottom"].includes(input.position) ? { position: input.position } : {}, minTailHold: Number.isFinite(Number(input.minTailHold)) ? Math.min(1, Math.max(0, Number(input.minTailHold))) : 0.35, previewLead: Number.isFinite(Number(input.previewLead)) ? Math.min(8, Math.max(0, Number(input.previewLead))) : 4, holdCompleted: input.holdCompleted === true, mediaEnd: Number.isFinite(input.mediaEnd) && input.mediaEnd > 0 ? input.mediaEnd : null, offsetX: Math.max(-144, Math.min(144, Number(input.offsetX) || 0)), offsetY: Math.max(-600, Math.min(60, Number(input.offsetY) || 0)), sweepMode: input.sweepMode === "follow" ? "follow" : "uniform", tailHold: Math.min(3, Math.max(0, Number.isFinite(Number(input.tailHold)) ? Number(input.tailHold) : 0.6)), enterEffect: (lyricMotion.EFFECTS.includes(input.enterEffect) ? input.enterEffect : lyricMotion.normalize(input.enterEffect)), exitEffect: (lyricMotion.EFFECTS.includes(input.exitEffect) ? input.exitEffect : lyricMotion.normalize(input.exitEffect)), fadeIn: Math.min(2, Math.max(0, Number.isFinite(Number(input.fadeIn)) ? Number(input.fadeIn) : 0.3)), fadeOut: Math.min(2, Math.max(0, Number.isFinite(Number(input.fadeOut)) ? Number(input.fadeOut) : 0.3)), base: color(input.base, "#ffffff"), fill: color(/^#123bff$/i.test(input.fill) ? "#20bfff" : input.fill, "#20bfff"), outline: color(input.outline, "#101010"), outlineWidth: Number.isFinite(Number(input.outlineWidth)) ? Math.max(0, Math.min(8, Number(input.outlineWidth))) : 3, shadow: input.shadow !== false, gradient: input.gradient === true, gradientColors: ["#b000c8", "#7051d6", "#20a8ec"].map((fallback, i) => {
       var _a;
       return color((_a = input.gradientColors) == null ? void 0 : _a[i], fallback);
-    }), size: Math.max(32, Math.min(96, Number(input.size) || 95)), font: typeof input.font === "string" && input.font.trim() && input.font.trim().length <= 60 && !/["'\\<>]/.test(input.font) ? input.font.trim() : "PingFang SC", countdown: input.countdown !== false, sweep: input.sweep !== false, title: String(input.title || "").slice(0, 100), artist: String(input.artist || "").slice(0, 100), titleCards: titleCards.normalize(input) };
+    }), size: Math.max(32, Math.min(96, Number(input.size) || 95)), font: typeof input.font === "string" && input.font.trim() && input.font.trim().length <= 60 && !/["'\\<>]/.test(input.font) ? input.font.trim() : "PingFang SC", countdown: input.countdown !== false, sweep: input.sweep !== false, title: String(input.title || "").slice(0, 100), artist: String(input.artist || "").slice(0, 100), staggerMs: Math.max(0, Math.min(80, Number.isFinite(Number(input.staggerMs)) ? Number(input.staggerMs) : 0)), charRandom: input.charRandom === true, hitMs: Math.max(100, Math.min(1000, Number.isFinite(Number(input.hitMs)) ? Number(input.hitMs) : 380)), windowMs: Math.max(100, Math.min(1000, Number.isFinite(Number(input.windowMs)) ? Number(input.windowMs) : 350)), emphasis, titleCards: titleCards.normalize(input) };
   }
   function splitLine(line, wordIndex) {
     if (!line.words || !Number.isInteger(wordIndex) || wordIndex <= 0 || wordIndex >= line.words.length) throw Error("请选择句中一个字词作为下一句开头");
@@ -3389,7 +3398,7 @@ ${width} ${height}
   else root.FanyuLiveStyle = factory(root.FanyuKaraoke);
 })(typeof globalThis !== "undefined" ? globalThis : this, function(karaoke) {
   "use strict";
-  const keys = ["font", "size", "base", "fill", "outline", "outlineWidth", "shadow", "gradient", "gradientColors", "offsetX", "offsetY", "position", "sweep", "sweepMode", "enterEffect", "exitEffect", "fadeIn", "fadeOut", "tailHold", "previewLead", "minTailHold"];
+  const keys = ["font", "size", "base", "fill", "outline", "outlineWidth", "shadow", "gradient", "gradientColors", "offsetX", "offsetY", "position", "sweep", "sweepMode", "enterEffect", "exitEffect", "fadeIn", "fadeOut", "tailHold", "previewLead", "minTailHold", "staggerMs", "charRandom", "hitMs", "windowMs", "emphasis"];
   function normalize(input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) return {};
     const safe = karaoke.style(input), result = {};
@@ -6788,7 +6797,8 @@ ${width} ${height}
     const line = win.line, id = preset.id;
     const a = settings.intensity, age = Math.max(0, time - line.start);
     const animation = karaoke.animationFrame(win, style, time);
-    const hit = (1 - Math.min(1, age / 0.38)) ** 3 * a;
+    const hitWindow = Math.max(0.08, Math.min(1.2, Number(style.hitMs) / 1000 || 0.38));
+    const hit = (1 - Math.min(1, age / hitWindow)) ** 3 * a;
     const phase = age * 0.3 * a, fill = style.fill, base = style.base;
     const font = ((_a = settings.style) == null ? void 0 : _a.font) || preset.font;
     if (typeof document !== "undefined" && !fontRequests.has(font)) {
@@ -6970,7 +6980,8 @@ ${width} ${height}
     let fxAlpha = 1, fxDX = 0, fxDY = 0;
     let textScaleX = 1, textScaleY = 1, textRot = 0, textSkewX = 0;
     if (id === "fxPulse") {
-      const h2 = (1 - Math.min(1, age / 0.42)) ** 3 * k;
+      const pulseWin = Math.max(0.1, Math.min(1.2, Number(style.hitMs) / 1000 || 0.42));
+      const h2 = (1 - Math.min(1, age / pulseWin)) ** 3 * k;
       const beat = Math.max(0, Math.cos(age * Math.PI * 4)) ** 10 * 0.45 * k;
       const p = Math.min(1, h2 + beat);
       for (const sign of [-1, 1]) {
@@ -7089,7 +7100,8 @@ ${width} ${height}
       fxAlpha = 1;
     }
     if (id === "fxColorGlitch") {
-      const g = age < 0.35 ? (1 - age / 0.35) ** 1.5 * k : 0;
+      const glitchWin = Math.max(0.08, Math.min(1.2, Number(style.windowMs) / 1000 || 0.35));
+      const g = age < glitchWin ? (1 - age / glitchWin) ** 1.5 * k : 0;
       if (g > 0) {
         const delta = 8 + g * 42;
         for (let band = 0; band < 5; band++) {
@@ -7209,10 +7221,11 @@ ${width} ${height}
       fxAlpha = 0.96 + 0.04 * Math.sin(age * 18);
     }
     if (id === "fxBarSlam") {
-      const t = Math.min(1, age / 0.4), ease = 1 - (1 - t) ** 3;
+      const slamWin = Math.max(0.1, Math.min(1.2, Number(style.hitMs) / 1000 || 0.4));
+      const t = Math.min(1, age / slamWin), ease = 1 - (1 - t) ** 3;
       const barW = Math.min(1680, width + 220), barH = halfHeight * 2 + 70;
       const fromX = -barW, toX = x - barW / 2, bx = fromX + (toX - fromX) * ease;
-      const slamT = Math.min(1, age / 0.42), slamEnv = (1 - slamT) ** 2;
+      const slamT = Math.min(1, age / (slamWin * 1.05)), slamEnv = (1 - slamT) ** 2;
       const by = y - barH / 2 + Math.sin(age * 55) * 12 * slamEnv * k;
       poly([[bx, by], [bx + barW, by], [bx + barW, by + barH], [bx, by + barH]], fill, 0.22 + 0.2 * k, 0, true);
       poly([[bx, by], [bx + barW, by], [bx + barW, by + 10], [bx, by + 10]], base, 0.55, 0, true);
@@ -7524,6 +7537,129 @@ ${width} ${height}
       if (outline && style.outlineWidth) ctx.strokeText(text, tx, ty);
       ctx.fillText(text, tx, ty);
     };
+    const emCfg = style.emphasis && style.emphasis.enabled ? style.emphasis : null;
+    const emRanges = [];
+    if (emCfg && emCfg.words) {
+      const words = String(emCfg.words).split(/[\s,，、;；|]+/).map(w => [...w.trim()].map(c => c.toLowerCase())).filter(w => w.length);
+      const chars = [...line.text].map(c => c.toLowerCase());
+      const hits = [];
+      for (const w of words) for (let i = 0; i + w.length <= chars.length; i++) {
+        let ok = true;
+        for (let k = 0; k < w.length; k++) if (chars[i + k] !== w[k]) { ok = false; break; }
+        if (ok) hits.push({ start: i, end: i + w.length, len: w.length });
+      }
+      hits.sort((a, b) => a.start - b.start || b.len - a.len);
+      let lastEnd = 0;
+      for (const h of hits) {
+        if (h.start < lastEnd) continue;
+        emRanges.push({ start: h.start, end: h.end, color: emCfg.color, scale: emCfg.scale, box: emCfg.box });
+        lastEnd = h.end;
+      }
+    }
+    const emAt = (abs) => {
+      for (const r of emRanges) if (abs >= r.start && abs < r.end) return r;
+      return null;
+    };
+    const staggerOn = Number(style.staggerMs) > 0;
+    const perCharMode = !!(staggerOn || emRanges.length);
+    let perCharActive = perCharMode;
+    if (staggerOn && !emRanges.length) {
+      const countAll = [...line.text].length;
+      const spanSec = Math.min(0.48, (Number(style.staggerMs) || 0) / 1000 * Math.max(0, countAll - 1));
+      const durSec = Math.max(0.05, Number(style.fadeIn) || 0.3);
+      if (age >= durSec + spanSec + 0.05) perCharActive = false;
+    }
+    const readableOn = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+      if (!m) return "#101010";
+      const r = parseInt(m[1].slice(0, 2), 16) / 255, g = parseInt(m[1].slice(2, 4), 16) / 255, b = parseInt(m[1].slice(4, 6), 16) / 255;
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.58 ? "#101010" : "#ffffff";
+    };
+    const charEnterFx = (name, p) => {
+      const e = 1 - (1 - Math.max(0, Math.min(1, p))) ** 3;
+      const out = { alpha: e, dx: 0, dy: 0, sx: 1, sy: 1, angle: 0 };
+      if (name === "none") out.alpha = 1;
+      else if (name === "fade") out.alpha = e;
+      else if (name === "rise") { out.alpha = e; out.dy = (1 - e) * 0.35; }
+      else if (name === "fall") { out.alpha = e; out.dy = -(1 - e) * 0.35; }
+      else if (name === "left") { out.alpha = e; out.dx = -(1 - e) * 0.8; }
+      else if (name === "right") { out.alpha = e; out.dx = (1 - e) * 0.8; }
+      else if (name === "zoom") { out.alpha = e; out.sx = out.sy = 1 - 0.25 * (1 - e); }
+      else if (name === "settle") { out.alpha = e; out.sx = out.sy = 1 + 0.3 * (1 - e); }
+      else if (name === "pop") { out.alpha = Math.min(1, p * 3); out.sx = out.sy = 1 + 0.28 * (1 - e); }
+      else if (name === "breathe") { out.alpha = e; out.sx = out.sy = 1 - 0.1 * (1 - e); }
+      else if (name === "tilt-left") { out.alpha = e; out.angle = -(1 - e) * 0.14; }
+      else if (name === "tilt-right") { out.alpha = e; out.angle = (1 - e) * 0.14; }
+      else if (name === "wipe") { out.alpha = e; out.sx = Math.max(0.04, e); }
+      else if (name === "flip-x") { out.alpha = e; out.sy = 1 - 0.7 * (1 - e); }
+      else if (name === "swing") { out.alpha = e; out.dx = Math.sin((1 - e) * Math.PI * 2) * 0.25; out.angle = Math.sin((1 - e) * Math.PI * 2) * 0.06; }
+      return out;
+    };
+    const drawRowPerChar = (row, ty, before, rw) => {
+      const chars = [...row];
+      const widths = chars.map(ch => ctx.measureText(ch).width);
+      let cursor = x - rw / 2;
+      const items = chars.map((ch, ci) => {
+        const abs = before + ci, em = emAt(abs), sc = em ? em.scale : 1;
+        const item = { ch, cw: widths[ci], abs, em, sc, x: cursor };
+        cursor += widths[ci] * sc;
+        return item;
+      });
+      const shift = (cursor - (x - rw / 2) - rw) / 2;
+      if (Math.abs(shift) > 0.01) for (const it of items) it.x -= shift;
+      const count = Math.max(1, [...line.text].length);
+      const span = Math.min(0.48, (Number(style.staggerMs) || 0) / 1000 * Math.max(0, count - 1));
+      const step = count > 1 ? span / (count - 1) : 0;
+      const dur = Math.max(0.05, Number(style.fadeIn) || 0.3);
+      for (const it of items) {
+        let p = 1;
+        if (staggerOn) {
+          const delay = style.charRandom
+            ? hash((it.abs + 1) * 12.9898 + (it.ch.codePointAt(0) || 65) * 0.317) * span
+            : Math.min(count - 1, it.abs) * step;
+          p = Math.max(0, Math.min(1, (age - delay) / dur));
+        }
+        const ctr = charEnterFx(style.enterEffect || "fade", p);
+        if (ctr.alpha <= 0.001) continue;
+        const cx = it.x + it.cw * it.sc / 2 + ctr.dx * fitted;
+        const cy = ty + ctr.dy * fitted;
+        const emColor = it.em ? (it.em.box ? readableOn(it.em.color) : it.em.color) : null;
+        ctx.save();
+        ctx.globalAlpha *= ctr.alpha;
+        ctx.translate(cx, cy);
+        if (ctr.angle) ctx.rotate(ctr.angle);
+        ctx.scale(ctr.sx * it.sc, ctr.sy * it.sc);
+        ctx.font = `700 ${fitted}px "${font}"`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        const paintChar = (color, outline = true) => {
+          ctx.fillStyle = color;
+          if (outline && style.outlineWidth) { ctx.strokeStyle = style.outline; ctx.lineWidth = style.outlineWidth * 2; ctx.strokeText(it.ch, -it.cw / 2, 0); }
+          ctx.fillText(it.ch, -it.cw / 2, 0);
+        };
+        if (it.em && it.em.box) {
+          ctx.fillStyle = it.em.color;
+          ctx.fillRect(-it.cw / 2 - fitted * 0.06, -fitted * 0.56, it.cw + fitted * 0.12, fitted * 1.12);
+        }
+        if (emColor) paintChar(emColor, true);
+        else {
+          paintChar(base, true);
+          if (style.sweep) {
+            const gp = glyphProgress(line, time, style.sweepMode, it.abs);
+            if (gp > 0) {
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(-it.cw / 2, -fitted, it.cw * gp + 0.5, fitted * 2);
+              ctx.clip();
+              paintChar(sweepFill, false);
+              ctx.restore();
+            }
+          }
+        }
+        ctx.restore();
+        boxes.push({ x: cx - it.cw * it.sc / 2, y: ty - fitted / 2, width: it.cw * it.sc, height: fitted, text: it.ch });
+      }
+    };
     if (vertical) {
       const split = Math.ceil(glyphs.length / 2), step = Math.min(style.size * 1.8, 720 / split);
       ctx.font = `700 ${step}px "${font}"`;
@@ -7541,7 +7677,7 @@ ${width} ${height}
         boxes.push({ x: tx - step / 2, y: ty - step / 2, width: step, height: step, text: g });
       });
     } else {
-      const foreground = (id === "fxHeatWave" || id === "fxParticleAssemble" || id === "fxStarBarrage" || id === "fxTornadoColumn") ? null : foregroundRows(ctx, rows, font, fitted, style);
+      const foreground = (perCharActive || id === "fxHeatWave" || id === "fxParticleAssemble" || id === "fxStarBarrage" || id === "fxTornadoColumn") ? null : foregroundRows(ctx, rows, font, fitted, style);
       let before = 0;
       let revealClipW = null;
       if (id === "fxLaserEtch") {
@@ -7647,8 +7783,11 @@ ${width} ${height}
           const image = foreground[index];
           ctx.drawImage(image, x - image.width / 2, ty - image.height / 2);
           ctx.restore();
+        } else if (perCharActive) {
+          ctx.font = `700 ${fitted}px "${font}"`;
+          drawRowPerChar(row, ty, before, rw);
         } else draw(row, x, ty, base);
-        if (style.sweep) for (const span of sweepSpans(ctx, line, time, style.sweepMode, row, before)) {
+        if (!perCharActive && style.sweep) for (const span of sweepSpans(ctx, line, time, style.sweepMode, row, before)) {
           ctx.save();
           ctx.shadowColor = "transparent";
           paintSpan(ctx, span, x - rw / 2, ty - fitted, ty + fitted, sweepFill, base, () => draw(row, x, ty, ctx.fillStyle, false));

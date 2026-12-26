@@ -23,6 +23,17 @@
     variant: 'off',         // off | s2t | t2s
     holdTail: true,         // 句末是否保留尾字（false = 句间淡出）
     countdown: true,        // KTV 四点倒数
+    staggerMs: 0,           // 逐字入场错峰（ms/字，0 = 整行）
+    charRandom: false,      // 逐字错峰使用稳定随机相位
+    hitMs: 380,             // 特效节拍 hit 衰减（ms）
+    windowMs: 350,          // 故障/闪字等短窗口（ms）
+    emphasis: {             // 静态关键词强调（不依赖逐字时间轴）
+      enabled: false,
+      words: '',
+      color: '#ffe24a',
+      scale: 1.15,
+      box: false
+    },
     shadow: {
       enabled: false,
       color: '#000000',
@@ -311,6 +322,11 @@
       variant: ['off', 's2t', 't2s'].includes(s.variant) ? s.variant : DEFAULTS.variant,
       holdTail: s.holdTail !== false,
       countdown: s.countdown !== false,
+      staggerMs: num(s.staggerMs, 0, 80, DEFAULTS.staggerMs),
+      charRandom: s.charRandom === true,
+      hitMs: num(s.hitMs, 100, 1000, DEFAULTS.hitMs),
+      windowMs: num(s.windowMs, 100, 1000, DEFAULTS.windowMs),
+      emphasis: normalizeEmphasis(s.emphasis),
       shadow: normalizeShadow(s.shadow),
       gradient: normalizeGradient(s.gradient),
       fadeInMs: num(s.fadeInMs, 100, 2000, DEFAULTS.fadeInMs),
@@ -332,6 +348,24 @@
       background: normalizeBackground(s.background),
       titleCard: normalizeTitleCard(s.titleCard),
       portrait: normalizePortrait(s.portrait)
+    };
+  }
+
+  function normalizeEmphasis(input) {
+    const e = input && typeof input === 'object' ? input : {};
+    const rawWords = typeof e.words === 'string' ? e.words : '';
+    const seen = new Set();
+    const words = rawWords.split(/[\s,，、;；|]+/).map(w => w.trim()).filter(w => {
+      if (!w || seen.has(w)) return false;
+      seen.add(w);
+      return true;
+    }).slice(0, 12).map(w => w.slice(0, 20));
+    return {
+      enabled: e.enabled === true,
+      words: words.join(','),
+      color: sanitizeColor(e.color, DEFAULTS.emphasis.color),
+      scale: num(e.scale, 1, 1.6, DEFAULTS.emphasis.scale),
+      box: e.box === true
     };
   }
 

@@ -160,7 +160,18 @@ function paintLiveTemplate(tMs) {
     enterEffect: STAGE_TO_LIVE_ENTER[s.enter] || 'fade', exitEffect: STAGE_TO_LIVE_EXIT[s.exit] || 'fade',
     fadeIn: Math.max(0.05, (Number(s.fadeInMs) || 300) / 1000),
     fadeOut: Math.max(0.05, (Number(s.fadeOutMs) || 300) / 1000),
-    tailHold: s.holdTail === false ? 0 : Math.max(0, (Number(s.tailHoldMs) || 600) / 1000)
+    tailHold: s.holdTail === false ? 0 : Math.max(0, (Number(s.tailHoldMs) || 600) / 1000),
+    staggerMs: Math.max(0, Math.min(80, Number(s.staggerMs) || 0)),
+    charRandom: s.charRandom === true,
+    hitMs: Math.max(100, Math.min(1000, Number(s.hitMs) || 380)),
+    windowMs: Math.max(100, Math.min(1000, Number(s.windowMs) || 350)),
+    emphasis: (s.emphasis && typeof s.emphasis === 'object') ? {
+      enabled: s.emphasis.enabled === true,
+      words: s.emphasis.words || '',
+      color: s.emphasis.color || '#ffe24a',
+      scale: Math.max(1, Math.min(1.6, Number(s.emphasis.scale) || 1.15)),
+      box: s.emphasis.box === true
+    } : { enabled: false, words: '', color: '#ffe24a', scale: 1.15, box: false }
   };
   const prefs = window.FanyuLiveEffects.settings({ effect: s.template, intensity: Math.max(0, Math.min(1, Number(s.intensity) || 0)), style: liveStyle });
   const style = window.FanyuLiveStyle.apply({ size, font: liveStyle.font }, prefs);
@@ -2587,6 +2598,18 @@ function syncPanel() {
   $('vFadeOut').textContent = Math.round(settings.fadeOutMs) + 'ms';
   $('stTailHold').value = settings.tailHoldMs;
   $('vTailHold').textContent = Math.round(settings.tailHoldMs) + 'ms';
+  $('stStagger').value = settings.staggerMs;
+  $('vStagger').textContent = Math.round(settings.staggerMs) + 'ms';
+  $('stCharRandom').checked = settings.charRandom === true;
+  $('stHitMs').value = settings.hitMs;
+  $('vHitMs').textContent = Math.round(settings.hitMs) + 'ms';
+  const em = settings.emphasis || {};
+  $('stEmphOn').checked = em.enabled === true;
+  $('stEmphWords').value = em.words || '';
+  $('stEmphColor').value = em.color || '#ffe24a';
+  $('stEmphScale').value = em.scale == null ? 1.15 : em.scale;
+  $('vEmphScale').textContent = Number(em.scale == null ? 1.15 : em.scale).toFixed(2) + '×';
+  $('stEmphBox').checked = em.box === true;
   $('stOffsetX').value = settings.offsetX;
   $('vOffsetX').textContent = Math.round(settings.offsetX) + '%';
   $('stOffsetY').value = settings.offsetY;
@@ -2772,6 +2795,24 @@ function bindPanel() {
       set({ [key]: Number(e.target.value) }, true);
     });
   });
+  $('stStagger').addEventListener('input', e => {
+    $('vStagger').textContent = e.target.value + 'ms';
+    set({ staggerMs: Number(e.target.value) }, true);
+  });
+  $('stCharRandom').addEventListener('change', e => set({ charRandom: e.target.checked }, true));
+  $('stHitMs').addEventListener('input', e => {
+    $('vHitMs').textContent = e.target.value + 'ms';
+    set({ hitMs: Number(e.target.value), windowMs: Number(e.target.value) }, true);
+  });
+  const setEmphasis = patch => set({ emphasis: { ...(settings.emphasis || {}), ...patch } }, true);
+  $('stEmphOn').addEventListener('change', e => setEmphasis({ enabled: e.target.checked }));
+  $('stEmphWords').addEventListener('input', e => setEmphasis({ words: e.target.value }));
+  $('stEmphColor').addEventListener('input', e => setEmphasis({ color: e.target.value }));
+  $('stEmphScale').addEventListener('input', e => {
+    $('vEmphScale').textContent = Number(e.target.value).toFixed(2) + '×';
+    setEmphasis({ scale: Number(e.target.value) });
+  });
+  $('stEmphBox').addEventListener('change', e => setEmphasis({ box: e.target.checked }));
   $('stOffsetReset').addEventListener('click', () => {
     set({ offsetX: 0, offsetY: 0, prevOffsetY: 0, nextOffsetY: 0 }, true);
     syncPanel();

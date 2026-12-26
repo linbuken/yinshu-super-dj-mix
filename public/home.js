@@ -5566,6 +5566,8 @@ const STAGE_ASSETS_KEY = 'lyriclab.stage.assets';
 const STYLE_DEFAULTS = {
   font: 'PingFang SC', fontSize: 95, outline: 3, shadow: true, sweep: 'uniform',
   enter: 'fade', exit: 'fade', enterMs: 0.3, exitMs: 0.3, tailMs: 0.6, glyph: 'sc',
+  staggerMs: 0, charRandom: false, hitMs: 380, windowMs: 350,
+  emphasisOn: false, emphasisWords: '', emphasisColor: '#ffe24a', emphasisScale: 1.15, emphasisBox: false,
   unsung: '#ffffff', sung: '#20bfff', outlineColor: '#111111',
   triGrad: true, grad1: '#b000c8', grad2: '#7051d6', grad3: '#20a8ec',
   posX: 0, posY: -170, posDrag: false, position: 'bottom',
@@ -5670,7 +5672,9 @@ const MOTION_TEMPLATES = [
   ['烈焰燃爆卡点', '高燃蹦迪', '烈焰渐变 · 飞溅火星'],
   ['电音激光故障风', '蹦迪电音', '扫射激光 · 色差故障'],
   ['KTV 炫彩星火扫字', 'K歌必选', '炫彩扫字 · 星火跟随'],
-  ['电影史诗宽屏', '抒情大气', '香槟金字 · 宽屏光晕']
+  ['电影史诗宽屏', '抒情大气', '香槟金字 · 宽屏光晕'],
+  ['锁屏歌词', '场景歌词卡', '手机锁屏 · 时间通知 · 歌词逐条弹出'],
+  ['正在播放', '场景歌词卡', '专辑卡 · 进度条 · 环境光歌词']
 ];
 
 const FX_TEMPLATES = [
@@ -5693,7 +5697,9 @@ const FX_TEMPLATES = [
   ['水墨炸开', '歌词特效·扩容', '墨斑外扩 · 由虚到实'],
   ['星爆弹幕', '歌词特效·扩容', '四向飞入 · 聚成主句'],
   ['雷暴闪字', '歌词特效·扩容', '单次闪光 · 下落 hit'],
-  ['龙卷字柱', '歌词特效·扩容', '旋转上升 · 展开横排']
+  ['龙卷字柱', '歌词特效·扩容', '旋转上升 · 展开横排'],
+  ['词级缩放变色', '词级特效', '当前词放大 · 变色 · 其余词退后'],
+  ['高亮框', '词级特效', '色块跟随当前词 · 逐词高亮']
 ];
 
 const MOTION_IDS = [
@@ -5701,13 +5707,15 @@ const MOTION_IDS = [
   'club_fs_ripple_flow', 'club_fs_guochao_scroll', 'club_fs_cyber_matrix', 'club_fs_hk_neon_street',
   'club_fs_pop_stickers', 'club_fs_cinema_widescreen', 'club_fs_starry_dream', 'club_cyber_spectrum',
   'club_gold_3d', 'club_jianying_impact', 'club_guochao_ink', 'club_hk_neon',
-  'club_aurora_glass', 'club_flame_drop', 'club_laser_glitch', 'club_ktv_spark', 'club_cinema_epic'
+  'club_aurora_glass', 'club_flame_drop', 'club_laser_glitch', 'club_ktv_spark', 'club_cinema_epic',
+  'club_lock_screen', 'club_now_playing'
 ];
 const FX_IDS = [
   'fxPulse', 'fxNeonMarquee', 'fxGlassShatter', 'fxParticleAssemble', 'fxColorGlitch',
   'fxMercury', 'fxMetroRun', 'fxLaserEtch', 'fxBarSlam', 'fxSupernova',
   'fxLaserSlash', 'fxMirrorBounce', 'fxHeatWave', 'fxSpotFollow', 'fxHoloFloat',
-  'fxFireRain', 'fxInkBurst', 'fxStarBarrage', 'fxThunderFlash', 'fxTornadoColumn'
+  'fxFireRain', 'fxInkBurst', 'fxStarBarrage', 'fxThunderFlash', 'fxTornadoColumn',
+  'fxWordScaleColor', 'fxHighlightBox'
 ];
 const PREVIEW_LINES = [];
 
@@ -5754,6 +5762,15 @@ function normalizeStyleState(raw) {
   merged.enterMs = Math.max(0, Math.min(2, Number(merged.enterMs) || 0.3));
   merged.exitMs = Math.max(0, Math.min(2, Number(merged.exitMs) || 0.3));
   merged.tailMs = Math.max(0, Math.min(3, Number(merged.tailMs) || 0.6));
+  merged.staggerMs = Math.max(0, Math.min(80, Number(merged.staggerMs) || 0));
+  merged.charRandom = merged.charRandom === true;
+  merged.hitMs = Math.max(100, Math.min(1000, Number(merged.hitMs) || 380));
+  merged.windowMs = Math.max(100, Math.min(1000, Number(merged.windowMs) || 350));
+  merged.emphasisOn = merged.emphasisOn === true;
+  merged.emphasisWords = typeof merged.emphasisWords === 'string' ? merged.emphasisWords.slice(0, 120) : '';
+  merged.emphasisColor = /^#[0-9a-f]{6}$/i.test(merged.emphasisColor || '') ? merged.emphasisColor : '#ffe24a';
+  merged.emphasisScale = Math.max(1, Math.min(1.6, Number(merged.emphasisScale) || 1.15));
+  merged.emphasisBox = merged.emphasisBox === true;
   merged.sweep = merged.sweep === 'follow' ? 'follow' : 'uniform';
   if (!Array.isArray(merged.l3Sources)) merged.l3Sources = STYLE_DEFAULTS.l3Sources.slice();
   if (!Array.isArray(merged.runPresets)) merged.runPresets = [];
@@ -6026,6 +6043,17 @@ function buildStageSettingsPatch() {
     fadeInMs: Math.max(100, Math.min(2000, Math.round(s.enterMs * 1000))),
     fadeOutMs: Math.max(100, Math.min(2000, Math.round(s.exitMs * 1000))),
     tailHoldMs: Math.max(0, Math.min(3000, Math.round(s.tailMs * 1000))),
+    staggerMs: Math.max(0, Math.min(80, Math.round(Number(s.staggerMs) || 0))),
+    charRandom: !!s.charRandom,
+    hitMs: Math.max(100, Math.min(1000, Math.round(Number(s.hitMs) || 380))),
+    windowMs: Math.max(100, Math.min(1000, Math.round(Number(s.windowMs) || 350))),
+    emphasis: {
+      enabled: !!s.emphasisOn,
+      words: s.emphasisWords || '',
+      color: s.emphasisColor || '#ffe24a',
+      scale: Math.max(1, Math.min(1.6, Number(s.emphasisScale) || 1.15)),
+      box: !!s.emphasisBox
+    },
     offsetX: Math.max(-30, Math.min(30, s.posX / 19.2 + (s.position === 'top' ? 0 : 0))),
     offsetY: Math.max(-30, Math.min(30, s.posY / 10.8 + (s.position === 'top' ? -12 : s.position === 'middle' ? -8 : 0))),
     position: ['top', 'middle', 'bottom'].includes(s.position) ? s.position : 'bottom',
@@ -6660,7 +6688,18 @@ function buildCanvasStyle() {
     exitEffect: s.exit || 'fade',
     fadeIn: Number(s.enterMs) || 0.3,
     fadeOut: Number(s.exitMs) || 0.3,
-    tailHold: Number(s.tailMs) || 0
+    tailHold: Number(s.tailMs) || 0,
+    staggerMs: Math.max(0, Math.min(80, Number(s.staggerMs) || 0)),
+    charRandom: s.charRandom === true,
+    hitMs: Math.max(100, Math.min(1000, Number(s.hitMs) || 380)),
+    windowMs: Math.max(100, Math.min(1000, Number(s.windowMs) || 350)),
+    emphasis: {
+      enabled: s.emphasisOn === true,
+      words: s.emphasisWords || '',
+      color: s.emphasisColor || '#ffe24a',
+      scale: Math.max(1, Math.min(1.6, Number(s.emphasisScale) || 1.15)),
+      box: s.emphasisBox === true
+    }
   };
   const mergedStyle = Object.assign({}, uiStyle, defaults, {
     font,
@@ -6671,7 +6710,9 @@ function buildCanvasStyle() {
     position: uiStyle.position,
     enterEffect: uiStyle.enterEffect, exitEffect: uiStyle.exitEffect,
     sweep: true, sweepMode: uiStyle.sweepMode,
-    fadeIn: uiStyle.fadeIn, fadeOut: uiStyle.fadeOut, tailHold: uiStyle.tailHold
+    fadeIn: uiStyle.fadeIn, fadeOut: uiStyle.fadeOut, tailHold: uiStyle.tailHold,
+    staggerMs: uiStyle.staggerMs, charRandom: uiStyle.charRandom,
+    hitMs: uiStyle.hitMs, windowMs: uiStyle.windowMs, emphasis: uiStyle.emphasis
   });
   const prefs = window.FanyuLiveEffects.settings({
     effect, intensity: Math.max(0, Math.min(1, (Number(s.fxStrength) || 50) / 100)),
@@ -6801,6 +6842,7 @@ function startCanvasPreviewLoop() {
 /* ---------- 3.0 跑场方案快照 ---------- */
 const PRESET_KEYS = [
   'font', 'fontSize', 'outline', 'shadow', 'sweep', 'enter', 'exit', 'enterMs', 'exitMs', 'tailMs', 'glyph',
+  'staggerMs', 'charRandom', 'hitMs', 'windowMs', 'emphasisOn', 'emphasisWords', 'emphasisColor', 'emphasisScale', 'emphasisBox',
   'unsung', 'sung', 'outlineColor', 'triGrad', 'grad1', 'grad2', 'grad3', 'posX', 'posY', 'position',
   'motion', 'fx', 'fxStrength', 'effect', 'logoShow', 'logo', 'logoAssetId', 'logoName', 'logoSize', 'logoX', 'logoY', 'logoOpacity', 'logoAnim',
   'l3Enable', 'l3Sources', 'l3Welcome', 'l3Contact', 'l3Filter', 'l3Speed', 'l3Size', 'l3Density',
@@ -6991,6 +7033,21 @@ function initLiveStylePanel() {
       saveStyleState(); applyStylePreview();
     });
   });
+  [['styleStaggerMs', 'staggerMs', 0, 80], ['styleHitMs', 'hitMs', 100, 1000], ['styleEmphScale', 'emphasisScale', 1, 1.6]].forEach(([id, key, min, max]) => {
+    const el = $(id);
+    if (!el) return;
+    el.value = styleState[key];
+    const handler = () => {
+      const raw = Number(el.value);
+      const v = Math.max(min, Math.min(max, Number.isFinite(raw) ? raw : (key === 'emphasisScale' ? 1.15 : min)));
+      styleState[key] = v;
+      saveStyleState(); applyStylePreview();
+    };
+    el.addEventListener('input', handler);
+    el.addEventListener('change', handler);
+  });
+  bindVal('styleEmphWords', 'emphasisWords');
+  bindVal('styleEmphColor', 'emphasisColor');
 
   const bindCheck = (id, key, after) => {
     const el = $(id);
@@ -7023,6 +7080,9 @@ function initLiveStylePanel() {
   }
   bindCheck('l3Enable', 'l3Enable');
   bindCheck('streamGuide', 'streamGuide');
+  bindCheck('styleCharRandom', 'charRandom');
+  bindCheck('styleEmphOn', 'emphasisOn');
+  bindCheck('styleEmphBox', 'emphasisBox');
 
   // 字形简繁
   panel.querySelectorAll('.segBtns [data-glyph]').forEach(b => b.addEventListener('click', () => {
@@ -7555,11 +7615,12 @@ function initLiveStylePanel() {
     const vals = [['styleFont','font'],['colorUnsing','unsung'],['colorSung','sung'],['colorOutline','outlineColor'],
       ['grad1','grad1'],['grad2','grad2'],['grad3','grad3'],['l3Welcome','l3Welcome'],['l3Contact','l3Contact'],
       ['l3Filter','l3Filter'],['styleSweep','sweep'],['styleEnter','enter'],['styleExit','exit'],
-      ['styleEnterMs','enterMs'],['styleExitMs','exitMs'],['styleTailMs','tailMs']];
+      ['styleEnterMs','enterMs'],['styleExitMs','exitMs'],['styleTailMs','tailMs'],
+      ['styleStaggerMs','staggerMs'],['styleHitMs','hitMs'],['styleEmphWords','emphasisWords'],['styleEmphColor','emphasisColor'],['styleEmphScale','emphasisScale']];
     vals.forEach(([id, key]) => { if ($(id)) $(id).value = styleState[key]; });
     if ($('l3QrTitle')) $('l3QrTitle').value = styleState.qr.title || '';
     if ($('l3QrSub')) $('l3QrSub').value = styleState.qr.sub || '';
-    [['triGrad','triGrad'],['posDrag','posDrag'],['styleShadow','shadow'],['logoShow','logoShow'],['l3Enable','l3Enable'],['streamGuide','streamGuide'],['streamDemo','streamDemo'],['streamStarSplit','streamStarSplit'],['streamQuotes','streamQuotes']].forEach(([id, key]) => {
+    [['triGrad','triGrad'],['posDrag','posDrag'],['styleShadow','shadow'],['logoShow','logoShow'],['l3Enable','l3Enable'],['streamGuide','streamGuide'],['streamDemo','streamDemo'],['streamStarSplit','streamStarSplit'],['streamQuotes','streamQuotes'],['styleCharRandom','charRandom'],['styleEmphOn','emphasisOn'],['styleEmphBox','emphasisBox']].forEach(([id, key]) => {
       if ($(id)) $(id).checked = !!styleState[key];
     });
     if ($('l3QrEnabled')) $('l3QrEnabled').checked = !!styleState.qr.enabled;

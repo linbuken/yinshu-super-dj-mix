@@ -221,6 +221,19 @@
       <label class="sp-item sp-tickerField"><span>尾字停留 <b id="vTailHold">350ms</b></span>
         <input type="range" id="stTailHold" min="0" max="3000" step="50" /></label>
 
+      <div class="sp-secTitle">逐字入场与关键词强调</div>
+      <label class="sp-item sp-tickerField"><span>逐字错峰 <b id="vStagger">0ms</b></span>
+        <input type="range" id="stStagger" min="0" max="80" step="5" /></label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stCharRandom" /> <span>逐字随机错峰顺序</span></label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stEmphOn" /> <span>开启关键词强调</span></label>
+      <label class="sp-item"><span>重点词（逗号分隔）</span><input type="text" id="stEmphWords" placeholder="例如：爱你,今夜" maxlength="120" /></label>
+      <label class="sp-item"><span>强调色</span><input type="color" id="stEmphColor" /></label>
+      <label class="sp-item sp-tickerField"><span>强调放大 <b id="vEmphScale">1.15×</b></span>
+        <input type="range" id="stEmphScale" min="1" max="1.6" step="0.05" /></label>
+      <label class="sp-item sp-check"><input type="checkbox" id="stEmphBox" /> <span>关键词加底色块</span></label>
+      <label class="sp-item sp-tickerField"><span>特效节拍 <b id="vHitMs">380ms</b></span>
+        <input type="range" id="stHitMs" min="100" max="1000" step="20" /></label>
+
       <div class="sp-secTitle">歌词位置微调</div>
       <label class="sp-item sp-tickerField"><span>左右偏移 <b id="vOffsetX">0%</b></span>
         <input type="range" id="stOffsetX" min="-30" max="30" step="1" /></label>

@@ -31,6 +31,9 @@
       variant: s.variant || 'off',
       holdTail: s.holdTail !== false,
       countdown: s.countdown !== false,
+      staggerMs: num(s.staggerMs, 0, 80, 0),
+      charRandom: s.charRandom === true,
+      emphasis: normalizeEmphasis(s.emphasis),
       layout: LAYOUTS.has(s.layout) ? s.layout : 'standard',
       template: String(s.template || ''),
       intensity: num(s.intensity, 0, 1, 0.8),
@@ -45,6 +48,73 @@
       nextOffsetY: num(s.nextOffsetY, -20, 20, 0),
       titleCard: normalizeTitleCard(s.titleCard)
     };
+  }
+
+  function normalizeEmphasis(input) {
+    const e = input && typeof input === 'object' ? input : {};
+    const rawWords = typeof e.words === 'string' ? e.words : '';
+    const seen = new Set();
+    const words = rawWords.split(/[\s,，、;；|]+/).map(w => w.trim()).filter(w => {
+      if (!w || seen.has(w)) return false;
+      seen.add(w);
+      return true;
+    }).slice(0, 12).map(w => w.slice(0, 20));
+    const color = /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color : '#ffe24a';
+    return {
+      enabled: e.enabled === true,
+      words: words.join(','),
+      color,
+      scale: num(e.scale, 1, 1.6, 1.15),
+      box: e.box === true
+    };
+  }
+
+  function buildEmphasisRanges(text, emphasis) {
+    if (!emphasis || !emphasis.enabled) return [];
+    const words = String(emphasis.words || '').split(/[\s,，、;；|]+/)
+      .map(w => Array.from(w.trim()).map(c => c.toLowerCase()))
+      .filter(w => w.length);
+    if (!words.length) return [];
+    const chars = Array.from(String(text || '')).map(c => c.toLowerCase());
+    const hits = [];
+    for (const w of words) {
+      for (let i = 0; i + w.length <= chars.length; i++) {
+        let ok = true;
+        for (let k = 0; k < w.length; k++) {
+          if (chars[i + k] !== w[k]) { ok = false; break; }
+        }
+        if (ok) hits.push({ start: i, end: i + w.length, len: w.length });
+      }
+    }
+    hits.sort((a, b) => a.start - b.start || b.len - a.len);
+    const ranges = [];
+    let lastEnd = 0;
+    for (const h of hits) {
+      if (h.start < lastEnd) continue;
+      ranges.push({
+        start: h.start,
+        end: h.end,
+        color: emphasis.color,
+        scale: emphasis.scale,
+        box: emphasis.box
+      });
+      lastEnd = h.end;
+    }
+    return ranges;
+  }
+
+  function hash01(n) {
+    const x = Math.sin((Number(n) || 0) * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  function readableTextOn(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return '#101010';
+    const r = parseInt(m[1].slice(0, 2), 16) / 255;
+    const g = parseInt(m[1].slice(2, 4), 16) / 255;
+    const b = parseInt(m[1].slice(4, 6), 16) / 255;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.58 ? '#101010' : '#ffffff';
   }
 
   function normalizeTitleCard(input) {
@@ -380,8 +450,19 @@
       const family = CJK.test(c) ? style.fontCjk : style.fontLatin;
       const w = measure(ctx, c, px, family, weight);
       const meta = tokenMap ? tokenMap[charOffset + i] : null;
-      glyphs.push({ c, w, x: cursor, family, meta });
+      glyphs.push({ c, w, x: cursor, family, meta, em: null, emScale: 1 });
       cursor += w + spacing;
+    }
+
+    const emphasisRanges = opts.emphasisRanges || [];
+    if (emphasisRanges.length) {
+      for (const range of emphasisRanges) {
+        const from = Math.max(0, range.start - charOffset);
+        const to = Math.min(chars.length, range.end - charOffset);
+        for (let idx = from; idx < to; idx++) {
+          if (!glyphs[idx].em) glyphs[idx].em = range;
+        }
+      }
     }
 
     const templ = style.template;
@@ -404,10 +485,44 @@
         const active = !!(activeId && g.meta && g.meta.id === activeId);
         g.x = cursor;
         const scale = active ? 1.12 : (activeId ? 0.96 : 1);
+        g.emScale = scale;
         cursor += g.w * scale + spacing + (active ? px * 0.04 : 0);
       }
       const shift = (cursor - x - baseWidth) / 2;
       if (opts.center && Math.abs(shift) > 0.01) for (const g of glyphs) g.x -= shift;
+    } else if (glyphs.some(g => g.em)) {
+      // 静态关键词强调：放大强调字并重新排字，避免压住相邻字
+      let cursor = x;
+      for (const g of glyphs) {
+        g.x = cursor;
+        const scale = g.em ? g.em.scale : 1;
+        g.emScale = scale;
+        cursor += g.w * scale + spacing + (g.em ? px * (scale - 1) * 0.12 : 0);
+      }
+      const shift = (cursor - x - baseWidth) / 2;
+      if (opts.center && Math.abs(shift) > 0.01) for (const g of glyphs) g.x -= shift;
+    }
+
+    // 关键词强调底色块：在文字下方先铺色块
+    if (!boxFx && emphasisRanges.some(r => r.box)) {
+      for (const range of emphasisRanges) {
+        if (!range.box) continue;
+        const hit = glyphs.filter(g => g.em === range && g.w > 0);
+        if (!hit.length) continue;
+        const first = hit[0];
+        const last = hit[hit.length - 1];
+        const bx = first.x - px * 0.1;
+        const bw = (last.x + last.w * (last.emScale || 1)) - first.x + px * 0.2;
+        const by = baseline - px * 1.02;
+        const bh = px * 1.36;
+        ctx.save();
+        ctx.fillStyle = hexToRgba(range.color, 0.96);
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = hexToRgba('#ffffff', 0.28);
+        ctx.lineWidth = Math.max(1, px * 0.018);
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.restore();
+      }
     }
 
     // 高亮框：在文字下方先铺一个色块，当前 token 的所有字共用一个框
@@ -436,20 +551,27 @@
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
 
-    for (const g of glyphs) {
+    for (let gi = 0; gi < glyphs.length; gi++) {
+      const g = glyphs[gi];
       const c = g.c;
       if (!g.w) continue;
       const meta = g.meta;
       const tok = meta ? tokens[meta.id] : null;
       const active = !!(activeId && meta && meta.id === activeId);
+      const em = g.em;
       let drawPx = px;
       let fillColor = color || style.unsungColor;
       let glyphAlpha = 1;
+      let emOverride = false;
 
       if (wordFx) {
         if (active) {
           drawPx = px * 1.12;
           fillColor = sungFill;
+        } else if (em) {
+          emOverride = true;
+          fillColor = em.box ? readableTextOn(em.color) : em.color;
+          glyphAlpha = activeId ? 0.85 : 1;
         } else if (activeId) {
           drawPx = px * 0.96;
           fillColor = style.unsungColor;
@@ -457,11 +579,42 @@
         }
       } else if (boxFx && active) {
         fillColor = '#ffffff';
+      } else if (em) {
+        emOverride = true;
+        fillColor = em.box ? readableTextOn(em.color) : em.color;
+        if (em.scale !== 1) drawPx = px * em.scale;
+      }
+
+      // 逐字错峰入场（由 renderFrame 在 staggerMs > 0 时传入）
+      let ctr = null;
+      if (opts.charEnter) {
+        const ce = opts.charEnter;
+        const count = Math.max(1, ce.charCount || 1);
+        const span = Math.min(Math.max(0, ce.staggerMs || 0) * Math.max(0, count - 1), Math.max(0, ce.maxWindowMs == null ? 480 : ce.maxWindowMs));
+        let delayMs;
+        if (ce.random) {
+          const seed = (charOffset + gi + 1) * 12.9898 + ((c && c.codePointAt(0)) || 65) * 0.317;
+          delayMs = hash01(seed) * span;
+        } else {
+          const step = count > 1 ? span / (count - 1) : 0;
+          delayMs = Math.min(count - 1, Math.max(0, charOffset + gi)) * step;
+        }
+        const cp = clamp((ce.t - ce.startMs - delayMs) / Math.max(1, ce.durationMs || 450), 0, 1);
+        ctr = enterTransform(ce.enter, cp, ce.intensity);
+        if (ctr.alpha <= 0.001) continue;
       }
 
       setFont(ctx, drawPx, g.family, weight);
       ctx.save();
-      ctx.globalAlpha *= glyphAlpha;
+      ctx.globalAlpha *= glyphAlpha * (ctr ? clamp(ctr.alpha, 0, 1) : 1);
+      if (ctr) {
+        const anchorX = g.x + g.w * (g.emScale || 1) / 2;
+        const anchorY = baseline - px * 0.34;
+        ctx.translate(anchorX + ctr.dx * px, anchorY + ctr.dy * px);
+        if (ctr.angle) ctx.rotate(ctr.angle);
+        ctx.scale(ctr.sx, ctr.sy);
+        ctx.translate(-anchorX, -anchorY);
+      }
       if (drawPx !== px) {
         // 以字左边缘为锚点缩放，配合重新排字避免与相邻字重叠
         const cx = g.x;
@@ -495,7 +648,7 @@
       ctx.fillStyle = fillColor;
       ctx.fillText(c, g.x, baseline);
       // 已唱：按进度裁切
-      if (p > 0 && !boxFx && !wordFx) {
+      if (p > 0 && !boxFx && !wordFx && !emOverride) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(g.x, baseline - px * 1.15, g.w * p + 0.5, px * 1.45);
@@ -525,7 +678,9 @@
         weight: opt.weight, alpha: opt.alpha,
         spacingMul: opt.spacingMul, charOffset: ln.start,
         progressMode: opt.progressMode,
-        center: opt.align !== 'left'
+        center: opt.align !== 'left',
+        emphasisRanges: opt.emphasisRanges,
+        charEnter: opt.charEnter
       });
       y += px * 1.35;
     }
@@ -1809,6 +1964,9 @@
     const nowLines = wrapText(ctx, nowText, basePx, style, maxW);
     const nowTokenMap = (seg.tokenIds && seg.tokenIds.length) ? tokenIndexFor(seg, tokens) : null;
     const nowMode = nowTokenMap ? 'sweep' : 'full';
+    const nowEmphasis = buildEmphasisRanges(nowText, style.emphasis);
+    const nowCharCount = Array.from(nowText).length;
+    const perCharEnter = style.staggerMs > 0 && style.layout !== 'vertical';
 
     const nowH = (style.layout === 'vertical')
       ? Math.min(H * 0.78, Math.ceil(Array.from(nowText).length / 9) * basePx * 1.08)
@@ -1879,14 +2037,18 @@
       ctx.restore();
     }
 
-    // 当前句（带入场变换）
+    // 当前句（带入场变换；开启逐字错峰时改为逐字入场）
     ctx.save();
     applyTextShadow(ctx, style, W, H);
-    ctx.globalAlpha = clamp(tr.alpha * gapAlpha, 0, 1);
-    ctx.translate(centerX + tr.dx * basePx, centerY + tr.dy * basePx);
-    if (tr.angle) ctx.rotate(tr.angle);
-    ctx.scale(tr.sx, tr.sy);
-    ctx.translate(-centerX, -centerY);
+    if (perCharEnter) {
+      ctx.globalAlpha = clamp(gapAlpha, 0, 1);
+    } else {
+      ctx.globalAlpha = clamp(tr.alpha * gapAlpha, 0, 1);
+      ctx.translate(centerX + tr.dx * basePx, centerY + tr.dy * basePx);
+      if (tr.angle) ctx.rotate(tr.angle);
+      ctx.scale(tr.sx, tr.sy);
+      ctx.translate(-centerX, -centerY);
+    }
     if (style.layout === 'vertical') {
       ctx.translate(offX, offY);
       drawVerticalBlock(ctx, nowText, basePx, style, nowTokenMap, tokens, t, W, H);
@@ -1894,7 +2056,15 @@
       drawLineBlock(ctx, nowLines, basePx, style, {
         width: W, top: nowTop, align: lc.align, x: leftX,
         tokenMap: nowTokenMap, tokens, t, weight: 800,
-        progressMode: nowMode
+        progressMode: nowMode,
+        emphasisRanges: nowEmphasis,
+        charEnter: perCharEnter ? {
+          enter: style.enter, t, startMs: seg.startMs,
+          durationMs: style.fadeInMs || opts.enterMs || 450,
+          staggerMs: style.staggerMs, random: style.charRandom,
+          charCount: nowCharCount, maxWindowMs: 480,
+          intensity: style.intensity
+        } : null
       });
     }
     ctx.restore();
@@ -1934,5 +2104,5 @@
 
   function clearMeasureCache() { measureCache.clear(); }
 
-  return { normalizeStyle, normalizeTitleCard, fontPx, wrapText, tokenIndexFor, enterTransform, exitTransform, clearMeasureCache, drawTitleCard, renderFrame };
+  return { normalizeStyle, normalizeTitleCard, normalizeEmphasis, buildEmphasisRanges, fontPx, wrapText, tokenIndexFor, enterTransform, exitTransform, clearMeasureCache, drawTitleCard, renderFrame };
 });
