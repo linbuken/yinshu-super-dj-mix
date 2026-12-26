@@ -1736,21 +1736,6 @@
       return;
     }
 
-    if (id === 'fxTornadoColumn') {
-      ctx.save();
-      ctx.strokeStyle = hexToRgba(fill, 0.14);
-      ctx.lineWidth = Math.max(1, W * 0.0018);
-      for (let i = 0; i < 12; i++) {
-        const y = H * (0.12 + i * 0.065);
-        const x = W / 2 + Math.sin(t / 700 + i * 0.9) * W * 0.1;
-        ctx.beginPath();
-        ctx.arc(x, y, W * (0.05 + i * 0.004), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-      return;
-    }
-
     if (id === 'fxColorGlitch') {
       ctx.save();
       ctx.fillStyle = hexToRgba('#ff2d6a', 0.05);

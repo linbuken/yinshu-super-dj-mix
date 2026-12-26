@@ -189,7 +189,6 @@
     ['fxInkBurst', '水墨炸开', '墨斑外扩 · 由虚到实', 'KaiTi', '歌词特效·扩容', 'poster', '#f3efe6', '#da4058', 'zoom-out', 'blur-out', .9],
     ['fxStarBarrage', '星爆弹幕', '四向飞入 · 聚成主句', 'Alibaba PuHuiTi 3 Black', '歌词特效·扩容', 'solo', '#fff8e7', '#ff7655', 'zoom-in', 'pop-out', 1],
     ['fxThunderFlash', '雷暴闪字', '单次闪光 · 下落 hit', 'SimHei', '歌词特效·扩容', 'poster', '#ffffff', '#b0c4ff', 'flip-in', 'flip-out', 1],
-    ['fxTornadoColumn', '龙卷字柱', '旋转上升 · 展开横排', 'SimSun', '歌词特效·扩容', 'vertical', '#fff8e7', '#e9c77f', 'swing', 'swing-out', .9],
     ['fxWordScaleColor', '词级缩放变色', '当前词放大 · 变色 · 其余词退后', 'Alibaba PuHuiTi 3 Black', '词级特效', 'standard', '#dbeafe', '#fbbf24', 'fade', 'fade-out', .8],
     ['fxHighlightBox', '高亮框', '色块跟随当前词 · 逐词高亮', 'Alibaba PuHuiTi 3 Black', '词级特效', 'poster', '#e9d5ff', '#a78bfa', 'fade', 'fade-out', .8]
   ].map(([id, name, desc, font, tag, layout, base, fill, enter, exit, intensity]) => ({

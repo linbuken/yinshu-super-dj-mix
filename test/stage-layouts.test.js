@@ -116,12 +116,13 @@ test('8 套版式均能画出非背景像素', () => {
   }
 });
 
-test('模板库 22 套俱乐部 + 22 套歌词特效', () => {
+test('模板库 22 套俱乐部 + 21 套歌词特效', () => {
   assert.strictEqual(S.CLUB_TEMPLATES.length, 22);
-  assert.strictEqual(S.LYRIC_EFFECTS.length, 22);
-  assert.strictEqual(S.TEMPLATES.length, 44);
+  assert.strictEqual(S.LYRIC_EFFECTS.length, 21);
+  assert.strictEqual(S.TEMPLATES.length, 43);
   const ids = new Set(S.TEMPLATES.map(t => t.id));
-  assert.strictEqual(ids.size, 44);
+  assert.strictEqual(ids.size, 43);
+  assert.ok(!ids.has('fxTornadoColumn'), '龙卷字柱应已移除');
   for (const id of ['club_lock_screen', 'club_now_playing', 'fxWordScaleColor', 'fxHighlightBox']) {
     assert.ok(ids.has(id), id);
   }
@@ -134,7 +135,7 @@ test('模板库 22 套俱乐部 + 22 套歌词特效', () => {
   assert.strictEqual(S.normalizeSettings({ template: 'not-exist' }).template, '');
 });
 
-test('44 套模板均能渲染出画面', () => {
+test('43 套模板均能渲染出画面', () => {
   for (const tpl of S.TEMPLATES) {
     const canvas = createCanvas(640, 360);
     const ctx = canvas.getContext('2d');

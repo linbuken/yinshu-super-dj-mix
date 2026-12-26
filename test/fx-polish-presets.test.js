@@ -51,7 +51,7 @@ const BASE_STYLE = {
 };
 const FX_POLISHED = [
   'fxParticleAssemble', 'fxLaserSlash', 'fxHeatWave', 'fxSpotFollow', 'fxHoloFloat',
-  'fxFireRain', 'fxInkBurst', 'fxStarBarrage', 'fxThunderFlash', 'fxTornadoColumn'
+  'fxFireRain', 'fxInkBurst', 'fxStarBarrage', 'fxThunderFlash'
 ];
 const DERIVED = require('../public/fx-derived-presets.js');
 
@@ -74,7 +74,7 @@ function litPixels(data) {
 
 console.log('\n歌词特效精修 / 派生预设 · 单元测试\n');
 
-test('10 个目标特效均已移除半成品/近似标注', () => {
+test('9 个目标特效均已移除半成品/近似标注', () => {
   const src = fs.readFileSync(path.join(PUBLIC, 'live-engine.js'), 'utf8');
   const home = fs.readFileSync(path.join(PUBLIC, 'home.js'), 'utf8');
   for (const id of FX_POLISHED) {
@@ -85,7 +85,7 @@ test('10 个目标特效均已移除半成品/近似标注', () => {
   assert.ok(!/歌词特效·扩容', '[^']*(?:半成品|近似)/.test(home), 'home 不应再有半成品/近似描述');
 });
 
-test('10 个特效在入场/落定/极端节拍下均可渲染出非背景像素', () => {
+test('9 个特效在入场/落定/极端节拍下均可渲染出非背景像素', () => {
   const ctx = createEngineContext();
   for (const id of FX_POLISHED) {
     const d1 = render(ctx, id, BASE_STYLE, 0.32);
@@ -118,11 +118,11 @@ test('逐字错峰与关键词强调叠加在精修特效上仍生效', () => {
   }
 });
 
-test('派生预设库：13 款、id 唯一、映射到现有特效且参数合法', () => {
+test('派生预设库：12 款、id 唯一、映射到现有特效且参数合法', () => {
   const list = DERIVED.list();
-  assert.strictEqual(list.length, 13);
+  assert.strictEqual(list.length, 12);
   const ids = new Set(list.map(p => p.id));
-  assert.strictEqual(ids.size, 13, '派生预设 id 必须唯一');
+  assert.strictEqual(ids.size, 12, '派生预设 id 必须唯一');
   const homeSrc = fs.readFileSync(path.join(PUBLIC, 'home.js'), 'utf8');
   const validEffects = new Set([...homeSrc.matchAll(/'([a-z][a-zA-Z0-9_]+)'/g)].map(m => m[1]));
   for (const p of list) {
@@ -162,6 +162,15 @@ test('派生预设逐款可由 live-engine 正常渲染', () => {
     const d = render(ctx, patch.effect, style, 0.62);
     assert.ok(litPixels(d) > 350, `${p.id}（${patch.effect}）应能渲染出可见画面`);
   }
+});
+
+test('龙卷字柱已从模板库与派生预设移除', () => {
+  const home = fs.readFileSync(path.join(PUBLIC, 'home.js'), 'utf8');
+  assert.ok(!home.includes("'fxTornadoColumn'"), 'home 模板清单不应再包含 fxTornadoColumn');
+  assert.ok(!home.includes("['龙卷字柱'"), 'home 模板清单不应再包含龙卷字柱');
+  const stage = require('../public/stage-style.js');
+  assert.ok(!stage.TEMPLATES.some(t => t.id === 'fxTornadoColumn'), 'stage-style 不应再包含龙卷字柱模板');
+  assert.ok(!DERIVED.list().some(p => p.id === 'derived_tornado_pillar' || p.patch.effect === 'fxTornadoColumn'), '派生预设不应再包含龙卷字柱');
 });
 
 test('live.html 已加载派生预设模块并提供导入/应用入口', () => {

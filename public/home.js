@@ -5697,7 +5697,6 @@ const FX_TEMPLATES = [
   ['水墨炸开', '歌词特效·精修', '墨滴坠入 · 墨浪晕开显字'],
   ['星爆弹幕', '歌词特效·精修', '星光飞入 · 聚字持续闪烁'],
   ['雷暴闪字', '歌词特效·精修', '多道闪电 · 频闪落定'],
-  ['龙卷字柱', '歌词特效·精修', '金龙盘柱 · 气旋环绕显字'],
   ['词级缩放变色', '词级特效', '当前词放大 · 变色 · 其余词退后'],
   ['高亮框', '词级特效', '色块跟随当前词 · 逐词高亮']
 ];
@@ -5714,7 +5713,7 @@ const FX_IDS = [
   'fxPulse', 'fxNeonMarquee', 'fxGlassShatter', 'fxParticleAssemble', 'fxColorGlitch',
   'fxMercury', 'fxMetroRun', 'fxLaserEtch', 'fxBarSlam', 'fxSupernova',
   'fxLaserSlash', 'fxMirrorBounce', 'fxHeatWave', 'fxSpotFollow', 'fxHoloFloat',
-  'fxFireRain', 'fxInkBurst', 'fxStarBarrage', 'fxThunderFlash', 'fxTornadoColumn',
+  'fxFireRain', 'fxInkBurst', 'fxStarBarrage', 'fxThunderFlash',
   'fxWordScaleColor', 'fxHighlightBox'
 ];
 const PREVIEW_LINES = [];
@@ -5789,6 +5788,14 @@ function normalizeStyleState(raw) {
   if (!['relay', 'star', 'clear', 'white'].includes(merged.streamFx)) merged.streamFx = 'relay';
   if (!['led', 'green916', 'greenFull', 'black916', 'none'].includes(merged.streamBg)) merged.streamBg = 'led';
   if (!merged.effect) merged.effect = (merged.motion > 0 && MOTION_IDS[merged.motion]) || (merged.fx > 0 && FX_IDS[merged.fx]) || 'standard';
+  if (!MOTION_IDS.includes(merged.effect) && !FX_IDS.includes(merged.effect)) {
+    merged.effect = 'standard';
+    merged.motion = 0;
+    merged.fx = 0;
+  }
+  if (Array.isArray(merged.runPresets)) {
+    merged.runPresets = merged.runPresets.filter(p => !(p && p.id === 'derived:derived_tornado_pillar'));
+  }
   if (!FONT_STACK[merged.font]) merged.font = 'PingFang SC';
   return merged;
 }

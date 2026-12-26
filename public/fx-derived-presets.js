@@ -1,5 +1,5 @@
 /*
- * 派生预设：不新增独立特效，只把现有 45 款模板/特效与逐字错峰、静态关键词强调、
+ * 派生预设：不新增独立特效，只把现有 44 款模板/特效与逐字错峰、静态关键词强调、
  * 节拍参数组合成可直接应用的方案，并可一键导入“我的方案”持久化。
  * 依赖：在 home.js 之前加载；无 DOM 依赖，可在 Node 中直接 require 做单测。
  */
@@ -150,18 +150,6 @@
         staggerMs: 12, charRandom: false, hitMs: 300, windowMs: 260,
         emphasisOn: false, emphasisWords: "", emphasisScale: 1.15, emphasisBox: false,
         unsung: "#ffffff", sung: "#b0c4ff", outlineColor: "#0d1020", triGrad: false
-      }
-    },
-    {
-      id: "derived_tornado_pillar",
-      name: "龙卷字柱",
-      group: "剪映派生",
-      desc: "金龙盘柱 700ms + 逐字旋转上升 + 气旋光带",
-      patch: {
-        effect: "fxTornadoColumn", fxStrength: 56, enter: "fade", enterMs: 0.3,
-        staggerMs: 26, charRandom: true, hitMs: 420, windowMs: 360,
-        emphasisOn: false, emphasisWords: "", emphasisScale: 1.15, emphasisBox: false,
-        triGrad: false
       }
     }
   ];

@@ -3475,8 +3475,7 @@ ${width} ${height}
     ["fxFireRain", "火焰字雨", "歌词特效·精修 · 火雨落定 · 落地火星飞溅", "PingFang SC"],
     ["fxInkBurst", "水墨炸开", "歌词特效·精修 · 墨滴坠入 · 墨浪晕开显字", "PingFang SC"],
     ["fxStarBarrage", "星爆弹幕", "歌词特效·精修 · 星光飞入 · 聚字持续闪烁", "PingFang SC"],
-    ["fxThunderFlash", "雷暴闪字", "歌词特效·精修 · 多道闪电 · 频闪落定", "PingFang SC"],
-    ["fxTornadoColumn", "龙卷字柱", "歌词特效·精修 · 金龙盘柱 · 气旋环绕显字", "PingFang SC"]
+    ["fxThunderFlash", "雷暴闪字", "歌词特效·精修 · 多道闪电 · 频闪落定", "PingFang SC"]
   ].map(([id, name, description, font]) => ({ id, name, description, font, group: "歌词特效·精修" }));
   const clubTemplates = [
     ["club_fs_aurora_wall", "满屏流动词墙", "流动极光 · 满屏五句瀑布", "PingFang SC", "剪映满屏"],
@@ -3526,8 +3525,8 @@ ${width} ${height}
   };
   curated.push(...clubTemplates, ...lyricFx, ...lyricFxA, ...lyricFxB, ...lyricFxC);
   presets.push(...curated);
-  const fxFill = { fxPulse: "#ff2d6a", fxNeonMarquee: "#ff4ad8", fxGlassShatter: "#7cd9ef", fxParticleAssemble: "#c4b0ff", fxColorGlitch: "#45e5ff", fxMercury: "#9bdfff", fxMetroRun: "#7cf5ff", fxLaserEtch: "#63ffd2", fxBarSlam: "#ff7a3d", fxSupernova: "#ffb020", fxLaserSlash: "#55ffd4", fxMirrorBounce: "#b5bbff", fxHeatWave: "#ff9b6a", fxSpotFollow: "#ffe24a", fxHoloFloat: "#76ffe2", fxFireRain: "#ff5a1f", fxInkBurst: "#da4058", fxStarBarrage: "#ff7655", fxThunderFlash: "#b0c4ff", fxTornadoColumn: "#e9c77f" };
-  const fxBase = { fxNeonMarquee: "#e8fff8", fxGlassShatter: "#f7fbff", fxMercury: "#e8eef5", fxLaserEtch: "#f5ffff", fxMirrorBounce: "#f5f0ff", fxHeatWave: "#ffede0", fxSpotFollow: "#fff4d6", fxHoloFloat: "#b8fff5", fxFireRain: "#ffe7c2", fxInkBurst: "#f3efe6", fxStarBarrage: "#fff8e7", fxThunderFlash: "#ffffff", fxTornadoColumn: "#fff8e7" };
+  const fxFill = { fxPulse: "#ff2d6a", fxNeonMarquee: "#ff4ad8", fxGlassShatter: "#7cd9ef", fxParticleAssemble: "#c4b0ff", fxColorGlitch: "#45e5ff", fxMercury: "#9bdfff", fxMetroRun: "#7cf5ff", fxLaserEtch: "#63ffd2", fxBarSlam: "#ff7a3d", fxSupernova: "#ffb020", fxLaserSlash: "#55ffd4", fxMirrorBounce: "#b5bbff", fxHeatWave: "#ff9b6a", fxSpotFollow: "#ffe24a", fxHoloFloat: "#76ffe2", fxFireRain: "#ff5a1f", fxInkBurst: "#da4058", fxStarBarrage: "#ff7655", fxThunderFlash: "#b0c4ff" };
+  const fxBase = { fxNeonMarquee: "#e8fff8", fxGlassShatter: "#f7fbff", fxMercury: "#e8eef5", fxLaserEtch: "#f5ffff", fxMirrorBounce: "#f5f0ff", fxHeatWave: "#ffede0", fxSpotFollow: "#fff4d6", fxHoloFloat: "#b8fff5", fxFireRain: "#ffe7c2", fxInkBurst: "#f3efe6", fxStarBarrage: "#fff8e7", fxThunderFlash: "#ffffff" };
   const hash = (n) => {
     const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
     return v - Math.floor(v);
@@ -3569,7 +3568,7 @@ ${width} ${height}
     const preset = presets.find((p) => p.id === effect);
     if (!preset) return {};
     if (clubDefaults[effect]) return Object.assign({}, clubDefaults[effect]);
-    if (effect.startsWith("fx")) { const fxFont = { fxInkBurst: "KaiTi", fxTornadoColumn: "KaiTi" }[effect] || preset.font; return { font: fxFont, base: fxBase[effect] || "#ffffff", fill: fxFill[effect] }; }
+    if (effect.startsWith("fx")) { const fxFont = { fxInkBurst: "KaiTi" }[effect] || preset.font; return { font: fxFont, base: fxBase[effect] || "#ffffff", fill: fxFill[effect] }; }
     if (effect.startsWith("stage")) return { font: preset.font, base: "#ffffff", fill: { stageChrome: "#c5e4ff", stagePrism: "#b8a1ff", stageOrbit: "#c4b0ff", stageLaser: "#76ffe2", stagePoster: "#ff7655", stageShards: "#7cd9ef", stageWings: "#f4a4f0", stageRadar: "#8cf5b8", stageWave: "#86c9ff" }[effect] || "#ffe24a" };
     return { font: preset.font, base: "#ffffff", fill: { inkEcho: "#da4058", moonWrite: "#ddd8ff", redAccent: "#ff4659", blueLabel: "#76caff", pinkStory: "#f78abb", neonTilt: "#55ffd4", twinVertical: "#efddba", greenMatrix: "#65ff57", chromeDepth: "#9bdfff", goldFrame: "#e9c77f", prismStack: "#bda0ff", laserBracket: "#63ffd2", posterImpact: "#ff7655", orbitRing: "#b5bbff", splitWings: "#47d9f5", outlineEcho: "#ffd95b" }[effect] };
   }
@@ -6569,217 +6568,6 @@ ${width} ${height}
       return { x: x - rw / 2, y: ty - fitted / 2, width: rw, height: fitted, text: row };
     });
   }
-  function fxDrawGoldText(ctx, rows, font, fitted, x, y, halfHeight, base, fill, outline, outlineWidth, age, k, revealAll, revealTiming) {
-    const grad = ctx.createLinearGradient(0, y - halfHeight, 0, y + halfHeight);
-    grad.addColorStop(0, base); grad.addColorStop(0.52, "#ffe8ae"); grad.addColorStop(1, fill);
-    const totalChars = rows.reduce((n, row) => n + [...row].length, 0);
-    const delay0 = revealTiming && Number.isFinite(revealTiming.delay) ? revealTiming.delay : 0.04;
-    const span = revealTiming && Number.isFinite(revealTiming.span) ? revealTiming.span : 0.38;
-    const stagger = revealTiming && Number.isFinite(revealTiming.stagger) ? revealTiming.stagger : Math.min(0.022, Math.max(0.008, span / Math.max(1, totalChars)));
-    let order = 0;
-    rows.forEach((row, ri) => {
-      const ty0 = y + (ri - (rows.length - 1) / 2) * fitted * 1.15;
-      const chars = [...row];
-      let totalW = 0; const widths = chars.map((ch) => ctx.measureText(ch).width); widths.forEach((w) => totalW += w);
-      let cx0 = x - totalW / 2;
-      chars.forEach((ch, ci) => {
-        const cw = widths[ci];
-        const charDelay = delay0 + order * stagger;
-        const rv = revealAll ? 1 : Math.max(0, Math.min(1, (age - charDelay) / span));
-        const re = 1 - (1 - rv) ** 3;
-        if (rv > 0) {
-          const und = Math.sin(age * 3.1 + (ri * 5 + ci) * 0.62) * 4.5 * k * re;
-          ctx.save();
-          ctx.translate(cx0 + cw / 2, ty0 + und + (1 - re) * 42 * k);
-          ctx.rotate((1 - re) * (hash(ri * 13 + ci * 7) * 1.6 - 0.8));
-          ctx.scale(0.26 + 0.74 * re, 0.26 + 0.74 * re);
-          ctx.globalAlpha *= re;
-          ctx.shadowColor = "rgba(255,210,110," + (0.45 + 0.35 * (1 - re)) + ")"; ctx.shadowBlur = (14 + 12 * (1 - re)) * k;
-          if (outlineWidth) { ctx.strokeStyle = outline || "#3a1a08"; ctx.lineWidth = outlineWidth * 2.2; ctx.strokeText(ch, -cw / 2, 0); }
-          ctx.fillStyle = grad; ctx.fillText(ch, -cw / 2, 0);
-          ctx.restore();
-        } else if (!revealAll && age > charDelay - 0.14) {
-          // 字块落位前的一缕金光粒子，贴近文字路径汇入
-          const lead = Math.max(0, Math.min(1, 1 - (charDelay - age) / 0.14));
-          ctx.save();
-          ctx.globalAlpha *= 0.55 * lead;
-          ctx.fillStyle = "#ffe9a8";
-          ctx.shadowColor = fill; ctx.shadowBlur = 10 * k;
-          ctx.beginPath();
-          ctx.arc(cx0 + cw / 2 + (hash(order + 3) - 0.5) * 30 * (1 - lead), ty0 - 26 * (1 - lead), 2.2 + 1.8 * lead, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-        cx0 += cw; order++;
-      });
-    });
-  }
-  function fxDragonHead(ctx, hp, prev, base, fill, k, age) {
-    const angle = Math.atan2(hp.y - prev.y, hp.x - prev.x);
-    const hs = Math.max(62, Math.min(88, 72 + 8 * Math.sin(age * 2)));
-    ctx.save();
-    ctx.translate(hp.x, hp.y);
-    ctx.rotate(angle);
-    ctx.shadowColor = "rgba(233,199,127,0.65)"; ctx.shadowBlur = 16 * k;
-    ctx.lineJoin = "round"; ctx.lineCap = "round";
-    // skull + snout
-    ctx.fillStyle = fill; ctx.strokeStyle = "#3a1a08"; ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-hs * 0.7, -hs * 0.42);
-    ctx.quadraticCurveTo(hs * 0.28, -hs * 0.86, hs * 1.22, -hs * 0.24);
-    ctx.quadraticCurveTo(hs * 1.52, 0, hs * 1.22, hs * 0.26);
-    ctx.quadraticCurveTo(hs * 0.32, hs * 0.78, -hs * 0.7, hs * 0.48);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    // open mouth / tongue
-    ctx.fillStyle = "#a8231b";
-    ctx.beginPath(); ctx.moveTo(hs * 0.18, hs * 0.2); ctx.lineTo(hs * 1.34, hs * 0.16); ctx.lineTo(hs * 0.46, hs * 0.44); ctx.closePath(); ctx.fill();
-    // teeth
-    ctx.fillStyle = "#fff8e2";
-    for (let t = 0; t < 3; t++) {
-      const tx = hs * (0.52 + t * 0.24);
-      ctx.beginPath(); ctx.moveTo(tx, hs * 0.19); ctx.lineTo(tx + hs * 0.09, hs * 0.19); ctx.lineTo(tx + hs * 0.045, hs * 0.37); ctx.closePath(); ctx.fill();
-    }
-    // eye
-    ctx.fillStyle = "#240c06"; ctx.beginPath(); ctx.arc(hs * 0.54, -hs * 0.22, hs * 0.14, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#fffbe6"; ctx.beginPath(); ctx.arc(hs * 0.57, -hs * 0.24, hs * 0.06, 0, Math.PI * 2); ctx.fill();
-    // antler horns
-    ctx.strokeStyle = "#f7dc9b"; ctx.lineWidth = Math.max(3, hs * 0.12);
-    ctx.beginPath(); ctx.moveTo(-hs * 0.12, -hs * 0.46); ctx.quadraticCurveTo(-hs * 0.36, -hs * 0.94, -hs * 0.04, -hs * 1.25); ctx.moveTo(-hs * 0.05, -hs * 0.95); ctx.lineTo(hs * 0.2, -hs * 1.06); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(hs * 0.14, -hs * 0.52); ctx.quadraticCurveTo(hs * 0.04, -hs * 0.94, hs * 0.3, -hs * 1.16); ctx.moveTo(hs * 0.12, -hs * 0.85); ctx.lineTo(-hs * 0.08, -hs * 0.96); ctx.stroke();
-    // whiskers
-    ctx.strokeStyle = base; ctx.lineWidth = Math.max(2, hs * 0.07);
-    ctx.beginPath(); ctx.moveTo(hs * 1.1, -hs * 0.08); ctx.bezierCurveTo(hs * 1.68, -hs * 0.42, hs * 1.8, hs * 0.18, hs * 2.24, 0); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(hs * 1.1, hs * 0.12); ctx.bezierCurveTo(hs * 1.62, hs * 0.34, hs * 1.7, hs * 0.68, hs * 2.08, hs * 0.56); ctx.stroke();
-    // mane
-    ctx.fillStyle = "#d94b36";
-    for (let m = 0; m < 4; m++) {
-      const my = -hs * 0.46 + m * hs * 0.28;
-      ctx.beginPath(); ctx.moveTo(-hs * 0.5, my); ctx.lineTo(-hs * 1.08, my - hs * 0.2); ctx.lineTo(-hs * 0.58, my + hs * 0.18); ctx.closePath(); ctx.fill();
-    }
-    ctx.restore();
-  }
-  function paintFxDragonColumn(ctx, o) {
-    const rows = o.rows, font = o.font, fitted = o.fitted, x = o.x, y = o.y, width = o.width, halfHeight = o.halfHeight;
-    const style = o.style, base = o.base, fill = o.fill, age = o.age, k = o.intensity * 0.6 + 0.4;
-    const hit = Math.max(0.08, Math.min(1.2, Number(style.hitMs) / 1000 || 0.38));
-    const win = Math.max(0.08, Math.min(1.2, Number(style.windowMs) / 1000 || 0.35));
-    const dur = Math.max(0.46, Math.min(0.85, win * 1.9));
-    const enterT = Math.min(1, age / dur), enterEase = 1 - (1 - enterT) ** 3;
-    ctx.font = `700 ${fitted}px "${font}"`;
-    const boxes = fxRowBoxes(ctx, rows, x, y, fitted);
-    const ax = width / 2 + fitted * 0.32, ry = Math.max(150, halfHeight + fitted * 0.62);
-    // 气旋光带：绕文字上下盘旋，分为文字后/文字前两层，增强“龙卷柱”空间感
-    function drawSwirl(front) {
-      ctx.save();
-      ctx.lineCap = "round";
-      for (let s = 0; s < 3; s++) {
-        const N2 = 46, pts2 = [];
-        for (let i = 0; i <= N2; i++) {
-          const u = i / N2;
-          const phase = u * Math.PI * 2 * 1.35 + age * (2.1 + hit * 1.4) * k + s * 2.1;
-          const py = y + Math.sin(phase) * ry * (0.46 + s * 0.08) * (0.7 + 0.3 * enterEase);
-          pts2.push({ x: x - width / 2 - fitted * 0.5 + u * (width + fitted), y: py, d: Math.cos(phase) });
-        }
-        for (let i = 0; i < N2; i++) {
-          const p0 = pts2[i], p1 = pts2[i + 1], mid = (p0.d + p1.d) / 2;
-          if ((mid >= 0) !== front) continue;
-          ctx.globalAlpha = (front ? 0.3 : 0.18) * (0.4 + 0.6 * enterEase) * (0.65 + 0.35 * Math.sin(Math.PI * i / N2));
-          ctx.strokeStyle = s === 1 ? base : fill;
-          ctx.lineWidth = (front ? 4.6 : 3.2) - s * 0.7;
-          ctx.shadowColor = fill; ctx.shadowBlur = front ? 12 * k : 6 * k;
-          ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-          if (i % 7 === 3) {
-            ctx.globalAlpha *= 0.9; ctx.fillStyle = "#fff1c4";
-            ctx.beginPath(); ctx.arc(p1.x, p1.y, 2.2 + 1.5 * hash(i + s * 11), 0, Math.PI * 2); ctx.fill();
-          }
-        }
-      }
-      ctx.restore();
-    }
-    // 龙身沿文字水平轴螺旋盘绕：左尾右头，前后穿插文字（cos(theta)>0 在文字前，<0 在文字后）
-    const turns = 2.35, N = 184, pts = [];
-    const phaseOff = age * (1.55 + 0.7 * hit) * k;
-    for (let i = 0; i <= N; i++) {
-      const u = i / N;
-      const theta = u * Math.PI * 2 * turns - phaseOff;
-      const px = x - ax + u * ax * 2 + Math.sin(theta * 0.5 + age * 1.2) * 9 * k;
-      const py = y + Math.sin(theta) * ry * (0.94 + 0.08 * Math.cos(theta * 2));
-      const depth = Math.cos(theta);
-      pts.push({ x: px, y: py, depth, u, theta });
-    }
-    function drawPass(front) {
-      ctx.save();
-      ctx.lineJoin = "round"; ctx.lineCap = "round";
-      for (let i = 0; i < N; i++) {
-        const p0 = pts[i], p1 = pts[i + 1], mid = (p0.depth + p1.depth) / 2;
-        if ((mid >= 0) !== front) continue;
-        const u = (i + 0.5) / N;
-        const w = 7 + 29 * Math.sin(Math.pow(u, 0.78) * Math.PI) + (u > 0.82 ? (u - 0.82) * 92 : 0);
-        ctx.strokeStyle = "rgba(38,16,6,0.96)"; ctx.lineWidth = w + 9;
-        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-        ctx.strokeStyle = fill; ctx.lineWidth = w;
-        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-        ctx.save(); ctx.globalAlpha *= 0.78; ctx.strokeStyle = base; ctx.lineWidth = Math.max(1.5, w * 0.3);
-        ctx.beginPath(); ctx.moveTo(p0.x, p0.y - w * 0.14); ctx.lineTo(p1.x, p1.y - w * 0.14); ctx.stroke(); ctx.restore();
-        if (i % 4 === 1) {
-          const dxs = p1.x - p0.x, dys = p1.y - p0.y;
-          ctx.save(); ctx.globalAlpha *= 0.55; ctx.fillStyle = "#b8741f";
-          ctx.beginPath(); ctx.ellipse(p0.x, p0.y, w * 0.42, w * 0.24, Math.atan2(dys, dxs), 0, Math.PI * 2); ctx.fill(); ctx.restore();
-        }
-        if (i % 5 === 0) {
-          const dx = p1.x - p0.x, dy = p1.y - p0.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
-          const side = mid >= 0 ? 1 : -1, bx = (p0.x + p1.x) / 2, by = (p0.y + p1.y) / 2;
-          ctx.fillStyle = "#d13f2b";
-          ctx.beginPath(); ctx.moveTo(bx + nx * side * w * 0.3, by + ny * side * w * 0.3);
-          ctx.lineTo(bx + nx * side * (w * 0.3 + 22), by + ny * side * (w * 0.3 + 22) + 6);
-          ctx.lineTo(bx + dx / len * 14 + nx * side * w * 0.3, by + dy / len * 14 + ny * side * w * 0.3);
-          ctx.closePath(); ctx.fill();
-        }
-      }
-      // tail fan
-      const tp = pts[0], np = pts[5];
-      if ((tp.depth >= 0) === front) {
-        const ang = Math.atan2(np.y - tp.y, np.x - tp.x);
-        ctx.save(); ctx.translate(tp.x, tp.y); ctx.rotate(ang);
-        ctx.fillStyle = fill; ctx.strokeStyle = "#3a1a08"; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(58, -30); ctx.lineTo(40, 0); ctx.lineTo(58, 30); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.restore();
-      }
-      const hp = pts[N], prev = pts[N - 7];
-      if ((hp.depth >= 0) === front) fxDragonHead(ctx, hp, prev, base, fill, k, age);
-      ctx.restore();
-    }
-    // 入场冲击环与上升金尘
-    if (age < dur) {
-      ctx.save();
-      ctx.globalAlpha *= (1 - enterT) * 0.55 * k;
-      ctx.strokeStyle = fill; ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(x, y, width * 0.18 + enterEase * width * 0.62, halfHeight * 0.32 + enterEase * halfHeight * 1.05, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.save();
-    for (let i = 0; i < 16; i++) {
-      const rise = (age * (0.22 + hash(i + 3) * 0.35) + hash(i + 7)) % 1;
-      const px = x - width / 2 - 40 + hash(i) * (width + 80) + Math.sin(age * 2.4 + i) * 20;
-      const py = y + halfHeight + 90 - rise * (halfHeight * 2 + 180);
-      ctx.globalAlpha = 0.42 * (1 - rise) * enterEase;
-      ctx.fillStyle = i % 2 ? "#ffe7a6" : fill;
-      ctx.beginPath(); ctx.arc(px, py, 1.8 + hash(i + 5) * 2.6, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-    drawSwirl(false);
-    drawPass(false);
-    drawSwirl(true);
-    fxDrawGoldText(ctx, rows, font, fitted, x, y, halfHeight, base, fill, style.outline, style.outlineWidth, age, k, false, {
-      delay: 0.04,
-      span: Math.max(0.22, Math.min(0.5, dur * 0.62)),
-      stagger: Math.min(0.022, Math.max(0.007, (Math.max(0.22, Math.min(0.5, dur * 0.62))) / Math.max(1, rows.reduce((n, row) => n + [...row].length, 0) + 2)))
-    });
-    drawPass(true);
-    return boxes;
-  }
   function paintFxInkBurst(ctx, o) {
     const rows = o.rows, font = o.font, fitted = o.fitted, x = o.x, y = o.y, width = o.width, halfHeight = o.halfHeight;
     const style = o.style, base = o.base, fill = o.fill, age = o.age, k = o.intensity * 0.6 + 0.4;
@@ -6921,7 +6709,7 @@ ${width} ${height}
     const glyphs = [...line.text], vertical = id === "stageVertical" && new RegExp("\\p{Script=Han}", "u").test(line.text) && glyphs.length <= 28;
     const size = style.size * 2.8;
     const rows = [];
-    if (["stageImpact", "stagePoster", "stageChrome", "stageWings", "fxPulse", "fxNeonMarquee", "fxGlassShatter", "fxParticleAssemble", "fxColorGlitch", "fxMercury", "fxMetroRun", "fxLaserEtch", "fxBarSlam", "fxSupernova", "fxLaserSlash", "fxMirrorBounce", "fxHeatWave", "fxSpotFollow", "fxHoloFloat", "fxFireRain", "fxInkBurst", "fxStarBarrage", "fxThunderFlash", "fxTornadoColumn"].includes(id) && glyphs.length > 8) {
+    if (["stageImpact", "stagePoster", "stageChrome", "stageWings", "fxPulse", "fxNeonMarquee", "fxGlassShatter", "fxParticleAssemble", "fxColorGlitch", "fxMercury", "fxMetroRun", "fxLaserEtch", "fxBarSlam", "fxSupernova", "fxLaserSlash", "fxMirrorBounce", "fxHeatWave", "fxSpotFollow", "fxHoloFloat", "fxFireRain", "fxInkBurst", "fxStarBarrage", "fxThunderFlash"].includes(id) && glyphs.length > 8) {
       const cached = stageRows.get(line);
       if ((cached == null ? void 0 : cached.text) === line.text) rows.push(...cached.rows);
       else {
@@ -6961,11 +6749,6 @@ ${width} ${height}
     karaoke.applyMotion(ctx, animation, x, y);
     if (id === "fxInkBurst" && !vertical) {
       const boxes = paintFxInkBurst(ctx, { rows, font, fitted, x, y, width, halfHeight, style, base, fill, age, intensity: a });
-      ctx.restore();
-      return boxes;
-    }
-    if (id === "fxTornadoColumn" && !vertical) {
-      const boxes = paintFxDragonColumn(ctx, { rows, font, fitted, x, y, width, halfHeight, style, base, fill, age, intensity: a });
       ctx.restore();
       return boxes;
     }
@@ -7805,41 +7588,6 @@ ${width} ${height}
       textRot = Math.sin(age * 55) * 0.045 * (1 - ease) * k + Math.sin(age * 72) * 0.006 * flicker;
       fxAlpha = age < flashDur + 0.12 ? (0.62 + 0.38 * Math.abs(Math.sin(age * 58))) : 1;
     }
-    if (id === "fxTornadoColumn") {
-      // 对标剪映「圆柱体滚动」700ms：气旋从底部卷起并逐渐展开成横排
-      const torDur = Math.max(0.46, Math.min(0.85, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.9));
-      const t = Math.min(1, age / torDur), ease = 1 - (1 - t) ** 3;
-      ctx.save();
-      ctx.globalAlpha *= Math.max(0, 1 - ease) * 0.5 * k;
-      ctx.strokeStyle = fill; ctx.lineWidth = 3;
-      for (let s = 0; s < 3; s++) {
-        ctx.beginPath();
-        ctx.ellipse(x, y + halfHeight * (0.55 - s * 0.12) * (1 - ease * 0.4), (width * 0.12 + ease * width * 0.46) * (1 - s * 0.16), 26 + s * 10, age * (2.4 + s), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-      for (let i = 0; i < 22; i++) {
-        const th = i * 0.68 + age * (5 + hitWindow * 3) * (0.4 + ease) + hash(i) * 0.5;
-        const rise = (1 - ease) * (i / 22) * 280;
-        const rr = (56 + i * 5) * (1 - ease) + ease * (width / 2 + 34) * (i % 2 ? 1 : 0.82);
-        const px = x + Math.cos(th) * rr;
-        const py = y + halfHeight - rise + Math.sin(th) * (18 + 10 * (1 - ease)) - ease * halfHeight * (i / 22);
-        const trailPx = x + Math.cos(th - 0.25) * rr * 1.02, trailPy = y + halfHeight - rise + Math.sin(th - 0.25) * 20 - ease * halfHeight * (i / 22);
-        ctx.save();
-        ctx.globalAlpha *= (0.72 * (1 - ease) + 0.12) * k;
-        ctx.strokeStyle = i % 2 ? fill : base; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(trailPx, trailPy); ctx.lineTo(px, py); ctx.stroke();
-        ctx.fillStyle = i % 3 === 0 ? "#fff2c8" : i % 2 ? fill : base;
-        ctx.shadowColor = fill; ctx.shadowBlur = 8 * k;
-        ctx.beginPath(); ctx.arc(px, py, 2.8 + hash(i + 2) * 3.4, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-      textScaleX = 0.2 + 0.8 * ease;
-      textScaleY = 1 + (1 - ease) * 0.18 * k;
-      fxDY = (1 - ease) * 35 * k;
-      textRot = Math.sin(age * 8) * (1 - ease) * 0.04 * k;
-      fxAlpha = 0.3 + 0.7 * ease;
-    }
     if (fxAlpha < 1) ctx.globalAlpha *= fxAlpha;
     if (fxDX || fxDY) ctx.translate(fxDX, fxDY);
     if (textScaleX !== 1 || textScaleY !== 1 || textRot || textSkewX) {
@@ -8046,7 +7794,7 @@ ${width} ${height}
         boxes.push({ x: tx - step / 2, y: ty - step / 2, width: step, height: step, text: g });
       });
     } else {
-      const foreground = (perCharActive || id === "fxHeatWave" || id === "fxParticleAssemble" || id === "fxStarBarrage" || id === "fxTornadoColumn") ? null : foregroundRows(ctx, rows, font, fitted, style);
+      const foreground = (perCharActive || id === "fxHeatWave" || id === "fxParticleAssemble" || id === "fxStarBarrage") ? null : foregroundRows(ctx, rows, font, fitted, style);
       let before = 0;
       let revealClipW = null;
       if (id === "fxLaserEtch") {
@@ -8130,33 +7878,6 @@ ${width} ${height}
             ctx.save(); ctx.translate(cx0 + cw / 2 + ox, ty + oy); ctx.rotate(rot); ctx.scale(sc, sc);
             ctx.globalAlpha *= Math.min(1, se * 1.35 + 0.03); ctx.fillStyle = sweepFill;
             if (dist > 0.02) { ctx.shadowColor = fill; ctx.shadowBlur = 14 * dist * k; }
-            if (style.outlineWidth) { ctx.strokeStyle = style.outline; ctx.lineWidth = style.outlineWidth * 2; ctx.strokeText(ch, -cw / 2, 0); }
-            ctx.fillText(ch, -cw / 2, 0); ctx.restore();
-            cx0 += cw;
-          });
-          ctx.restore();
-          boxes.push({ x: x - rw / 2, y: ty - fitted / 2, width: rw, height: fitted, text: row });
-          before += [...row].length;
-          return;
-        }
-        if (id === "fxTornadoColumn") {
-          const torDur = Math.max(0.46, Math.min(0.85, Math.max(0.08, Number(style.windowMs) / 1000 || 0.35) * 1.9));
-          const chars = [...row]; let cx0 = x - rw / 2;
-          ctx.save(); ctx.textAlign = "left"; ctx.font = `700 ${fitted}px "${font}"`;
-          chars.forEach((ch, ci) => {
-            const cw = ctx.measureText(ch).width;
-            const abs = before + ci;
-            const delay = Math.min(0.14, abs * 0.012);
-            const pt = Math.max(0, Math.min(1, (age - delay) / Math.max(0.26, torDur - 0.14)));
-            const te = 1 - (1 - pt) ** 3, dist = 1 - te;
-            const phase = abs * 0.55;
-            const ox = Math.sin(age * 6 + phase) * 82 * dist * k + Math.sin(phase) * 28 * dist;
-            const oy = (150 + (ci % 5) * 34) * dist * k + Math.cos(age * 5 + phase) * 42 * dist * k;
-            const rot = Math.sin(age * 5.5 + phase) * 1.45 * dist;
-            const sc = 0.5 + 0.5 * te + 0.08 * Math.sin(Math.min(1, te) * Math.PI);
-            ctx.save(); ctx.translate(cx0 + cw / 2 + ox, ty + oy); ctx.rotate(rot); ctx.scale(sc, sc);
-            ctx.globalAlpha *= Math.min(1, te * 1.18 + 0.06); ctx.fillStyle = sweepFill;
-            if (dist > 0.02) { ctx.shadowColor = fill; ctx.shadowBlur = 12 * dist * k; }
             if (style.outlineWidth) { ctx.strokeStyle = style.outline; ctx.lineWidth = style.outlineWidth * 2; ctx.strokeText(ch, -cw / 2, 0); }
             ctx.fillText(ch, -cw / 2, 0); ctx.restore();
             cx0 += cw;
