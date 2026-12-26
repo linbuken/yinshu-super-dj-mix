@@ -31,7 +31,11 @@ assert.ok(renderCore.includes('const lean = !!opts.lean'), 'render core lean opt
 assert.ok(stageCss.includes('body.lean-mode .tickerBar'), 'lean mode hides non-lyric layers');
 assert.ok(stageCss.includes('html.stage-embed .controls'), 'embed mode hides controls');
 
-// 防卡顿开关与同步
+// 防卡顿开关与同步（自动防卡顿已关闭，仅保留手动开关）
+assert.ok(!home.includes('PerfGuard.createGuard'), 'home must not create auto perf guard');
+assert.ok(!stage.includes('PerfGuard.createGuard'), 'stage must not create auto perf guard');
+assert.ok(home.includes('autoLean: false'), 'home must tell stage autoLean=false');
+assert.ok(stage.includes('const wantLean = !!lagEcoStage'), 'stage lean mode only follows manual switch');
 assert.ok(home.includes("const ECO_PREF_KEY = 'yinshu.lagEco.v1'"), 'manual lean preference persisted');
 assert.ok(home.includes('function setManualEco'), 'manual lean setter');
 assert.ok(home.includes('function handleStageLeanReport'), 'stage auto lean report handler');

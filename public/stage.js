@@ -90,24 +90,15 @@ let screenMode = 'contain';
 try { screenMode = localStorage.getItem('lyriclab.stage.screenMode') === 'cover' ? 'cover' : 'contain'; } catch {}
 let lyricOffsetMs = 0;
 let lagEcoStage = false;      // 手动防卡顿（首页按钮 / 大屏控制）
-let remoteAutoLean = false;   // 首页自动检测同步过来的防卡顿
-let localAutoLean = false;    // 大屏自身检测（帧率 / 长帧 / 内存）
+let remoteAutoLean = false;   // 兼容旧版控制消息字段；自动防卡顿已关闭
+let localAutoLean = false;    // 兼容旧版：自动防卡顿已关闭，不再由大屏自身检测触发
 let localAutoReason = '';
 let leanMode = false;
 let leanReason = '';
 let lastLeanReportAt = 0;
-let stagePerfGuard = (window.PerfGuard && typeof window.PerfGuard.createGuard === 'function')
-  ? window.PerfGuard.createGuard() : null;
+// 自动防卡顿已关闭：仅允许用户手动切换防卡顿，不再创建性能采样器
+let stagePerfGuard = null;
 let stagePerfObserver = null;
-try {
-  if (stagePerfGuard && window.PerformanceObserver && PerformanceObserver.supportedEntryTypes
-      && PerformanceObserver.supportedEntryTypes.indexOf('longtask') >= 0) {
-    stagePerfObserver = new PerformanceObserver(list => {
-      for (const e of list.getEntries()) stagePerfGuard.recordLongTask(e.duration);
-    });
-    stagePerfObserver.observe({ entryTypes: ['longtask'] });
-  }
-} catch (e) {}
 let streamMode = null;
 let streamAccentCanvas = null;
 let liveLyricCanvas = null;
@@ -1349,10 +1340,10 @@ function pauseStageMediaForLean() {
 }
 
 function updateLeanMode(force) {
-  // 防卡顿极简歌词只作用于首页嵌入预览（?embed=1）；独立大屏始终保留全部现场元素。
-  const wantLean = !!(lagEcoStage || remoteAutoLean || localAutoLean);
+  // 防卡顿极简歌词只作用于首页嵌入预览（?embed=1）且仅由用户手动开关触发
+  const wantLean = !!lagEcoStage;
   const next = stageEmbed && wantLean;
-  const reason = next ? (lagEcoStage ? 'manual' : (localAutoLean ? (localAutoReason || 'auto') : (remoteAutoLean ? 'auto' : ''))) : '';
+  const reason = next ? 'manual' : '';
   if (!force && next === leanMode && reason === leanReason) return;
   const prev = leanMode;
   leanMode = next;
@@ -1392,19 +1383,8 @@ function reportStageLean(force) {
 }
 
 function sampleStagePerf(nowPf) {
-  // 只让预览嵌入页参与自动防卡顿；独立大屏不因自身性能采样进入极简模式。
-  if (!stageEmbed || !stagePerfGuard) return;
-  if (document.hidden) { try { stagePerfGuard.suspend(); } catch (e) {} return; }
-  try {
-    const heap = window.PerfGuard && typeof window.PerfGuard.readHeap === 'function' ? window.PerfGuard.readHeap() : null;
-    const res = stagePerfGuard.sample(nowPf, heap);
-    if (res && res.changed) {
-      localAutoLean = !!res.lean;
-      localAutoReason = res.lean ? (res.changedReason || res.reason || 'lag') : '';
-      updateLeanMode();
-      reportStageLean(true);
-    }
-  } catch (e) {}
+  // 自动防卡顿已关闭：仅保留手动防卡顿开关
+  return;
 }
 
 function draw(t) {
@@ -1676,7 +1656,7 @@ bc.onmessage = e => {
     }
     if (typeof m.offsetMs === 'number') { lyricOffsetMs = m.offsetMs; markDirty(); }
     if (typeof m.lagEco === 'boolean') { if (stageEmbed) { lagEcoStage = m.lagEco; updateLeanMode(); markDirty(); } }
-    if (typeof m.autoLean === 'boolean') { if (stageEmbed) { remoteAutoLean = m.autoLean; updateLeanMode(); markDirty(); } }
+    if (typeof m.autoLean === 'boolean') { if (stageEmbed) { remoteAutoLean = false; updateLeanMode(); markDirty(); } }
     if (m.resetAuto && stageEmbed) {
       localAutoLean = false;
       localAutoReason = '';

@@ -1578,7 +1578,12 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
     }
     setMusicBoundStatus('未找到现成歌词，正在自动识别：' + display + '…', 'warn');
     tsBeginRecognize(track);
-    const body = { reuse: true, title: track.title || '', artist: track.artist || '', durationMs: Number(track.durationMs) || 0 };
+    const body = {
+      reuse: true, title: track.title || '', artist: track.artist || '', durationMs: Number(track.durationMs) || 0,
+      screen: true, source: 'auto',
+      styleName: trackStyleInfoNow().styleName, styleKey: trackStyleInfoNow().styleKey,
+      materialId: currentTrackMaterialIdNow()
+    };
     if (track.file) body.file = track.file;
     const r = await api('/api/live/recognize', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
@@ -1592,17 +1597,21 @@ async function syncMusicBoundLyrics(track, key, seq, liveState) {
       const audioId = r.audioId || '';
       const trackKey = (r.binding && r.binding.trackKey) || track.trackKey || '';
       musicLyricsCache.set(key, { timeline: r.timeline, title, audioId, projectId, trackKey });
-      const posted = await postTrackToScreen({
-        trackKey,
-        file: track.file || '',
-        title,
-        artist: track.artist || '',
-        audioId,
-        projectId,
-        styleName: trackStyleInfoNow().styleName,
-        styleKey: trackStyleInfoNow().styleKey,
-        materialId: currentTrackMaterialIdNow()
-      });
+      // 后端已按 source=auto 强制写屏；若响应里没有写屏结果，再兜底调用一次 /api/screen/track
+      let posted = r.screen ? { ok: true, ...r.screen } : null;
+      if (!posted) {
+        posted = await postTrackToScreen({
+          trackKey,
+          file: track.file || '',
+          title,
+          artist: track.artist || '',
+          audioId,
+          projectId,
+          styleName: trackStyleInfoNow().styleName,
+          styleKey: trackStyleInfoNow().styleKey,
+          materialId: currentTrackMaterialIdNow()
+        });
+      }
       if (seq !== musicLyricsSeq) { tsEndRecognize(track); return; }
       if (!posted || !posted.ok) {
         previewScreenSig = '';
@@ -1933,7 +1942,28 @@ async function handleTrackAutoFollow(s) {
         const rTitle = rr.title || track.title || display;
         const rAudioId = rr.audioId || '';
         const rProjectId = rr.projectId || '';
-        const rSig = scopedPreviewSigFor(rr.screenTrack || null, rTitle, rAudioId, rProjectId);
+        // 自动识别完成后强制写屏：后端 source=auto 已写屏；如响应未携带写屏结果则前端兜底写一次
+        let screenInfo = rr.screen || null;
+        let screenWarning = '';
+        if (!screenInfo) {
+          const posted = await postTrackToScreen({
+            trackKey: rr.trackKey || (rr.binding && rr.binding.trackKey) || track.trackKey || '',
+            file: track.file || '',
+            title: rTitle,
+            artist: track.artist || '',
+            audioId: rAudioId,
+            projectId: rProjectId,
+            styleName: style.styleName || '',
+            styleKey: style.styleKey || '',
+            materialId
+          });
+          if (posted && posted.ok) screenInfo = posted;
+          else screenWarning = (posted && (posted.error || posted.code)) || '网络错误';
+        }
+        if (seq !== trackAutoSeq) return;
+        const screenTrack = rr.screenTrack || (screenInfo && screenInfo.screenTrack)
+          || (screenInfo && screenInfo.screen && screenInfo.screen.track) || null;
+        const rSig = scopedPreviewSigFor(screenTrack, rTitle, rAudioId, rProjectId);
         showBoundPreviewTimeline(rr.timeline, rTitle, rAudioId, rProjectId, s, rSig);
         deckPrepState.at = 0;
         if (lastLiveSnapshot) ensureDeckPreparations(lastLiveSnapshot);
@@ -1947,9 +1977,13 @@ async function handleTrackAutoFollow(s) {
         if (typeof loadAccount === 'function') { try { loadAccount(); } catch {} }
         if (window.TrackSync && TrackSync.setStatus) {
           const cost = Number((rr.cost != null ? rr.cost : (rr.credits && rr.credits.cost)) || 0);
-          TrackSync.setStatus(rr.cached || rr.existing
-            ? '歌词已识别并同步' + (rr.screen ? '上屏' : '') + '（缓存未扣费）'
-            : `歌词已自动识别并同步${rr.screen ? '上屏' : ''}${cost ? `，扣除 ${cost} 积分` : ''}`, 'ok');
+          if (screenWarning) {
+            TrackSync.setStatus('歌词已自动识别，但同步大屏失败：' + screenWarning, 'err');
+          } else {
+            TrackSync.setStatus(rr.cached || rr.existing
+              ? '歌词已识别并同步上屏（缓存未扣费）'
+              : `歌词已自动识别并同步上屏${cost ? `，扣除 ${cost} 积分` : ''}`, 'ok');
+          }
           TrackSync.refresh({ silent: true });
         }
       } else if (rr && (rr.code === 'no-file' || rr.code === 'no-deck-file')) {
@@ -4303,17 +4337,7 @@ window.__kickOverlayPreview = function () { scheduleOverlayPreview(0); };
 function overlayPreviewLoop(nowPerf) {
   overlayPreviewRaf = 0;
   // 页面隐藏时彻底停掉 rAF 与画布预览（回到前台由 visibilitychange 恢复）
-  if (document.hidden) {
-    try { homePerfGuard && homePerfGuard.suspend(); } catch (e) {}
-    return;
-  }
-  try {
-    if (homePerfGuard) {
-      const heap = window.PerfGuard && typeof window.PerfGuard.readHeap === 'function' ? window.PerfGuard.readHeap() : null;
-      const res = homePerfGuard.sample(nowPerf, heap);
-      if (res && res.changed && !lagEco) setHomeAutoLean(res.lean, res.changedReason || res.reason || 'lag');
-    }
-  } catch (e) {}
+  if (document.hidden) return;
   let active = false;
   try {
     const now = Date.now();
@@ -4363,7 +4387,6 @@ function overlayPreviewLoop(nowPerf) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  try { homePerfGuard && homePerfGuard.resume && homePerfGuard.resume(); } catch (e) {}
   scheduleOverlayPreview(0);
 });
 scheduleOverlayPreview(0);
@@ -5245,41 +5268,20 @@ $('screenMode').addEventListener('change', e => {
 const ECO_PREF_KEY = 'yinshu.lagEco.v1';
 let lagEco = false;
 try { lagEco = localStorage.getItem(ECO_PREF_KEY) === '1'; } catch (e) {}
-let homeAutoLean = false;
-let homeAutoReason = '';
-let stageAutoLean = false;
-let stageAutoReason = '';
-const stageLeanReports = new Map();
-let homePerfGuard = (window.PerfGuard && typeof window.PerfGuard.createGuard === 'function')
-  ? window.PerfGuard.createGuard() : null;
-let homePerfObserver = null;
-try {
-  if (homePerfGuard && window.PerformanceObserver && PerformanceObserver.supportedEntryTypes
-      && PerformanceObserver.supportedEntryTypes.indexOf('longtask') >= 0) {
-    homePerfObserver = new PerformanceObserver(list => {
-      for (const e of list.getEntries()) homePerfGuard.recordLongTask(e.duration);
-    });
-    homePerfObserver.observe({ entryTypes: ['longtask'] });
-  }
-} catch (e) {}
-
-function isAutoLean() { return !!(homeAutoLean || stageAutoLean); }
-function currentAutoLeanReason() { return homeAutoLean ? (homeAutoReason || 'lag') : (stageAutoLean ? (stageAutoReason || 'lag') : ''); }
+// 自动防卡顿已关闭：不再根据帧率/内存自动切换，仅保留用户手动开关
+function isAutoLean() { return false; }
+function currentAutoLeanReason() { return ''; }
 
 function refreshEcoButtonUI() {
   const effective = isPreviewLeanNow();
-  const auto = isAutoLean();
-  const reason = currentAutoLeanReason();
   const btn = $('btnEco');
   if (btn) {
     btn.classList.toggle('on', effective);
     btn.setAttribute('aria-pressed', String(effective));
-    btn.textContent = effective
-      ? (auto && !lagEco ? '自动防卡顿' : '防卡顿 · 开')
-      : '防卡顿 · 关';
-    btn.title = auto
-      ? ('已自动开启预览极简歌词：' + (reason === 'memory' ? '内存占用较高' : '检测到画面卡顿') + '，仅首页预览只保留歌词同步；大屏保持完整画面，点击可关闭')
-      : (lagEco ? '已开启：只在首页预览保留歌词同步，大屏保持完整画面' : '点击开启：卡顿时只在首页预览只保留歌词，大屏保持完整画面');
+    btn.textContent = effective ? '防卡顿 · 开' : '防卡顿 · 关';
+    btn.title = effective
+      ? '已开启：仅首页预览只保留歌词同步，大屏保持完整画面，点击关闭'
+      : '点击开启：仅首页预览只保留歌词，大屏保持完整画面';
   }
   const toggle = $('btnLagToggle');
   if (toggle) {
@@ -5293,8 +5295,8 @@ function syncLeanControlToStage(resetAuto) {
   syncStage({
     type: 'control',
     lagEco: !!lagEco,
-    autoLean: isAutoLean(),
-    leanReason: currentAutoLeanReason(),
+    autoLean: false,
+    leanReason: '',
     resetAuto: !!resetAuto
   });
 }
@@ -5302,78 +5304,19 @@ function syncLeanControlToStage(resetAuto) {
 function setManualEco(on, silent) {
   lagEco = !!on;
   try { localStorage.setItem(ECO_PREF_KEY, lagEco ? '1' : '0'); } catch (e) {}
-  let resetAuto = false;
-  if (!lagEco) {
-    // 用户手动关闭：同时清掉自动防卡顿，让画面立即恢复；自动检测会在冷却后重新评估
-    if (isAutoLean() || stageLeanReports.size) resetAuto = true;
-    homeAutoLean = false;
-    homeAutoReason = '';
-    stageAutoLean = false;
-    stageAutoReason = '';
-    stageLeanReports.clear();
-    try { homePerfGuard && homePerfGuard.reset(performance.now()); } catch (e) {}
-  }
   refreshEcoButtonUI();
   applyEcoPreviewVideo();
-  syncLeanControlToStage(resetAuto);
+  syncLeanControlToStage(!lagEco);
   if (!silent) {
     if (lagEco) toast('防卡顿已开启：仅首页预览只保留歌词，大屏保持完整画面');
     else toast('防卡顿已关闭：预览已恢复完整画面与视频同步');
   }
 }
 
-function setHomeAutoLean(on, reason, silent) {
-  const next = !!on;
-  const why = next ? (reason || 'lag') : '';
-  if (next === homeAutoLean && (!next || why === homeAutoReason)) return;
-  homeAutoLean = next;
-  homeAutoReason = why;
-  refreshEcoButtonUI();
-  applyEcoPreviewVideo();
-  syncLeanControlToStage();
-  if (!silent && !lagEco) {
-    if (homeAutoLean && !stageAutoLean) {
-      toast('自动防卡顿已开启：' + (homeAutoReason === 'memory' ? '内存占用较高' : '检测到画面卡顿') + '，仅在首页预览保留歌词同步（大屏保持完整）');
-    } else if (!homeAutoLean && !stageAutoLean) {
-      toast('自动防卡顿已恢复：已恢复完整画面');
-    }
-  }
-}
-
-function setStageAutoLean(on, reason) {
-  const next = !!on;
-  const why = next ? (reason || 'lag') : '';
-  if (next === stageAutoLean && (!next || why === stageAutoReason)) return;
-  const prev = stageAutoLean;
-  stageAutoLean = next;
-  stageAutoReason = why;
-  refreshEcoButtonUI();
-  applyEcoPreviewVideo();
-  syncLeanControlToStage();
-  if (!lagEco && !homeAutoLean) {
-    if (stageAutoLean) toast('预览检测到卡顿，已仅在首页预览开启极简歌词（大屏保持完整画面）');
-    else if (prev) toast('预览已恢复，极简歌词模式已关闭');
-  }
-}
-
-function handleStageLeanReport(id, lean, reason) {
-  if (!id) return;
-  const now = Date.now();
-  for (const [k, r] of stageLeanReports) {
-    if (now - (r.at || 0) > 12000) stageLeanReports.delete(k);
-  }
-  if (lean) stageLeanReports.set(id, { lean: true, reason: reason || 'lag', at: now });
-  else stageLeanReports.delete(id);
-  let on = false, why = '';
-  for (const r of stageLeanReports.values()) {
-    if (r.lean) { on = true; why = r.reason || why; break; }
-  }
-  setStageAutoLean(on, why);
-}
+// 兼容旧版嵌入预览可能发来的自动降级上报：自动防卡顿已关闭，直接忽略
+function handleStageLeanReport() {}
 
 function handleEcoButtonClick() {
-  // 自动防卡顿状态下点击按钮表示关闭并清除自动锁定；否则切换手动防卡顿
-  if (!lagEco && isAutoLean()) { setManualEco(false); return; }
   setManualEco(!lagEco);
 }
 const btnLagToggleEl = $('btnLagToggle');

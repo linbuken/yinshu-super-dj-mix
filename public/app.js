@@ -2555,7 +2555,7 @@ async function recognizeLiveTrack(key, opts = {}) {
     const r = await api('/api/live/recognize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reuse: true })
+      body: JSON.stringify({ reuse: true, screen: !opts.manual, source: opts.manual ? 'manual' : 'auto' })
     });
     if (!r.ok) {
       if (r.code === 'insufficient-credits') {

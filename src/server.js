@@ -8292,6 +8292,8 @@ async function handle(req, res, settings) {
     let artist = String(body.artist || target.artist || '');
     const durationMs = Number(body.durationMs) || Number(target.durationMs) || 0;
     let trackKey = target.trackKey || trackKeyForTrack({ file, title, artist });
+    // 自动识别完成后强制写屏：source=auto 或显式 screen=true 都必须写入大屏
+    const wantScreen = body.screen === true || body.screen === 1 || body.screen === '1' || body.screen === 'true' || body.source === 'auto';
     // 先尝试定位真实音频：拿到文件后只信任按路径/歌曲归属建立的绑定，
     // 不能先按标题/时长匹配工程，否则切歌瞬间“旧曲名 + 新时长”会把别的歌工程接到当前文件上。
     if (!file && (title || artist || durationMs)) {
@@ -8332,7 +8334,7 @@ async function handle(req, res, settings) {
         }
         const finalTitle = title || persisted.project && persisted.project.name || '';
         let screenInfo = null;
-        if (body.screen) {
+        if (wantScreen) {
           try {
             screenInfo = setScreenTrackRecord({
               trackKey: persisted.binding.trackKey, title: finalTitle, artist,
@@ -8346,7 +8348,7 @@ async function handle(req, res, settings) {
           ok: true, existing: true, cached: true, cost: 0,
           timeline: found.timeline, audioId: persisted.binding.audioId, projectId: persisted.binding.projectId,
           title: finalTitle, artist, trackKey: persisted.binding.trackKey, binding: persisted.binding,
-          ...(screenInfo ? { screen: screenInfo } : {}),
+          ...(screenInfo ? { screen: screenInfo, screenTrack: screenInfo.screenTrack } : {}),
           account: isCloudMode() ? cloudAccountCached() : account.summary()
         });
       }
@@ -8422,7 +8424,7 @@ async function handle(req, res, settings) {
         return json(res, 400, { ok: false, error: e.message });
       }
       let screenInfo = null;
-      if (body.screen) {
+      if (wantScreen) {
         try {
           screenInfo = setScreenTrackRecord({
             trackKey: persisted.binding.trackKey, title: finalTitle, artist, file,
@@ -8436,7 +8438,7 @@ async function handle(req, res, settings) {
         ok: true, existing: true, cached: true, cost: 0,
         timeline: existing.timeline, audioId: persisted.binding.audioId, projectId: persisted.binding.projectId,
         title: finalTitle, artist, trackKey: persisted.binding.trackKey, binding: persisted.binding,
-        ...(screenInfo ? { screen: screenInfo } : {}),
+        ...(screenInfo ? { screen: screenInfo, screenTrack: screenInfo.screenTrack } : {}),
         account: isCloudMode() ? cloudAccountCached() : account.summary()
       });
     }
@@ -8470,7 +8472,7 @@ async function handle(req, res, settings) {
       return json(res, 400, { ok: false, error: e.message });
     }
     let screenInfo = null;
-    if (body.screen) {
+    if (wantScreen) {
       try {
         screenInfo = setScreenTrackRecord({
           trackKey: persisted.binding.trackKey, title: finalTitle, artist, file,
@@ -8489,7 +8491,7 @@ async function handle(req, res, settings) {
       title: finalTitle,
       artist,
       binding: persisted.binding,
-      ...(screenInfo ? { screen: screenInfo } : {})
+      ...(screenInfo ? { screen: screenInfo, screenTrack: screenInfo.screenTrack } : {})
     });
   }
 
@@ -10548,6 +10550,39 @@ async function handle(req, res, settings) {
       deckIndex: rem.deckIndex
     };
     const liveTrackKey = trackKeyForTrack({ file, title: liveInfo.title || liveTitle, artist: liveInfo.artist || liveArtist });
+    // 自动识别完成后强制写屏：source=auto 或显式 screen=true；写屏失败不阻断识别返回，前端会再兜底一次
+    const wantScreen = body.screen === true || body.screen === 1 || body.screen === '1' || body.screen === 'true' || body.source === 'auto';
+    const finishLiveResponse = (out) => {
+      const payload = { ...((out && out.body) || {}), live: liveInfo };
+      if (wantScreen && out && out.status === 200 && payload.ok && payload.timeline
+          && Array.isArray(payload.timeline.segments) && payload.timeline.segments.length) {
+        try {
+          const b = (payload.binding && payload.binding.trackKey)
+            ? payload.binding
+            : ((payload.trackKey ? trackBindings.get(payload.trackKey) : null) || trackBindings.findByPath(file));
+          const screenInfo = setScreenTrackRecord({
+            file,
+            title: liveInfo.title || (b && b.title) || payload.title || trackFileName(file),
+            artist: liveInfo.artist || (b && b.artist) || payload.artist || '',
+            trackKey: (b && b.trackKey) || liveTrackKey,
+            audioId: payload.audioId || (b && b.audioId) || '',
+            projectId: payload.projectId || (b && b.projectId) || '',
+            timeline: payload.timeline,
+            binding: b,
+            styleName: body.styleName || '',
+            styleKey: body.styleKey || '',
+            materialId: body.materialId || ''
+          });
+          payload.screen = screenInfo;
+          payload.screenTrack = screenInfo.screenTrack;
+          payload.trackKey = screenInfo.trackKey || payload.trackKey || liveTrackKey;
+        } catch (e) {
+          payload.screenError = e.message || '同步大屏失败';
+          console.warn('[live] 自动写屏失败：', payload.screenError);
+        }
+      }
+      return payload;
+    };
     // 1) 本地优先：曲库工程 / 歌曲绑定已有识别结果时直接返回，不查远程、不占用识别队列
     const localHit = findLocalLiveRecognition({
       file,
@@ -10565,7 +10600,7 @@ async function handle(req, res, settings) {
         sha256: localHit.sha256,
         durationMs: Number(localHit.timeline && localHit.timeline.durationMs) || liveDurationMs
       }).catch(() => {});
-      return json(res, 200, { ...localHit, live: liveInfo });
+      return json(res, 200, finishLiveResponse({ status: 200, body: localHit }));
     }
     // 2) 同一首曲目正在识别中：复用同一个任务结果，避免重复提交触发 busy
     let pending = liveRecognizeInflight.get(liveTrackKey);
@@ -10603,19 +10638,13 @@ async function handle(req, res, settings) {
       liveRecognizeInflight.set(liveTrackKey, pending);
       try {
         const out = await pending;
-        return json(res, out.status, {
-          ...out.body,
-          live: liveInfo
-        });
+        return json(res, out.status, finishLiveResponse(out));
       } finally {
         if (liveRecognizeInflight.get(liveTrackKey) === pending) liveRecognizeInflight.delete(liveTrackKey);
       }
     }
     const out = await pending;
-    return json(res, out.status, {
-      ...out.body,
-      live: liveInfo
-    });
+    return json(res, out.status, finishLiveResponse(out));
   }
 
   /* ---------- 加密祝福视频模板（.fyv，兼容源项目 FYV20701 格式） ---------- */
