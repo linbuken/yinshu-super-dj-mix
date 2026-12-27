@@ -3163,3 +3163,17 @@ html.rail-collapsed .homeRail .themeSwitch .tsTrack { margin: 0 auto; }
   html body .homeRail { width: 148px !important; }
   html.rail-collapsed body .homeRail { width: 56px !important; }
 }
+/* topBand 保持单行不折行：空间不足时横向滚动 */
+.topBand{
+  flex:none !important;
+  flex-wrap:nowrap !important;
+  overflow-x:auto !important;
+  overflow-y:hidden;
+  align-items:center;
+  gap:10px 14px !important;
+  scrollbar-width:thin;
+  -webkit-overflow-scrolling:touch;
+}
+.topBand > *{flex:0 0 auto !important; min-width:0;}
+.topBand .brightness{width:auto !important; flex-wrap:nowrap !important; gap:8px !important;}
+.topBand .homeStageSwitches{flex:0 0 auto !important; flex-wrap:nowrap !important; flex-basis:auto !important; padding-top:0 !important; border-top:0 !important; gap:6px !important;}
