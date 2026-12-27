@@ -68,11 +68,96 @@
     } finally { state.loading = false; }
   }
 
+  function secText(ms) { return (Math.max(0, Number(ms) || 0) / 1000).toFixed(2); }
+  function fmtDur(ms) {
+    const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  }
+  function renderAllEditor(d, box) {
+    const segs = Array.isArray(d.segments) ? d.segments.slice() : [];
+    const total = segs.length;
+    const meta = '工程：' + (d.name || '当前歌曲') + ' · 共 ' + total + ' 句'
+      + (Number(d.durationMs) ? ' · 时长 ' + fmtDur(d.durationMs) : '')
+      + ' · 修改歌词文本或起止秒数后点击保存，时间轴会同步到现场歌词。';
+    if (!total) {
+      box.innerHTML = '<div class="yh-alert info"><b>当前工程没有可编辑的歌词句</b><small>请先完成歌词识别后再编辑。</small></div>';
+      return;
+    }
+    box.innerHTML = '<div class="lyEditMeta">' + esc(meta) + '</div>'
+      + '<div class="lyEditTable">'
+      + '<div class="lyEditRow lyEditHead"><span class="lyEditIdx">#</span><span>开始（秒）</span><span>结束（秒）</span><span>歌词文本</span></div>'
+      + '<div class="lyEditRows" id="lyEditRows">'
+      + segs.map((seg, i) => {
+          const st = secText(seg.startMs), en = secText(seg.endMs), text = String(seg.text == null ? '' : seg.text);
+          return '<div class="lyEditRow" data-seg-id="' + esc(seg.id) + '" data-orig-text="' + esc(text) + '" data-orig-start="' + st + '" data-orig-end="' + en + '">'
+            + '<span class="lyEditIdx">' + (i + 1) + '</span>'
+            + '<input type="number" class="lrStart" min="0" step="0.01" value="' + st + '" aria-label="第 ' + (i + 1) + ' 句开始时间（秒）" />'
+            + '<input type="number" class="lrEnd" min="0" step="0.01" value="' + en + '" aria-label="第 ' + (i + 1) + ' 句结束时间（秒）" />'
+            + '<input type="text" class="lrText" value="' + esc(text) + '" placeholder="歌词文本" aria-label="第 ' + (i + 1) + ' 句歌词" />'
+            + '</div>';
+        }).join('')
+      + '</div></div>'
+      + '<div class="lyEditFoot"><span class="yh-note" id="lyEditHint" style="margin:0;">共 ' + total + ' 句 · 尚未修改</span>'
+      + '<div class="yh-actions"><button type="button" class="yh-btn" id="lrReset">撤销未保存修改</button><button type="button" class="yh-btn primary" id="lrSave">保存歌词</button></div></div>';
+    const rows = () => Array.from(box.querySelectorAll('#lyEditRows .lyEditRow'));
+    const markDirty = () => {
+      let changed = 0;
+      rows().forEach(el => {
+        const st = el.querySelector('.lrStart').value.trim();
+        const en = el.querySelector('.lrEnd').value.trim();
+        const text = el.querySelector('.lrText').value.trim();
+        const dirty = text !== (el.getAttribute('data-orig-text') || '')
+          || st !== el.getAttribute('data-orig-start') || en !== el.getAttribute('data-orig-end');
+        el.classList.toggle('dirty', dirty);
+        if (dirty) changed++;
+      });
+      const hint = $('#lyEditHint');
+      if (hint) hint.textContent = '共 ' + total + ' 句 · ' + (changed ? ('已修改 ' + changed + ' 句，尚未保存') : '尚未修改');
+    };
+    $('#lyEditRows').addEventListener('input', markDirty);
+    $('#lrReset').addEventListener('click', () => { render(); toast('已撤销未保存修改', 'info'); });
+    $('#lrSave').addEventListener('click', saveAllEdits);
+  }
+
+  async function saveAllEdits() {
+    const d = state.data; if (!d || !d.projectId) return;
+    const rows = Array.from(document.querySelectorAll('#lyEditRows .lyEditRow'));
+    const edits = [];
+    for (let i = 0; i < rows.length; i++) {
+      const el = rows[i];
+      const segId = Number(el.getAttribute('data-seg-id'));
+      const text = el.querySelector('.lrText').value.trim();
+      const stRaw = el.querySelector('.lrStart').value.trim();
+      const enRaw = el.querySelector('.lrEnd').value.trim();
+      const st = Number(stRaw), en = Number(enRaw);
+      if (!text) { toast('第 ' + (i + 1) + ' 句歌词不能为空', 'err'); el.querySelector('.lrText').focus(); return; }
+      if (stRaw === '' || enRaw === '' || !Number.isFinite(st) || !Number.isFinite(en) || st < 0 || en <= st) {
+        toast('第 ' + (i + 1) + ' 句起止时间无效，结束时间必须大于开始时间', 'err'); el.querySelector(en <= st || !Number.isFinite(en) ? '.lrEnd' : '.lrStart').focus(); return;
+      }
+      const changed = text !== (el.getAttribute('data-orig-text') || '')
+        || Math.abs(st - Number(el.getAttribute('data-orig-start'))) > 0.0001
+        || Math.abs(en - Number(el.getAttribute('data-orig-end'))) > 0.0001;
+      if (changed) edits.push({ segId, text, startMs: Math.round(st * 1000), endMs: Math.round(en * 1000) });
+    }
+    if (!edits.length) { toast('没有修改任何歌词', 'info'); return; }
+    const btn = $('#lrSave'); if (btn) btn.disabled = true;
+    try {
+      const j = await api('/api/lyrics/review/apply', { projectId: d.projectId, edits });
+      state.data = { ...d, timeline: j.timeline, review: j.review, segments: ((j.timeline && j.timeline.segments) || []).map(s => ({ id: s.id, startMs: s.startMs, endMs: s.endMs, text: s.text })) };
+      render();
+      toast('已保存 ' + edits.length + ' 句歌词修改，现场歌词时间轴已同步更新', 'ok');
+      try { window.dispatchEvent(new CustomEvent('yinshu:lyrics-updated', { detail: { projectId: d.projectId } })); } catch {}
+    } catch (e) {
+      toast((e && e.message) || '保存失败', 'err');
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function render() {
     const d = state.data; const box = $('#lrBody'); if (!box || !d) return;
+    if (state.all) { renderAllEditor(d, box); return; }
     const r = d.review || { items: [], summary: {} };
     const items = Array.isArray(r.items) ? r.items.slice() : [];
-    if (state.all) items.sort((a, b) => Number(a.index) - Number(b.index));
     const sel = $('#lrProject');
     if (sel && state.projects.length) {
       const exists = Array.from(sel.options).some(o => o.value === state.projectId);
@@ -81,14 +166,12 @@
       }
       sel.value = state.projectId || d.projectId || '';
     }
-    const head = state.all
-      ? '<div class="lyReviewToolbar"><span>共 <b>' + esc(r.total || items.length) + '</b> 句 · 已按歌词顺序全部列出，可直接修改歌词文本与起止时间</span><button type="button" class="yh-btn" id="lrReload">重新读取</button></div>'
-      : '<div class="lyReviewToolbar"><span>共 <b>' + esc(r.total || 0) + '</b> 句，发现 <b>' + esc(r.flagged || 0) + '</b> 句需复核'
-        + (r.summary && r.summary.highRisk ? '（其中高风险 ' + esc(r.summary.highRisk) + ' 句）' : '')
-        + (r.summary && r.summary.withExplicitConfidence ? ' · 含逐句置信度 ' + esc(r.summary.withExplicitConfidence) + ' 句' : ' · 识别结果未带逐句置信度，使用时长/混排/重复字符等启发式判断')
-        + '</span><button type="button" class="yh-btn" id="lrReload">重新分析</button></div>';
+    const head = '<div class="lyReviewToolbar"><span>共 <b>' + esc(r.total || 0) + '</b> 句，发现 <b>' + esc(r.flagged || 0) + '</b> 句需复核'
+      + (r.summary && r.summary.highRisk ? '（其中高风险 ' + esc(r.summary.highRisk) + ' 句）' : '')
+      + (r.summary && r.summary.withExplicitConfidence ? ' · 含逐句置信度 ' + esc(r.summary.withExplicitConfidence) + ' 句' : ' · 识别结果未带逐句置信度，使用时长/混排/重复字符等启发式判断')
+      + '</span><button type="button" class="yh-btn" id="lrReload">重新分析</button></div>';
     if (!items.length) {
-      box.innerHTML = head + '<div class="yh-alert info"><b>' + (state.all ? '当前工程没有可编辑的歌词句' : '未发现明显低置信度句子') + '</b><small>' + (state.all ? '请先完成歌词识别后再编辑。' : '可降低筛选阈值再检查，或直接在歌词校对页面手动编辑。') + '</small></div>';
+      box.innerHTML = head + '<div class="yh-alert info"><b>未发现明显低置信度句子</b><small>可降低筛选阈值再检查，或直接在歌词校对页面手动编辑。</small></div>';
       bindHead();
       return;
     }
@@ -127,7 +210,7 @@
       const j = await api('/api/lyrics/review/apply', { projectId: d.projectId, edits });
       state.data = { ...d, timeline: j.timeline, review: j.review, segments: (j.timeline && j.timeline.segments || []).map(s => ({ id: s.id, startMs: s.startMs, endMs: s.endMs, text: s.text })) };
       render();
-      toast((state.all ? '已保存 ' + edits.length + ' 句歌词修改，现场歌词时间轴已同步更新' : '已保存 ' + edits.length + ' 句校对，现场歌词时间轴已同步更新'), 'ok');
+      toast('已保存 ' + edits.length + ' 句校对，现场歌词时间轴已同步更新', 'ok');
       try { window.dispatchEvent(new CustomEvent('yinshu:lyrics-updated', { detail: { projectId: d.projectId } })); } catch {}
     } catch (e) { toast((e && e.message) || '保存失败', 'err'); }
   }
@@ -165,7 +248,7 @@
       const sub = $('#lrModalSub');
       if (title) title.textContent = state.all ? '编辑已识别歌词' : '低置信度歌词校对助手';
       if (sub) sub.textContent = state.all
-        ? '按歌词顺序列出当前已识别歌曲的全部句子；修改文本或起止时间后保存，会重建逐字时间轴并同步到现场歌词。'
+        ? '按歌词顺序编辑已识别歌词；修改文本或起止时间后保存，会重建逐字时间轴并同步到现场歌词。'
         : '按风险排序挑出可能识别错误的句子；修改后保存会重建逐字时间轴并同步到现场歌词。不会覆盖未改动的句子。';
       const th = $('#lrThreshold');
       if (th) th.value = state.all ? '30' : String(state.threshold);
