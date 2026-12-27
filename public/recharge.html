@@ -140,11 +140,23 @@
   </div>
 </div>
 <script src="/subpage.js?v=20261227a"></script>
+<script src="/recognize-resume.js?v=20261227a"></script>
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
   var SP = window.SubPage || { api: function(p,o){ return fetch(p,o).then(function(r){ return r.json(); }); }, esc: String, fmtTime: function(t){ return t ? new Date(t).toLocaleString() : '—'; }, toast: function(m){ alert(m); }, refreshCredits: function(){} };
   var account = null, packages = null;
+  var resumeRedirectTimer = 0;
+  // 充值到账后，如果之前有因积分不足中断的识别任务，标记到账并自动返回现场页继续识别
+  function resumeAfterRechargeAndReturn(){
+    var R = window.YinshuRecognizeResume;
+    if (!R || !R.markPaid) return false;
+    var p = R.markPaid();
+    if (!p) return false;
+    if (resumeRedirectTimer) clearTimeout(resumeRedirectTimer);
+    resumeRedirectTimer = setTimeout(function(){ location.href = '/live.html?resumeRecognize=1'; }, 1100);
+    return true;
+  }
   function ledgerRows(ledger){
     return (ledger || []).slice(0, 8).map(function(x){
       var amount = Number(x.amount) || 0;
@@ -296,13 +308,17 @@
       if (r.ok === false) throw new Error(r.error || '查询支付状态失败');
       if (r.paid) {
         finished = true; payDone = true; stopPayTimer();
+        var resuming = resumeAfterRechargeAndReturn();
         var st = $('rcPayStatus');
-        if (st) { st.textContent = '支付成功，积分已到账'; st.className = 'rcPayStatus ok'; }
+        if (st) {
+          st.textContent = resuming ? '支付成功，积分已到账，正在返回首页继续识别…' : '支付成功，积分已到账';
+          st.className = 'rcPayStatus ok';
+        }
         if ($('rcPayCheck')) $('rcPayCheck').hidden = true;
         if (r.account) account = r.account;
-        SP.toast('充值成功，积分已到账');
+        SP.toast(resuming ? '充值成功，正在返回首页继续识别…' : '充值成功，积分已到账');
         try { if (SP.refreshCredits) SP.refreshCredits(); } catch (e) {}
-        setTimeout(function(){ closePayModal(); load(); }, 950);
+        setTimeout(function(){ closePayModal(); if (!resuming) load(); }, 950);
         return;
       }
       if (r.status === 'cancelled') {
@@ -335,10 +351,11 @@
         var credits = Number((r && r.credits) || 0);
         var balance = (r && r.balance != null) ? Number(r.balance) : null;
         input.value = '';
-        if (msg) msg.textContent = '兑换成功：+' + credits.toLocaleString() + ' 积分' + (balance != null ? '，当前余额 ' + balance.toLocaleString() + ' 积分' : '');
-        SP.toast((r && r.message) || '兑换成功，积分已到账');
+        var resuming = resumeAfterRechargeAndReturn();
+        if (msg) msg.textContent = '兑换成功：+' + credits.toLocaleString() + ' 积分' + (balance != null ? '，当前余额 ' + balance.toLocaleString() + ' 积分' : '') + (resuming ? '；正在返回首页继续识别…' : '');
+        SP.toast(resuming ? '兑换成功，正在返回首页继续识别…' : ((r && r.message) || '兑换成功，积分已到账'));
         try { if (SP.refreshCredits) SP.refreshCredits(); } catch (e) {}
-        await load();
+        if (!resuming) await load();
       } catch (err) {
         if (msg) msg.textContent = '兑换失败：' + (err.message || '请稍后重试');
         SP.toast(err.message || '兑换失败');
@@ -371,13 +388,15 @@
         if (r.pendingPayment || r.needPay) {
           var ord = r.order || {};
           if (r.paid) {
-            SP.toast('订单已支付，积分已到账');
+            var resuming = resumeAfterRechargeAndReturn();
+            SP.toast(resuming ? '订单已支付，正在返回首页继续识别…' : '订单已支付，积分已到账');
           } else {
             openPayModal(ord, r.pay || null, r.payError || '');
             if ($('rcStatus')) $('rcStatus').textContent = '待支付 ¥' + (ord.amount || '') + ' · 订单 ' + (ord.order_num || '');
           }
         } else {
-          SP.toast('充值成功：' + (p.label || id));
+          var resuming2 = resumeAfterRechargeAndReturn();
+          SP.toast(resuming2 ? '充值成功，正在返回首页继续识别…' : ('充值成功：' + (p.label || id)));
         }
         await load();
       } catch(err) {

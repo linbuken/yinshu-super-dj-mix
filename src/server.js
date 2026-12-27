@@ -4805,6 +4805,9 @@ async function handle(req, res, settings) {
   if (req.method === 'GET' && p === '/perf-tier.css') {
     return serveStatic(res, path.join(PUBLIC, 'perf-tier.css'), MIME['.css']);
   }
+  if (req.method === 'GET' && p === '/recognize-resume.js') {
+    return serveStatic(res, path.join(PUBLIC, 'recognize-resume.js'), MIME['.js']);
+  }
   if (req.method === 'GET' && p === '/interact-gifts.js') {
     return serveStatic(res, path.join(PUBLIC, 'interact-gifts.js'), MIME['.js']);
   }

@@ -468,6 +468,7 @@
       const q = (src === 'serato' || src === 'rekordbox') ? ('?source=' + encodeURIComponent(src)) : '';
       const data = await tsApi('/api/track/current' + q);
       applyState(data);
+      tryResumeAfterRecharge();
       if (!state.libraryLoaded) loadLibrary();
     } catch (e) {
       if (!opts.silent) setMsg('歌曲同步状态读取失败：' + (e.message || '网络错误'), 'err');
@@ -577,6 +578,23 @@
       const code = e && e.code ? e.code : '';
       const isNoFile = isNoFileCode(code);
       const msg = e && e.message ? e.message : '操作失败';
+      if (code === 'insufficient-credits') {
+        try {
+          const R = window.YinshuRecognizeResume;
+          const ref = activeRef() || {};
+          if (R && R.savePending) R.savePending({
+            flow: 'track-sync',
+            source: (window.__yinshuLiveSource && window.__yinshuLiveSource()) || (state.live && state.live.source) || '',
+            trackKey: ref.trackKey || (state.track && state.track.trackKey) || '',
+            songId: ref.songId || '',
+            file: ref.file || '',
+            title: ref.title || '',
+            artist: ref.artist || '',
+            durationMs: Number((state.track && state.track.durationMs) || (state.manual && state.manual.durationMs) || 0),
+            autoScreen: !!(state.autoFollow && state.autoRecognize)
+          });
+        } catch {}
+      }
       // 任意识别失败都记下来：未识别 chip 后面会多出「⚠ 查看错误」按钮，点了看详细错误
       showRecogError({
         key: noFileHintKey(),
@@ -616,7 +634,8 @@
     });
   }
 
-  async function actionRecognize() {
+  async function actionRecognize(opts) {
+    opts = opts || {};
     const ref = activeRef();
     if (!ref) { setMsg('请先播放现场歌曲，或在下方选择歌曲库中的歌曲', 'warn'); return; }
     await withBusy('recognize', async () => {
@@ -624,7 +643,7 @@
       state.recognizingAt = Date.now();
       state.recogError = null;
       updateView();
-      const autoScreen = !!(state.autoFollow && state.autoRecognize);
+      const autoScreen = typeof opts.forceScreen === 'boolean' ? opts.forceScreen : !!(state.autoFollow && state.autoRecognize);
       setMsg(autoScreen ? '正在识别歌曲，完成后会自动上屏…' : '正在识别并绑定歌曲…', '');
       const style = bridgeStyle();
       const payload = {
@@ -652,6 +671,7 @@
           ? ('已识别，直接同步预览' + (screened ? '并上屏' : '') + '（未重复扣费）')
           : ((cost ? `识别完成，扣除 ${cost} 积分` : '识别完成') + (screened ? '，已自动上屏' : '并已预览'));
         setMsg(text, 'ok');
+        try { if (window.YinshuRecognizeResume && window.YinshuRecognizeResume.finishResume) window.YinshuRecognizeResume.finishResume(); } catch {}
         if (state.noFileHint) clearNoFileHint();
         if (state.recogError) clearRecogError();
         if (typeof loadAccount === 'function') { try { loadAccount(); } catch {} }
@@ -663,6 +683,42 @@
       }
       await refresh({ silent: true });
     });
+  }
+
+  /* ---------- 充值到账后继续当前歌曲识别 ---------- */
+  let resumeBusyKey = '';
+  function musicModeActive() {
+    try { return typeof window.YinshuScreenQueueMode === 'function' && window.YinshuScreenQueueMode() === 'music'; } catch { return false; }
+  }
+  async function tryResumeAfterRecharge() {
+    const R = window.YinshuRecognizeResume;
+    if (!R || !R.peekResume) return;
+    const p = R.peekResume();
+    if (!p) return;
+    // 音乐素材模式由首页 handleMusicBoundTrack 走 /api/live/recognize 恢复，这里不重复提交
+    if (musicModeActive()) return;
+    if (state.busy || resumeBusyKey) return;
+    const ref = activeRef();
+    if (!ref) return; // 现场曲目尚未就绪，等下一次 refresh 再试
+    const key = String(p.paidAt || 0) + '|' + String(p.trackKey || p.file || p.songId || p.title || '');
+    if (state.binding && state.binding.timelineReady) {
+      R.finishResume();
+      setMsg('充值到账，当前歌词已就绪，无需重复识别', 'ok');
+      if (p.autoScreen) { try { await actionScreen(); } catch {} }
+      else { try { await actionPreview(); } catch {} }
+      return;
+    }
+    resumeBusyKey = key;
+    try {
+      await actionRecognize({ forceScreen: !!p.autoScreen, fromResume: true });
+      if (state.binding && state.binding.timelineReady) {
+        R.finishResume();
+      } else if (!(state.recogError && state.recogError.code === 'insufficient-credits')) {
+        if (R.cancelResume) R.cancelResume();
+      }
+    } finally {
+      resumeBusyKey = '';
+    }
   }
 
   async function actionPreview() {
@@ -1176,7 +1232,7 @@
     if (isNoFileCode(code)) {
       return '读盘软件（Serato / rekordbox）只提供了曲名/歌手，没有提供文件路径；音术在 歌曲库 / 桌面 / 下载 / 音乐 目录里也没找到能对上的音频。<br>解决方法：把音频加入「歌曲库」（歌曲库 → 选文件夹 → 扫描目录），或把音频文件放到 桌面 / 下载 / 音乐 文件夹后点「识别当前歌曲」重试。';
     }
-    if (code === 'insufficient-credits') return '识别需要消耗积分，当前积分不足。点击下方「立即充值」购买积分套餐，到账后再点「识别当前歌曲」。';
+    if (code === 'insufficient-credits') return '识别需要消耗积分，当前积分不足。点击下方「立即充值」购买积分套餐，到账后会自动返回首页并继续识别当前歌曲。';
     if (code === 'cloud-login-required') return '识别需要登录云账号。请先完成登录后重试。';
     if (code === 'file-missing') return '歌曲文件路径存在，但文件已不在原位置。请把音频加入歌曲库后重试。';
     if (code === 'no-track') return '还没有拿到当前歌曲：请先在读盘软件里播放歌曲，或在下方「当前歌曲」下拉框里选择歌曲库中的歌曲。';
@@ -1215,7 +1271,23 @@
     recogErrModal = div;
     div.addEventListener('click', e => {
       if (e.target === div || e.target.closest('[data-recerr="close"]')) { closeRecogErrorHelp(); return; }
-      if (e.target.closest('[data-recerr="recharge"]')) { closeRecogErrorHelp(); location.href = '/recharge.html'; return; }
+      if (e.target.closest('[data-recerr="recharge"]')) {
+        try {
+          const R = window.YinshuRecognizeResume;
+          if (R && R.peek && !R.peek() && R.savePending) {
+            const ref = activeRef() || {};
+            R.savePending({
+              flow: 'track-sync',
+              source: (window.__yinshuLiveSource && window.__yinshuLiveSource()) || (state.live && state.live.source) || '',
+              trackKey: ref.trackKey || (state.track && state.track.trackKey) || '',
+              songId: ref.songId || '', file: ref.file || '', title: ref.title || '', artist: ref.artist || '',
+              durationMs: Number((state.track && state.track.durationMs) || 0),
+              autoScreen: !!(state.autoFollow && state.autoRecognize)
+            });
+          }
+        } catch {}
+        closeRecogErrorHelp(); location.href = '/recharge.html'; return;
+      }
       if (e.target.closest('[data-recerr="retry"]')) { closeRecogErrorHelp(); try { actionRecognize(); } catch {} }
     });
     if (!window.__tsRecogErrKeyBound) {
@@ -1280,9 +1352,11 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh({ silent: true }); });
 
   window.addEventListener('yinshu:lyrics-updated', () => { refresh({ silent: true }); });
+  window.addEventListener('yinshu:recognize-resume-paid', () => { refresh({ silent: true }); });
   window.TrackSync = {
     refresh,
     onLiveState,
+    resumeAfterRecharge: tryResumeAfterRecharge,
     setStatus(text, kind) { state.msg = String(text || ''); state.msgKind = kind || ''; updateView(); },
     isAutoFollow() { return state.autoFollow; },
     wantsAutoFollow() { return state.autoFollow; },
