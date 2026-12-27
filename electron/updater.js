@@ -83,6 +83,76 @@ function safeFileName(raw, version) {
   return name;
 }
 
+function buildWindowsInstallArgs(installDir) {
+  const args = ['--updated', '/S', '--force-run'];
+  const dir = String(installDir || '').trim().replace(/[\\/]+$/, '');
+  if (dir) args.push('/D=' + dir);
+  return args.join(' ');
+}
+
+function buildWindowsElevateScript() {
+  return [
+    "$ProgressPreference = 'SilentlyContinue'",
+    "$ErrorActionPreference = 'Stop'",
+    'try {',
+    '  $exe = $env:YINSHU_UPDATE_EXE',
+    '  $argLine = $env:YINSHU_UPDATE_ARGS',
+    '  if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { [Console]::Error.WriteLine("安装包不存在"); exit 4 }',
+    '  if ($argLine) { $p = Start-Process -FilePath $exe -ArgumentList $argLine -Verb RunAs -PassThru } else { $p = Start-Process -FilePath $exe -Verb RunAs -PassThru }',
+    '  if (-not $p) { [Console]::Error.WriteLine("未能启动安装程序"); exit 3 }',
+    '  exit 0',
+    '} catch {',
+    '  $msg = ""; if ($_.Exception -and $_.Exception.Message) { $msg = $_.Exception.Message }',
+    '  [Console]::Error.WriteLine($msg)',
+    '  if ($msg -match "cancel|cancelled|canceled|取消") { exit 1223 }',
+    '  exit 2',
+    '}',
+  ].join('\n');
+}
+
+function isUacCancelMessage(text) {
+  return /1223|cancel(?:led|ed)?|操作已被用户取消|操作被用户取消|用户.*取消/i.test(String(text || ''));
+}
+
+function launchWindowsInstallerElevated(exePath, installDir, callback) {
+  const argLine = buildWindowsInstallArgs(installDir);
+  const encoded = Buffer.from(buildWindowsElevateScript(), 'utf16le').toString('base64');
+  const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+  const psExe = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  let child;
+  try {
+    child = spawn(psExe, [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy', 'Bypass',
+      '-WindowStyle', 'Hidden',
+      '-EncodedCommand', encoded,
+    ], {
+      windowsHide: true,
+      env: { ...process.env, YINSHU_UPDATE_EXE: exePath, YINSHU_UPDATE_ARGS: argLine },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+  } catch (err) {
+    callback({ ok: false, code: null, message: (err && err.message) || String(err) });
+    return null;
+  }
+  let stderr = '';
+  let finished = false;
+  const finish = (result) => {
+    if (finished) return;
+    finished = true;
+    callback(result);
+  };
+  if (child.stderr) {
+    child.stderr.on('data', (d) => {
+      if (stderr.length < 8000) stderr += d.toString('utf8');
+    });
+  }
+  child.once('error', (err) => finish({ ok: false, code: null, message: (err && err.message) || String(err) }));
+  child.once('close', (code) => finish({ ok: code === 0, code, message: stderr.trim() }));
+  return child;
+}
+
 function createUpdater(options) {
   const app = options.app;
   const ipcMain = options.ipcMain;
@@ -140,6 +210,10 @@ function createUpdater(options) {
     const raw = err && (err.message || err.error || String(err));
     const text = String(raw || '未知错误');
     if (/sha512/i.test(text)) return '安装包校验失败（sha512 不一致），请重试或联系客服';
+    if (isUacCancelMessage(text)) return '已取消管理员授权，更新未安装';
+    if (/EACCES|EPERM|ERROR_ELEVATION_REQUIRED|elevation|requireAdministrator|740|拒绝访问|Access is denied/i.test(text)) {
+      return '启动安装程序需要管理员授权，请在系统弹窗中点击「是」';
+    }
     if (/ENOTFOUND|ETIMEDOUT|ECONNREFUSED|fetch failed|network|socket/i.test(text)) return '网络连接失败，请检查网络后重试';
     if (/404|not found/i.test(text)) return '更新下载地址不存在，请联系管理员确认版本已发布';
     if (/403|forbidden/i.test(text)) return '更新下载地址无法访问（403），请联系管理员检查下载地址';
@@ -419,65 +493,131 @@ function createUpdater(options) {
     return { ok: true, state };
   }
 
+  function openWindowsInstallerFallback() {
+    try {
+      const { shell } = require('electron');
+      shell.openPath(downloadedFile).then((errText) => {
+        if (errText) {
+          installing = false;
+          log('[updater] fallback open installer failed: ' + errText);
+          setState({ state: 'error', message: '启动安装程序失败：' + errorMessage(errText) + '。请点击「手动更新」下载安装包。' });
+          return;
+        }
+        setState({ state: 'installing', message: '已打开安装程序，请按向导完成安装（需要时请允许管理员权限）…' });
+        setTimeout(() => { try { app.quit(); } catch (e) {} }, 1200);
+      }).catch((e) => {
+        installing = false;
+        log('[updater] fallback open installer failed: ' + (e && e.stack || e));
+        setState({ state: 'error', message: '启动安装程序失败：' + errorMessage(e) + '。请点击「手动更新」下载安装包。' });
+      });
+    } catch (e) {
+      installing = false;
+      log('[updater] fallback open installer failed: ' + (e && e.stack || e));
+      setState({ state: 'error', message: '启动安装程序失败：' + errorMessage(e) + '。请点击「手动更新」下载安装包。' });
+    }
+  }
+
+  function installMac() {
+    const { shell, dialog } = require('electron');
+    const isZip = /\.zip$/i.test(downloadedFile);
+    const versionText = state.latest && state.latest.version ? (' v' + state.latest.version) : '';
+    installing = true;
+    setState({ state: 'installing', message: '等待确认安装更新…' });
+    const boxOptions = {
+      type: 'info',
+      title: '安装更新',
+      message: '准备安装' + versionText + '更新',
+      detail: isZip
+        ? '将打开更新压缩包。解压后请把「音术 Super DJ Mix」拖入「应用程序」覆盖旧版本，完成后重新打开软件。'
+        : '将打开更新安装包。请把「音术 Super DJ Mix」拖入「应用程序」覆盖旧版本，完成后重新打开软件。',
+      buttons: ['打开安装包', '取消'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    };
+    let dialogPromise;
+    try {
+      const win = getWindow();
+      dialogPromise = win && !win.isDestroyed()
+        ? dialog.showMessageBox(win, boxOptions)
+        : dialog.showMessageBox(boxOptions);
+    } catch (e) {
+      installing = false;
+      log('[updater] show mac install dialog failed: ' + (e && e.stack || e));
+      setState({ state: 'error', message: '打开安装引导失败：' + errorMessage(e) + '。请点击「手动更新」下载安装包。' });
+      return;
+    }
+    Promise.resolve(dialogPromise).then((result) => {
+      if (!result || result.response !== 0) {
+        installing = false;
+        setState({ state: 'downloaded', message: '已取消打开安装包，可再次点击「打开安装包」' });
+        return;
+      }
+      setState({ state: 'installing', message: '正在打开安装包…' });
+      log('[updater] open mac installer ' + downloadedFile);
+      return shell.openPath(downloadedFile).then((errText) => {
+        if (errText) {
+          installing = false;
+          log('[updater] open mac installer failed: ' + errText);
+          setState({ state: 'error', message: '打开安装包失败：' + errText + '。请点击「手动更新」下载安装包。' });
+          return;
+        }
+        setState({
+          state: 'installing',
+          message: isZip
+            ? '已打开更新压缩包，解压后将「音术 Super DJ Mix」拖入「应用程序」覆盖旧版本，完成后重新打开软件'
+            : '已打开安装包，请将「音术 Super DJ Mix」拖入「应用程序」覆盖旧版本，完成后重新打开软件',
+        });
+        setTimeout(() => {
+          try { app.quit(); } catch (e) {}
+        }, 1800);
+      });
+    }).catch((e) => {
+      installing = false;
+      log('[updater] open mac installer failed: ' + (e && e.stack || e));
+      setState({ state: 'error', message: '打开安装包失败：' + errorMessage(e) + '。请点击「手动更新」下载安装包。' });
+    });
+  }
+
   function install() {
     if (installing) return { ok: false, error: '正在安装更新' };
     if (state.state !== 'downloaded') return { ok: false, error: '更新包尚未下载完成' };
     if (!canInstall()) return { ok: false, dev: true, error: '开发模式不支持安装更新' };
     if (!downloadedFile || !fs.existsSync(downloadedFile)) return { ok: false, error: '更新包文件不存在，请重新下载' };
     if (process.platform === 'darwin') {
-      installing = true;
-      setState({ state: 'installing', message: '正在打开安装包…' });
-      log('[updater] open mac installer ' + downloadedFile);
-      const { shell } = require('electron');
-      shell.openPath(downloadedFile).then((errText) => {
-        if (errText) {
-          installing = false;
-          setState({ state: 'error', message: '打开安装包失败：' + errText });
-          return;
-        }
-		const isZip = /\.zip$/i.test(downloadedFile);
-		setState({
-		  state: 'installing',
-		  message: isZip
-		    ? '已打开安装包，解压后将「音术 Super DJ Mix」拖入「应用程序」覆盖旧版本'
-		    : '已打开安装包，请将「音术 Super DJ Mix」拖入「应用程序」覆盖旧版本',
-		});
-        setTimeout(() => {
-          try { app.quit(); } catch (e) {}
-        }, 1200);
-      }).catch((e) => {
-        installing = false;
-        log('[updater] open mac installer failed: ' + (e && e.stack || e));
-        setState({ state: 'error', message: '打开安装包失败：' + errorMessage(e) });
-      });
+      installMac();
       return { ok: true, state };
     }
     if (process.platform !== 'win32') return { ok: false, error: '当前系统暂不支持自动安装，请手动运行下载的安装包' };
     installing = true;
-    setState({ state: 'installing', message: '正在退出并安装更新…' });
-    log('[updater] spawn installer ' + downloadedFile);
+    setState({ state: 'installing', message: '正在请求管理员权限并启动安装程序…' });
     setTimeout(() => {
       try {
         const installDir = path.dirname(app.getPath('exe'));
-        const args = ['--updated', '/S', '--force-run'];
-        if (installDir) args.push('/D=' + installDir);
-        const child = spawn(downloadedFile, args, { detached: true, stdio: 'ignore' });
-        let spawnFailed = false;
-        child.once('error', (err) => {
-          spawnFailed = true;
-          installing = false;
-          log('[updater] spawn installer failed: ' + (err && err.stack || err));
-          setState({ state: 'error', message: '启动安装程序失败：' + errorMessage(err) });
+        log('[updater] launch elevated installer ' + downloadedFile + ' args=' + buildWindowsInstallArgs(installDir));
+        launchWindowsInstallerElevated(downloadedFile, installDir, (res) => {
+          if (res.ok) {
+            log('[updater] elevated installer launched');
+            setState({ state: 'installing', message: '正在退出并安装更新…' });
+            setTimeout(() => {
+              try { app.quit(); } catch (e) {}
+            }, 700);
+            return;
+          }
+          const detail = (res.message || '') + (res.code != null ? (' (exit ' + res.code + ')') : '');
+          log('[updater] elevated installer launch failed: ' + detail);
+          if (res.code === 1223 || isUacCancelMessage(res.message)) {
+            installing = false;
+            setState({ state: 'error', message: '已取消管理员授权，更新未安装。请重新点击「在线更新」，或点击「手动更新」下载安装包。' });
+            return;
+          }
+          log('[updater] fallback to shell.openPath');
+          openWindowsInstallerFallback();
         });
-        child.unref();
-        setTimeout(() => {
-          if (spawnFailed) return;
-          try { app.quit(); } catch (e) {}
-        }, 350);
       } catch (e) {
         installing = false;
         log('[updater] install failed: ' + (e && e.stack || e));
-        setState({ state: 'error', message: '启动安装程序失败：' + errorMessage(e) });
+        setState({ state: 'error', message: '启动安装程序失败：' + errorMessage(e) + '。请点击「手动更新」下载安装包。' });
       }
     }, 120);
     return { ok: true, state };
@@ -520,4 +660,13 @@ function createUpdater(options) {
   };
 }
 
-module.exports = { createUpdater, normalizeBaseUrl, formatBytes, readCloudConfig, platformKey };
+module.exports = {
+  createUpdater,
+  normalizeBaseUrl,
+  formatBytes,
+  readCloudConfig,
+  platformKey,
+  buildWindowsInstallArgs,
+  buildWindowsElevateScript,
+  isUacCancelMessage,
+};
