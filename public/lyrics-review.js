@@ -129,16 +129,6 @@
 
   function buildUi() {
     if ($('#lrModal')) return;
-    const top = $('.topBand');
-    if (top && !$('#btnLyricsReview')) {
-      const btn = document.createElement('button');
-      btn.type = 'button'; btn.id = 'btnLyricsReview'; btn.className = 'lessonBtn';
-      btn.title = '低置信度歌词校对助手';
-      btn.textContent = '歌词校对';
-      btn.addEventListener('click', open);
-      const anchor = $('#btnControlCenter') || $('#btnHealthCenter') || $('.topBand .lessonBtn');
-      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor.nextSibling); else top.appendChild(btn);
-    }
     const modal = document.createElement('div');
     modal.id = 'lrModal'; modal.className = 'yh-modal'; modal.hidden = true;
     modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', '低置信度歌词校对助手');

@@ -88,14 +88,6 @@
         <select id="topSchemeSelect" aria-label="开播方案切换"><option value="">加载中…</option></select>
       </label>
 
-      <div class="statusStrip statusStripCompact topBandStatus" id="trackSyncSlot">
-      <span id="statusConn">未连接</span>
-      <span id="seratoTrack" hidden></span>
-      <button type="button" id="noFileHintTop" class="tsNoFileHintTop" hidden title="点击查看解决方法">⚠ 没找到这首歌的音频文件 · 查看解决方法</button>
-      <span id="deckInfo" hidden></span>
-      <span id="followState" hidden></span>
-      <span hidden><b>剩余积分: <em id="homeCredits2">--</em> 积分</b></span>
-      </div>
       <div class="homeStageSwitches" id="homeStageSwitches" role="group" aria-label="大屏常见开关">
         <span class="hssLabel">大屏开关</span>
         <button type="button" data-home-stage-switch="warm" aria-pressed="false" title="暖场：一键开启 / 关闭">暖场 · 关</button>
@@ -119,6 +111,12 @@
     <div class="trackSyncSlotBody" data-track-sync-mount></div>
 
     <div id="legacyHidden" hidden>
+      <span id="statusConn">未连接</span>
+      <span id="seratoTrack" hidden></span>
+      <button type="button" id="noFileHintTop" class="tsNoFileHintTop" hidden title="点击查看解决方法">⚠ 没找到这首歌的音频文件 · 查看解决方法</button>
+      <span id="deckInfo" hidden></span>
+      <span id="followState" hidden></span>
+      <span hidden><b>剩余积分: <em id="homeCredits2">--</em> 积分</b></span>
       <button id="btnCast" type="button">投屏授权</button>
       <button id="btnSummary" type="button">演出小结</button>
       <input id="autoFollow" type="checkbox" checked />
@@ -829,9 +827,9 @@
           <button type="button" id="btnEco" class="ecoBtn" title="防卡顿：只在现场预览保留歌词同步，大屏保持完整画面">防卡顿 · 关</button>
           <button type="button" class="previewQuickBtn" data-action="mp4">让屏放 MP4</button>
           <button type="button" class="previewQuickBtn" id="btnBlackout">黑场</button>
-          <label class="check"><input id="actionAutoFollow" type="checkbox" checked /> 自动跟随大屏（已识别）</label>
-          <label class="check"><input id="actionAutoRecognize" type="checkbox" checked /> 自动识别（扣积分）</label>
-          <label class="check"><input id="smartCorrect" type="checkbox" checked /> 智能歌词校正</label>
+          <label class="check"><input id="actionAutoFollow" type="checkbox" checked /> 自动跟随</label>
+          <label class="check"><input id="actionAutoRecognize" type="checkbox" checked /> 自动识别</label>
+          <label class="check"><input id="smartCorrect" type="checkbox" checked /> 歌词校正</label>
         </div>
 
         <div class="livePreview" id="livePreview">
@@ -1200,7 +1198,7 @@
 <script src="/fx-derived-presets.js?v=20261226b"></script>
 <script src="/home.js?v=20261227d"></script>
 <script src="/live-health-center.js?v=20261226a"></script>
-<script src="/lyrics-review.js?v=20261231d"></script>
+<script src="/lyrics-review.js?v=20261231e"></script>
 <script src="/control-center.js?v=20261231d"></script>
 <script src="/updater-ui.js?v=20261226a"></script>
 <script src="/interact-gifts.js?v=20261226a"></script>
