@@ -29,7 +29,7 @@
   .rcPkg .btn{margin-top:0;width:100%;justify-content:center;min-height:32px;font-size:12px;}
   .rcPkg.hot .btn.primary{background:linear-gradient(135deg,#f59e0b,#f97316) !important;border-color:transparent !important;color:#fff !important;box-shadow:0 5px 14px rgba(245,158,11,.22) !important;}
   .rcPkg.isFull .btn.primary{opacity:.5;cursor:not-allowed;box-shadow:none !important;}
-  .rcPkg .rcHot{position:absolute;right:8px;top:-1px;padding:3px 7px;border-radius:0 0 7px 7px;background:linear-gradient(135deg,#f59e0b,#f97316) !important;border-color:transparent !important;color:#fff !important;font-size:9.5px;font-weight:700;line-height:1.25;box-shadow:0 3px 10px rgba(245,158,11,.25);}
+  .rcPkg .rcHot{position:absolute;right:8px;top:-1px;padding:3px 7px;border-radius:0 0 7px 7px;background:linear-gradient(135deg,#f59e0b,#f97316) !important;border-color:transparent !important;color:#fff !important;font-size:9.5px;font-weight:700;line-height:1.25;box-shadow:0 3px 10px rgba(245,158,11,.25);max-width:calc(100% - 16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .rcSummaryCard{display:flex;align-items:center;gap:26px;margin-bottom:14px;padding:18px 22px;border:1px solid var(--line,#2c3951);border-radius:14px;background:var(--surface,#111c2e);}
   .rcBalanceBlock{display:flex;flex-direction:column;gap:4px;min-width:190px;padding-right:26px;border-right:1px solid var(--line,#2c3951);}
   .rcBalanceBlock>span,.rcInfoItem>span{font-size:12.5px;color:var(--muted,#a3b1c9);}
@@ -171,6 +171,7 @@
     $('rcPackages').innerHTML = ids.map(function(id, idx){
       var p = pkgs[id];
       var hot = p.is_recommend === true || Number(p.is_recommend) === 1 || p.is_recommend === '1';
+      var recText = String(p.recommend_text || '').trim() || '推荐';
       var bonus = Number(p.bonus != null ? p.bonus : (p.bonus_credits || 0)) || 0;
       var limit = Math.max(0, Number(p.limit_times || 0) || 0);
       var used = Math.max(0, Number(p.used_times || 0) || 0);
@@ -182,7 +183,7 @@
           : ('<span>限购 ' + limit + ' 次</span>' + (used > 0 ? '<span>已购 ' + used + ' 次</span>' : ''));
       }
       return '<div class="rcPkg' + (hot ? ' hot' : '') + (reached ? ' isFull' : '') + '">' +
-        (hot ? '<span class="badge purple rcHot">推荐</span>' : '') +
+        (hot ? '<span class="badge purple rcHot" title="' + SP.esc(recText) + '">' + SP.esc(recText) + '</span>' : '') +
         '<div class="rcPkgMeta">' +
           '<div class="rcName" title="' + SP.esc(p.label || p.title || id) + '">' + SP.esc(p.label || p.title || id) + '</div>' +
           '<div class="rcCredits">' + Number(p.credits || 0).toLocaleString() + '<small>积分</small></div>' +
