@@ -360,15 +360,24 @@ button.play:hover { filter: brightness(1.12); }
 }
 
 .toast {
-  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
-  background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
-  padding: 10px 18px; border-radius: 10px; font-size: 13px;
-  opacity: 0; pointer-events: none; transition: .25s; z-index: 99;
-  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  position: fixed; left: 50%; top: 18px; bottom: auto; transform: translate(-50%, -140%) scale(.96);
+  display: flex; align-items: center; min-width: 220px; max-width: min(680px, 86vw);
+  background: rgba(30,58,138,.97); border: 1px solid rgba(96,165,250,.62); color: #dbeafe;
+  padding: 12px 18px 12px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 600; line-height: 1.45;
+  opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .26s cubic-bezier(.2,.9,.3,1.2); z-index: 10050;
+  box-shadow: 0 16px 40px rgba(0,0,0,.45); white-space: pre-wrap; word-break: break-word;
 }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-.toast.err { border-color: rgba(248,113,113,.5); color: #fca5a5; }
-.toast.ok { border-color: rgba(52,211,153,.5); color: #6ee7b7; }
+.toast::before { content: 'i'; flex: none; width: 22px; height: 22px; margin-right: 10px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: rgba(96,165,250,.22); color: #bfdbfe; border: 1px solid rgba(147,197,253,.55); }
+.toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); animation: toastPop .32s cubic-bezier(.2,.9,.3,1.2); }
+.toast.err, .toast.toast-err { border-color: rgba(248,113,113,.75); background: rgba(127,29,29,.97); color: #fee2e2; box-shadow: 0 16px 40px rgba(0,0,0,.5), 0 0 28px rgba(239,68,68,.3); }
+.toast.err::before, .toast.toast-err::before { content: '!'; background: rgba(248,113,113,.22); color: #fecaca; border-color: rgba(252,165,165,.7); }
+.toast.ok, .toast.toast-ok { border-color: rgba(52,211,153,.68); background: rgba(6,78,59,.97); color: #d1fae5; box-shadow: 0 16px 40px rgba(0,0,0,.45), 0 0 26px rgba(16,185,129,.24); }
+.toast.ok::before, .toast.toast-ok::before { content: '✓'; background: rgba(52,211,153,.2); color: #a7f3d0; border-color: rgba(110,231,183,.6); }
+.toast.warn, .toast.toast-warn { border-color: rgba(251,191,36,.72); background: rgba(120,53,15,.97); color: #fef3c7; box-shadow: 0 16px 40px rgba(0,0,0,.45), 0 0 26px rgba(245,158,11,.28); }
+.toast.warn::before, .toast.toast-warn::before { content: '⚠'; background: rgba(251,191,36,.2); color: #fde68a; border-color: rgba(253,224,71,.65); }
+.toast.info, .toast.toast-info { border-color: rgba(96,165,250,.62); background: rgba(30,58,138,.97); color: #dbeafe; }
+@keyframes toastPop { 0% { transform: translate(-50%, -140%) scale(.92); } 60% { transform: translate(-50%, 5px) scale(1.02); } 100% { transform: translate(-50%, 0) scale(1); } }
+@media(max-width:640px){ .toast { top: 10px; max-width: 94vw; font-size: 13px; padding: 11px 14px 11px 12px; } }
 
 /* ============ 歌词编辑器 ============ */
 .editBar {

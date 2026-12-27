@@ -84,6 +84,7 @@
   }
 
   function showToast(text) {
+    if (typeof window.toast === 'function') { try { window.toast(text); return; } catch {} }
     ensureStyle();
     let el = document.getElementById('ysUpdToast');
     if (!el) {

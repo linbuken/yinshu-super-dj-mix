@@ -59,6 +59,7 @@
   }
 
   function toast(text) {
+    if (typeof window.toast === 'function') { try { window.toast(text); return; } catch {} }
     const el = $('#yhToast'); if (!el) return;
     el.textContent = text; el.classList.add('show');
     clearTimeout(state.toastTimer);

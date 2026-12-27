@@ -81,6 +81,8 @@ button{cursor:pointer;}
 /* 现场预览顶部：防卡顿 + 其他快捷操作 */
 .previewPanelHead .ecoBtn,.previewPanelHead .previewQuickBtn{min-height:28px;padding:4px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--text);font-size:11.5px;line-height:1.4;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,filter .16s ease,background .16s ease,color .16s ease;}
 .previewPanelHead .ecoBtn:hover,.previewPanelHead .previewQuickBtn:hover{filter:brightness(1.1);border-color:rgba(148,163,184,.55);}
+.previewPanelHead .openStageQuickBtn{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;padding:4px 12px;box-shadow:0 4px 12px rgba(106,76,240,.32);}
+.previewPanelHead .openStageQuickBtn:hover{filter:brightness(1.08);border-color:var(--accent);box-shadow:0 6px 16px rgba(106,76,240,.4);}
 .previewPanelHead .ecoBtn.on{color:var(--green);border-color:rgba(52,211,153,.48);background:rgba(52,211,153,.12);font-weight:600;}
 .previewPanelHead .check{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);white-space:nowrap;}
 .previewPanelHead .check input{accent-color:var(--accent);}
@@ -154,8 +156,21 @@ button{cursor:pointer;}
 .previewFooter button{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:7px 11px;color:var(--text);font-size:12px;}
 .welcomeState{color:var(--muted);}
 
-.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);background:var(--surface-2);border:1px solid var(--line);color:var(--text);padding:9px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:.2s;z-index:90;font-size:12px;}
-.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+.toast{position:fixed;left:50%;top:18px;bottom:auto;transform:translate(-50%,-140%) scale(.96);z-index:10050;display:flex;align-items:center;min-width:220px;max-width:min(680px,86vw);padding:12px 18px 12px 16px;border-radius:12px;border:1px solid rgba(96,165,250,.55);background:rgba(30,58,138,.97);color:#dbeafe;font-size:13.5px;font-weight:600;line-height:1.45;box-shadow:0 16px 40px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s ease,transform .26s cubic-bezier(.2,.9,.3,1.2);overflow:hidden;white-space:pre-wrap;word-break:break-word;}
+.toast::before{content:'i';flex:none;width:22px;height:22px;margin-right:10px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:rgba(96,165,250,.22);color:#bfdbfe;border:1px solid rgba(147,197,253,.55);}
+.toast::after{content:'';position:absolute;left:0;bottom:0;height:3px;width:100%;background:currentColor;opacity:.65;transform-origin:left;transform:scaleX(0);}
+.toast.show{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto;cursor:pointer;animation:toastPop .32s cubic-bezier(.2,.9,.3,1.2);}
+.toast.show::after{animation:toastBar var(--toast-dur,3200ms) linear forwards;}
+.toast.toast-ok{border-color:rgba(52,211,153,.68);background:rgba(6,78,59,.97);color:#d1fae5;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 0 1px rgba(52,211,153,.16),0 0 26px rgba(16,185,129,.24);}
+.toast.toast-ok::before{content:'✓';background:rgba(52,211,153,.2);color:#a7f3d0;border-color:rgba(110,231,183,.6);}
+.toast.toast-err{border-color:rgba(248,113,113,.75);background:rgba(127,29,29,.97);color:#fee2e2;box-shadow:0 16px 40px rgba(0,0,0,.5),0 0 0 1px rgba(248,113,113,.18),0 0 28px rgba(239,68,68,.3);}
+.toast.toast-err::before{content:'!';background:rgba(248,113,113,.22);color:#fecaca;border-color:rgba(252,165,165,.7);}
+.toast.toast-warn{border-color:rgba(251,191,36,.72);background:rgba(120,53,15,.97);color:#fef3c7;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 0 1px rgba(251,191,36,.18),0 0 26px rgba(245,158,11,.28);}
+.toast.toast-warn::before{content:'⚠';background:rgba(251,191,36,.2);color:#fde68a;border-color:rgba(253,224,71,.65);}
+.toast.toast-info{border-color:rgba(96,165,250,.62);background:rgba(30,58,138,.97);color:#dbeafe;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 24px rgba(59,130,246,.25);}
+@keyframes toastPop{0%{transform:translate(-50%,-140%) scale(.92)}60%{transform:translate(-50%,5px) scale(1.02)}100%{transform:translate(-50%,0) scale(1)}}
+@keyframes toastBar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@media(max-width:640px){.toast{top:10px;max-width:94vw;font-size:13px;padding:11px 14px 11px 12px;}}
 @media(max-width:1280px){
   .homeRail{width:176px;}
   .homeGrid{grid-template-columns:minmax(400px,.95fr) minmax(480px,1.05fr);}

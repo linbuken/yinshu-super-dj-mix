@@ -11,6 +11,7 @@
   let state = { config: null, actions: [], capturingId: '', conflicts: [] };
 
   function toast(msg, kind) {
+    if (typeof window.toast === 'function') { try { window.toast(msg, kind); return; } catch {} }
     let el = $('#ccToast');
     if (!el) { el = document.createElement('div'); el.id = 'ccToast'; el.className = 'yh-toast'; document.body.appendChild(el); }
     el.textContent = msg || '';

@@ -9,6 +9,7 @@
   let state = { projects: [], projectId: '', threshold: 30, all: false, data: null, loading: false };
 
   function toast(msg, kind) {
+    if (typeof window.toast === 'function') { try { window.toast(msg, kind); return; } catch {} }
     let el = $('#lrToast');
     if (!el) { el = document.createElement('div'); el.id = 'lrToast'; el.className = 'yh-toast'; document.body.appendChild(el); }
     el.textContent = msg || '';

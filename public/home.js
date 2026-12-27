@@ -237,13 +237,34 @@ async function pickScreen() {
   }
 }
 
-function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg;
+function inferToastKind(text) {
+  const s = String(text == null ? '' : text);
+  if (/失败|错误|异常|无法|不能|不允许|不足|无效|不存在|未找到|未登录|拒绝|超时|请输入|请先|请选择|未授权|收费|不支持/.test(s)) return 'err';
+  if (/注意|警告|尚未|暂未|暂不|请稍候|可能|无可用|已过期|限制|仅支持|断开/.test(s)) return 'warn';
+  if (/已保存|已成功|成功|完成|已刷新|已开启|已关闭|已恢复|已复制|已提交|已写入|已清屏|已切换|已删除|已上传|已应用|已更新|已同步|已导入|已导出|已添加|已生成|已停止|已读取|到账/.test(s)) return 'ok';
+  return 'info';
+}
+function toast(msg, kind, opts) {
+  const text = String(msg == null ? '' : msg);
+  let t = $('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  let k = String(kind || '').toLowerCase();
+  if (k === 'success') k = 'ok';
+  else if (k === 'error' || k === 'fail') k = 'err';
+  else if (k === 'warning') k = 'warn';
+  if (['ok', 'err', 'warn', 'info'].indexOf(k) < 0) k = inferToastKind(text);
+  const dur = (opts && Number(opts.durationMs)) || (k === 'err' ? 6000 : k === 'warn' ? 4600 : 3200);
+  t.className = 'toast toast-' + k;
+  t.textContent = text;
+  t.title = '点击关闭';
+  t.style.setProperty('--toast-dur', dur + 'ms');
+  t.onclick = () => { t.classList.remove('show'); clearTimeout(toast._t); };
+  void t.offsetWidth;
   t.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  toast._t = setTimeout(() => t.classList.remove('show'), dur);
 }
+window.toast = toast;
 
 async function api(path, opts) {
   const res = await fetch(path, opts);

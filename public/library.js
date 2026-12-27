@@ -382,17 +382,27 @@ function fmtSize(n) {
 }
 
 function toast(msg) {
+  const text = String(msg == null ? '' : msg);
+  let k = 'info';
+  if (/失败|错误|异常|无法|不能|不足|无效|不存在|未找到|未登录|拒绝|超时|请先|请选择|请输入|不支持/.test(text)) k = 'err';
+  else if (/注意|警告|尚未|暂未|请稍候|可能|断开/.test(text)) k = 'warn';
+  else if (/已保存|成功|完成|已刷新|已开启|已关闭|已恢复|已复制|已提交|已写入|已切换|已删除|已添加|已生成|已同步/.test(text)) k = 'ok';
   let t = document.getElementById('libToast');
   if (!t) {
     t = document.createElement('div');
     t.id = 'libToast';
-    t.className = 'toast';
     document.body.appendChild(t);
   }
-  t.textContent = msg;
+  const dur = k === 'err' ? 6000 : k === 'warn' ? 4600 : 3200;
+  t.className = 'toast toast-' + k;
+  t.textContent = text;
+  t.title = '点击关闭';
+  t.style.setProperty('--toast-dur', dur + 'ms');
+  t.onclick = () => { t.classList.remove('show'); clearTimeout(toast._t); };
+  void t.offsetWidth;
   t.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  toast._t = setTimeout(() => t.classList.remove('show'), dur);
 }
 
 async function loadStatus() {

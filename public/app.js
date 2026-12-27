@@ -72,15 +72,26 @@ let draggingHandle = null; // { edge: 'start'|'end', idx }
 /* ---------- 小工具 ---------- */
 
 function toast(msg, kind = '') {
+  const text = String(msg == null ? '' : msg);
+  let k = String(kind || '').toLowerCase();
+  if (k === 'success') k = 'ok'; else if (k === 'error') k = 'err'; else if (k === 'warning') k = 'warn';
+  if (['ok', 'err', 'warn', 'info'].indexOf(k) < 0) {
+    if (/失败|错误|异常|无法|不能|不允许|不足|无效|不存在|未找到|未登录|拒绝|超时|请先|请选择|请输入|不支持/.test(text)) k = 'err';
+    else if (/注意|警告|尚未|暂未|请稍候|可能|断开/.test(text)) k = 'warn';
+    else if (/已保存|成功|完成|已刷新|已开启|已关闭|已恢复|已复制|已提交|已写入|已切换|已删除|已添加|已生成/.test(text)) k = 'ok';
+    else k = 'info';
+  }
   const t = document.createElement('div');
-  t.className = 'toast ' + kind;
-  t.textContent = msg;
+  t.className = 'toast toast-' + k;
+  t.textContent = text;
+  t.title = '点击关闭';
+  t.onclick = () => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); };
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
   setTimeout(() => {
     t.classList.remove('show');
     setTimeout(() => t.remove(), 300);
-  }, 2600);
+  }, k === 'err' ? 6000 : k === 'warn' ? 4600 : 3200);
 }
 
 const fmtTime = s => {
