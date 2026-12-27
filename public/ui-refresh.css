@@ -1319,6 +1319,26 @@ html[data-theme="light"] .zone.active span { color: var(--accent) !important; }
   backdrop-filter: blur(4px);
   color: #fde68a;
 }
+.material .thumb .matResTag {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(147, 197, 253, .4);
+  background: rgba(6, 10, 20, .72);
+  backdrop-filter: blur(4px);
+  color: #bfdbfe;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: .01em;
+  pointer-events: none;
+}
+html[data-theme="light"] .material .thumb .matResTag {
+  background: rgba(15, 23, 42, .72);
+  color: #e0f2fe;
+}
 .material h3 { margin: 8px 0 2px; color: var(--text); font-size: 12.5px; font-weight: 600; }
 .material p { color: var(--muted) !important; font-size: 10.5px; }
 .material .matExpTip { margin-top: 3px; color: var(--gold) !important; font-size: 10px; line-height: 1.45; }
@@ -1336,11 +1356,36 @@ html[data-theme="light"] .zone.active span { color: var(--accent) !important; }
 }
 .material button:hover { border-color: var(--accent-border) !important; background: var(--accent-tint) !important; color: var(--text) !important; }
 .material button[data-buy],
-.material button:not(.claim):not([data-apply]) {
+.material button[data-download] {
   background: linear-gradient(135deg, var(--accent), #5b79ff) !important;
   border-color: transparent !important;
   color: #fff !important;
   box-shadow: 0 4px 12px rgba(106, 76, 240, .24);
+}
+.material button[data-buy]:hover,
+.material button[data-download]:hover {
+  background: linear-gradient(135deg, #7c5cff, #6b8cff) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+}
+.material button[data-trial] {
+  background: rgba(56, 189, 248, .12) !important;
+  border-color: rgba(56, 189, 248, .45) !important;
+  color: #7dd3fc !important;
+  box-shadow: none;
+}
+.material button[data-trial]:hover {
+  background: rgba(56, 189, 248, .22) !important;
+  border-color: rgba(56, 189, 248, .7) !important;
+  color: #bae6fd !important;
+}
+html[data-theme="light"] .material button[data-trial] { color: #0369a1 !important; }
+.material button[data-proxy],
+.material .matWideBtn {
+  background: rgba(124, 92, 255, .12) !important;
+  border-color: rgba(124, 92, 255, .35) !important;
+  color: var(--accent-soft) !important;
+  box-shadow: none;
 }
 .material .matActions { display: flex; gap: 5px; margin-top: 7px; }
 .material .matActions button { flex: 1; margin-top: 0; }

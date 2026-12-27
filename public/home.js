@@ -741,6 +741,16 @@ function materialActionState(m) {
   if (m.owned || Number(m.price) <= 0) return '尚未下载到本地，下载完成后才能上屏';
   return '';
 }
+function materialMallState(m) {
+  if (!m) return '';
+  if (m.localReady) return '';
+  if (m.downloadStatus === 'downloading' || m.downloadStatus === 'queued') {
+    const stage = (m.downloadJob && m.downloadJob.stage) || '下载中';
+    return `${stage} ${Number(m.downloadProgress) || 0}%`;
+  }
+  if (m.downloadStatus === 'error') return '下载失败：' + (m.downloadError || '请重试');
+  return '';
+}
 async function requestMaterialDownload(id) {
   const m = materials.find(x => x.id === id);
   try {
@@ -1175,7 +1185,7 @@ function renderMall() {
             const pxBusy = ['queued', 'generating'].includes(m.proxyStatus);
             if (pxBusy) proxyBtn = `<button type="button" class="matWideBtn" disabled>1080p 流畅版生成中 ${Number(m.proxyProgress) || 0}%</button>`;
             else if (m.proxyReady) proxyBtn = `<button type="button" class="matWideBtn" data-quality="${esc(m.id)}">${materialQualityFor(m.id) === '1080' ? '切回 4K 原画' : '使用 1080p 流畅版'}</button>`;
-            else proxyBtn = `<button type="button" class="matWideBtn" data-proxy="${esc(m.id)}">生成 1080p 流畅版（可选）</button>`;
+            else proxyBtn = `<button type="button" class="matWideBtn" data-proxy="${esc(m.id)}">生成 1080p 流畅版</button>`;
           }
         }
       } else {
@@ -1185,7 +1195,7 @@ function renderMall() {
       }
       const expTip = m.badge === '体验素材'
         ? '<p class="matExpTip">免费体验素材，画质较低，正式演出建议使用商城高清素材</p>' : '';
-      const stateTip = materialActionState(m);
+      const stateTip = materialMallState(m);
       const resLabel = materialVideoResolution(m);
       const useN = Number(m.use_count) || 0;
       const dlN = Number(m.download_count) || 0;
@@ -1194,10 +1204,11 @@ function renderMall() {
       <div class="thumb">
         <img src="${esc(m.thumbUrl || '/assets/live-bg.jpg')}" alt="" style="object-position:${m.pos || '50% 50%'};filter:saturate(1.15) brightness(.95)" />
         <span class="badge">${esc(m.badge || '素材')}</span>
+        ${resLabel ? `<span class="matResTag" title="分辨率">${esc(resLabel)}</span>` : ''}
         <span style="position:absolute;inset:0;background:${m.tint || 'transparent'}"></span>
       </div>
       <h3 title="${esc(m.title)}">${esc(m.title)}</h3>
-      <p>${m.seconds} 秒 · ${esc(m.style || '')}${resLabel ? ' · ' + esc(resLabel) : ''}${hotText}</p>
+      <p>${m.seconds} 秒 · ${esc(m.style || '')}${hotText}</p>
       ${stateTip ? `<p class="matState ${m.downloadStatus === 'error' ? 'err' : ''}">${esc(stateTip)}</p>` : ''}
       ${expTip}
       ${action}
