@@ -6,7 +6,7 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let toastTimer = null;
-  let state = { projects: [], projectId: '', threshold: 30, data: null, loading: false };
+  let state = { projects: [], projectId: '', threshold: 30, all: false, data: null, loading: false };
 
   function toast(msg, kind) {
     let el = $('#lrToast');
@@ -70,7 +70,8 @@
   function render() {
     const d = state.data; const box = $('#lrBody'); if (!box || !d) return;
     const r = d.review || { items: [], summary: {} };
-    const items = Array.isArray(r.items) ? r.items : [];
+    const items = Array.isArray(r.items) ? r.items.slice() : [];
+    if (state.all) items.sort((a, b) => Number(a.index) - Number(b.index));
     const sel = $('#lrProject');
     if (sel && state.projects.length) {
       const exists = Array.from(sel.options).some(o => o.value === state.projectId);
@@ -79,12 +80,14 @@
       }
       sel.value = state.projectId || d.projectId || '';
     }
-    const head = '<div class="lyReviewToolbar"><span>共 <b>' + esc(r.total || 0) + '</b> 句，发现 <b>' + esc(r.flagged || 0) + '</b> 句需复核'
-      + (r.summary && r.summary.highRisk ? '（其中高风险 ' + esc(r.summary.highRisk) + ' 句）' : '')
-      + (r.summary && r.summary.withExplicitConfidence ? ' · 含逐句置信度 ' + esc(r.summary.withExplicitConfidence) + ' 句' : ' · 识别结果未带逐句置信度，使用时长/混排/重复字符等启发式判断')
-      + '</span><button type="button" class="yh-btn" id="lrReload">重新分析</button></div>';
+    const head = state.all
+      ? '<div class="lyReviewToolbar"><span>共 <b>' + esc(r.total || items.length) + '</b> 句 · 已按歌词顺序全部列出，可直接修改歌词文本与起止时间</span><button type="button" class="yh-btn" id="lrReload">重新读取</button></div>'
+      : '<div class="lyReviewToolbar"><span>共 <b>' + esc(r.total || 0) + '</b> 句，发现 <b>' + esc(r.flagged || 0) + '</b> 句需复核'
+        + (r.summary && r.summary.highRisk ? '（其中高风险 ' + esc(r.summary.highRisk) + ' 句）' : '')
+        + (r.summary && r.summary.withExplicitConfidence ? ' · 含逐句置信度 ' + esc(r.summary.withExplicitConfidence) + ' 句' : ' · 识别结果未带逐句置信度，使用时长/混排/重复字符等启发式判断')
+        + '</span><button type="button" class="yh-btn" id="lrReload">重新分析</button></div>';
     if (!items.length) {
-      box.innerHTML = head + '<div class="yh-alert info"><b>未发现明显低置信度句子</b><small>可降低筛选阈值再检查，或直接在歌词校对页面手动编辑。</small></div>';
+      box.innerHTML = head + '<div class="yh-alert info"><b>' + (state.all ? '当前工程没有可编辑的歌词句' : '未发现明显低置信度句子') + '</b><small>' + (state.all ? '请先完成歌词识别后再编辑。' : '可降低筛选阈值再检查，或直接在歌词校对页面手动编辑。') + '</small></div>';
       bindHead();
       return;
     }
@@ -123,7 +126,8 @@
       const j = await api('/api/lyrics/review/apply', { projectId: d.projectId, edits });
       state.data = { ...d, timeline: j.timeline, review: j.review, segments: (j.timeline && j.timeline.segments || []).map(s => ({ id: s.id, startMs: s.startMs, endMs: s.endMs, text: s.text })) };
       render();
-      toast('已保存 ' + edits.length + ' 句校对，现场歌词时间轴已同步更新', 'ok');
+      toast((state.all ? '已保存 ' + edits.length + ' 句歌词修改，现场歌词时间轴已同步更新' : '已保存 ' + edits.length + ' 句校对，现场歌词时间轴已同步更新'), 'ok');
+      try { window.dispatchEvent(new CustomEvent('yinshu:lyrics-updated', { detail: { projectId: d.projectId } })); } catch {}
     } catch (e) { toast((e && e.message) || '保存失败', 'err'); }
   }
 
@@ -133,9 +137,9 @@
     modal.id = 'lrModal'; modal.className = 'yh-modal'; modal.hidden = true;
     modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', '低置信度歌词校对助手');
     modal.innerHTML = '<div class="yh-card">'
-      + '<div class="yh-head"><div><h3>低置信度歌词校对助手</h3><div class="yh-sub">按风险排序挑出可能识别错误的句子；修改后保存会重建逐字时间轴并同步到现场歌词。不会覆盖未改动的句子。</div></div>'
+      + '<div class="yh-head"><div><h3 id="lrModalTitle">低置信度歌词校对助手</h3><div class="yh-sub" id="lrModalSub">按风险排序挑出可能识别错误的句子；修改后保存会重建逐字时间轴并同步到现场歌词。不会覆盖未改动的句子。</div></div>'
       + '<div class="yh-actions"><button type="button" class="yh-btn primary" id="lrClose">关闭</button></div></div>'
-      + '<div class="lyReviewToolbar"><label>工程 <select id="lrProject"></select></label><label>筛选阈值 <select id="lrThreshold">'
+      + '<div class="lyReviewToolbar"><label>工程 <select id="lrProject"></select></label><label class="lrThresholdWrap">筛选阈值 <select id="lrThreshold">'
       + '<option value="30">风险 ≥ 30（推荐）</option><option value="50">风险 ≥ 50（只看可疑）</option><option value="70">风险 ≥ 70（只看高风险）</option></select></label><button type="button" class="yh-btn" id="lrRefreshList">刷新工程列表</button></div>'
       + '<div id="lrBody"><p class="yh-note">正在读取…</p></div></div>';
     document.body.appendChild(modal);
@@ -146,10 +150,26 @@
     $('#lrRefreshList').addEventListener('click', async () => { await loadProjects(); toast('工程列表已刷新', 'ok'); });
   }
 
-  async function open() {
+  async function open(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    state.projectId = o.projectId ? String(o.projectId) : '';
+    state.all = !!o.all;
+    state.threshold = state.all ? 0 : 30;
     buildUi();
-    const m = $('#lrModal'); if (m) m.hidden = false;
-    if (!state.projects.length) await loadProjects();
+    const m = $('#lrModal');
+    if (m) {
+      m.hidden = false;
+      m.classList.toggle('lrAllMode', state.all);
+      const title = $('#lrModalTitle');
+      const sub = $('#lrModalSub');
+      if (title) title.textContent = state.all ? '编辑已识别歌词' : '低置信度歌词校对助手';
+      if (sub) sub.textContent = state.all
+        ? '按歌词顺序列出当前已识别歌曲的全部句子；修改文本或起止时间后保存，会重建逐字时间轴并同步到现场歌词。'
+        : '按风险排序挑出可能识别错误的句子；修改后保存会重建逐字时间轴并同步到现场歌词。不会覆盖未改动的句子。';
+      const th = $('#lrThreshold');
+      if (th) th.value = state.all ? '30' : String(state.threshold);
+    }
+    await loadProjects();
     await loadReview();
   }
   function close() { const m = $('#lrModal'); if (m) m.hidden = true; }

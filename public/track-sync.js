@@ -366,7 +366,8 @@
         } else if (recognized) {
           chipText = sparseLyric ? ('识别成功 · 仅 ' + lyricLines + ' 句') : ('识别成功' + (lyricLines ? ' · ' + lyricLines + ' 句' : ''));
           chipClass = 'ok';
-          chipTip = sparseLyric ? '识别成功，但歌词句数偏少，可能为纯音乐或识别不完整' : '歌词识别成功';
+          clickable = true;
+          chipTip = (sparseLyric ? '识别成功，但歌词句数偏少，可能为纯音乐或识别不完整' : '歌词识别成功') + '（点击编辑已识别歌词）';
         } else if (recogErr) {
           chipText = '识别失败 · 查看原因';
           chipClass = 'err';
@@ -870,7 +871,12 @@
     else if (act === 'howto') openConnectHelp();
     else if (act === 'nofilehint') openNoFileHelp();
     else if (act === 'recogerr') openRecogErrorHelp();
-    else if (act === 'chip-recognize') { if (currentRecogError()) openRecogErrorHelp(); }
+    else if (act === 'chip-recognize') {
+      if (currentRecogError()) openRecogErrorHelp();
+      else if (state.binding && state.binding.timelineReady && window.YinshuLyricsReview) {
+        window.YinshuLyricsReview.open({ projectId: state.binding.projectId || '', all: true });
+      }
+    }
   });
 
   document.addEventListener('change', e => {
@@ -1273,6 +1279,7 @@
   }, 1500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh({ silent: true }); });
 
+  window.addEventListener('yinshu:lyrics-updated', () => { refresh({ silent: true }); });
   window.TrackSync = {
     refresh,
     onLiveState,

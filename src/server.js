@@ -8093,7 +8093,9 @@ async function handle(req, res, settings) {
     const project = projectId ? projects.load(projectId) : null;
     if (!project) return json(res, 404, { ok: false, error: '请选择已识别的歌曲工程，或先让现场同步到当前歌曲' });
     const timeline = project.timeline || {};
-    const review = analyzeTimeline(timeline, { threshold: Number(url.searchParams.get('threshold')) || undefined });
+    const rawThreshold = url.searchParams.get('threshold');
+    const parsedThreshold = rawThreshold === null || rawThreshold === '' ? undefined : Number(rawThreshold);
+    const review = analyzeTimeline(timeline, { threshold: Number.isFinite(parsedThreshold) ? parsedThreshold : undefined });
     return json(res, 200, {
       ok: true, projectId: project.id, name: project.name || '', audioId: project.audioId || '',
       durationMs: Number(timeline.durationMs) || 0, review,
