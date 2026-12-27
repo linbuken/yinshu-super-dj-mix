@@ -64,13 +64,26 @@ button{cursor:pointer;}
 @keyframes cloudSvcPulse{0%,100%{opacity:.35;}50%{opacity:1;}}
 
 /* 首页大屏常见开关（与大屏控制面板双向同步） */
-.homeStageSwitches{display:contents;}
+.homeStageSwitches{display:flex;align-items:center;flex-wrap:wrap;gap:3px;flex:0 1 auto;min-width:0;max-width:100%;}
 .homeStageSwitches .hssLabel{font-size:11.5px;color:var(--muted);margin-right:2px;white-space:nowrap;}
-.homeStageSwitches button{min-height:28px;padding:4px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:11.5px;line-height:1.4;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,background .16s ease,color .16s ease,filter .16s ease;}
-.homeStageSwitches button:hover{filter:brightness(1.1);border-color:rgba(148,163,184,.55);}
-.homeStageSwitches button:focus-visible{outline:2px solid var(--accent-soft);outline-offset:2px;}
-.homeStageSwitches button.on{color:var(--green);border-color:rgba(52,211,153,.48);background:rgba(52,211,153,.12);font-weight:600;}
+.homeStageSwitches button,#btnLiveModeTag{min-height:28px;padding:4px 6px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:11.5px;line-height:1.4;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,background .16s ease,color .16s ease,filter .16s ease;}
+.homeStageSwitches button:hover,#btnLiveModeTag:hover{filter:brightness(1.1);border-color:rgba(148,163,184,.55);}
+.homeStageSwitches button:focus-visible,#btnLiveModeTag:focus-visible{outline:2px solid var(--accent-soft);outline-offset:2px;}
+.homeStageSwitches button.on,#btnLiveModeTag.on{color:var(--green);border-color:rgba(52,211,153,.48);background:rgba(52,211,153,.12);font-weight:600;}
 .homeStageSwitches button[disabled]{opacity:.55;cursor:wait;}
+
+/* 顶栏：开播方案下拉 */
+.topSchemePicker{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:2px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);font-size:12px;line-height:1.4;white-space:nowrap;}
+.topSchemePicker > span{color:var(--muted);font-size:11.5px;}
+.topSchemePicker select{border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:12px;max-width:150px;cursor:pointer;}
+.topSchemePicker select:disabled{opacity:.6;cursor:default;}
+
+/* 现场预览顶部：防卡顿 + 其他快捷操作 */
+.previewPanelHead .ecoBtn,.previewPanelHead .previewQuickBtn{min-height:28px;padding:4px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--text);font-size:11.5px;line-height:1.4;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,filter .16s ease,background .16s ease,color .16s ease;}
+.previewPanelHead .ecoBtn:hover,.previewPanelHead .previewQuickBtn:hover{filter:brightness(1.1);border-color:rgba(148,163,184,.55);}
+.previewPanelHead .ecoBtn.on{color:var(--green);border-color:rgba(52,211,153,.48);background:rgba(52,211,153,.12);font-weight:600;}
+.previewPanelHead .check{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);white-space:nowrap;}
+.previewPanelHead .check input{accent-color:var(--accent);}
 
 .actionBar{display:flex;align-items:center;gap:8px;padding:14px 0;flex-wrap:wrap;}
 .actionBar button{min-height:36px;padding:7px 13px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);color:var(--text);}

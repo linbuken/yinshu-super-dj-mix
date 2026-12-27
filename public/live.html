@@ -7,12 +7,12 @@
 <title>音术 Super DJ Mix · 现场首页</title>
 <link rel="icon" type="image/png" href="/brand/favicon.png?v=20261222a" />
 <link rel="stylesheet" href="/fonts/fonts.css" />
-<link rel="stylesheet" href="/home.css?v=20261231l" />
+<link rel="stylesheet" href="/home.css?v=20261231r" />
 <link rel="stylesheet" href="/theme.css?v=20261219a" />
 <link rel="stylesheet" href="/track-sync.css?v=20261224d" />
 <link rel="stylesheet" href="/guide-tour.css?v=20261224b" />
 <script src="/ui.js?v=20261226a" defer></script>
-  <link rel="stylesheet" href="/ui-refresh.css?v=20261227b" />
+  <link rel="stylesheet" href="/ui-refresh.css?v=20261227c" />
 <link rel="stylesheet" href="/live-tools.css?v=20261231d" />
 <link rel="stylesheet" href="/perf-tier.css?v=20261226a" />
 </head>
@@ -82,6 +82,11 @@
       <button type="button" class="lessonBtn" data-action="lesson">连接教学</button>
       <span class="cloudSvcStatus" id="cloudSvcStatus" role="button" tabindex="0" data-state="checking" title="正在检测云服务状态"><i class="cloudSvcDot" aria-hidden="true"></i><span class="cloudSvcLabel">云服务：检测中…</span></span>
       <span class="aiState" id="aiStateBadge" data-state="on" title="AI 自动识别已开启"><i class="aiStateDot" aria-hidden="true"></i><span class="aiStateLabel">AI 识别：已开启</span></span>
+      <button type="button" class="lessonBtn" id="btnActionSummary" title="打开演出总结与保存方案">演出总结</button>
+      <label class="topSchemePicker" title="切换已保存的开播方案">
+        <span>开播方案</span>
+        <select id="topSchemeSelect" aria-label="开播方案切换"><option value="">加载中…</option></select>
+      </label>
 
       <div class="statusStrip statusStripCompact topBandStatus" id="trackSyncSlot">
       <span id="statusConn">未连接</span>
@@ -90,16 +95,6 @@
       <span id="deckInfo" hidden></span>
       <span id="followState" hidden></span>
       <span hidden><b>剩余积分: <em id="homeCredits2">--</em> 积分</b></span>
-      </div>
-      <div class="brightness">
-        <span class="label">背景亮度</span>
-        <input id="brightness" type="range" min="20" max="100" value="100" />
-        <b id="brightnessVal">100%</b>
-        <button class="mini selected" data-bright="100" type="button">100%</button>
-        <button class="mini" data-bright="65" type="button">65%</button>
-        <button class="mini" data-bright="30" type="button">30%</button>
-        <button type="button" class="tag gold" id="tag30Entry" title="打开顶部滚条设置">滚条·扫码</button>
-        <button type="button" class="tag purple" id="btnLiveModeTag">直播模式 · 已开</button>
       </div>
       <div class="homeStageSwitches" id="homeStageSwitches" role="group" aria-label="大屏常见开关">
         <span class="hssLabel">大屏开关</span>
@@ -111,17 +106,14 @@
         <button type="button" data-home-stage-switch="ticker" aria-pressed="true" title="顶部跑马灯：开启 / 关闭">跑马灯 · 开</button>
         <button type="button" data-home-stage-switch="dj" aria-pressed="false" title="DJ 形象卡片：显示 / 隐藏">DJ 形象 · 关</button>
       </div>
-      </section>
-
-    <section class="actionBar">
+      <div class="brightness">
+        <span class="label">背景亮度</span>
+        <input id="brightness" type="range" min="20" max="100" value="100" />
+        <b id="brightnessVal">100%</b>
+      </div>
+      <button type="button" id="btnLiveModeTag" class="on" aria-pressed="true" title="打开直播模式设置">直播模式 · 已开</button>
       <input id="welcomeInput" type="hidden" maxlength="280" value="欢迎来到我的现场" aria-label="暖场文案" />
-      <button type="button" data-action="mp4">让屏放 MP4</button>
-      <button type="button" id="btnBlackout">黑场</button>
-      <label class="check"><input id="actionAutoFollow" type="checkbox" checked /> 自动跟随大屏（已识别）</label>
-      <label class="check"><input id="actionAutoRecognize" type="checkbox" checked /> 自动识别（扣积分）</label>
-      <label class="check"><input id="smartCorrect" type="checkbox" checked /> 智能歌词校正</label>
-      <button type="button" id="btnActionSummary">演出总结</button>
-    </section>
+      </section>
 
 
     <div class="trackSyncSlotBody" data-track-sync-mount></div>
@@ -835,6 +827,11 @@
         <div class="panelHead previewPanelHead" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <h2 style="margin:0;">现场预览</h2>
           <button type="button" id="btnEco" class="ecoBtn" title="防卡顿：只在现场预览保留歌词同步，大屏保持完整画面">防卡顿 · 关</button>
+          <button type="button" class="previewQuickBtn" data-action="mp4">让屏放 MP4</button>
+          <button type="button" class="previewQuickBtn" id="btnBlackout">黑场</button>
+          <label class="check"><input id="actionAutoFollow" type="checkbox" checked /> 自动跟随大屏（已识别）</label>
+          <label class="check"><input id="actionAutoRecognize" type="checkbox" checked /> 自动识别（扣积分）</label>
+          <label class="check"><input id="smartCorrect" type="checkbox" checked /> 智能歌词校正</label>
         </div>
 
         <div class="livePreview" id="livePreview">
@@ -1201,14 +1198,14 @@
 <script src="/perf-guard.js?v=20261229b"></script>
 <script src="/log-export.js?v=20261227b"></script>
 <script src="/fx-derived-presets.js?v=20261226b"></script>
-<script src="/home.js?v=20261227c"></script>
+<script src="/home.js?v=20261227d"></script>
 <script src="/live-health-center.js?v=20261226a"></script>
 <script src="/lyrics-review.js?v=20261231d"></script>
 <script src="/control-center.js?v=20261231d"></script>
 <script src="/updater-ui.js?v=20261226a"></script>
 <script src="/interact-gifts.js?v=20261226a"></script>
 <script src="/track-sync.js?v=20261227a"></script>
-<script src="/guide-tour.js?v=20261224b"></script>
+<script src="/guide-tour.js?v=20261227a"></script>
 <script src="/brand.js?v=20261222a"></script>
 </body>
 </html>

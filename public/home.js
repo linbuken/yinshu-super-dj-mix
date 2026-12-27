@@ -6222,7 +6222,12 @@ function syncStreamPanelControls() {
     $('btnStreamToggle').textContent = s.streamOn ? '关闭直播模式' : '开启直播模式';
   }
   if ($('streamState')) $('streamState').textContent = s.streamOn ? ('直播模式运行中 · ' + (STREAM_FX_NAMES[s.streamFx] || '上下接力')) : '直播模式已关闭';
-  if ($('btnLiveModeTag')) $('btnLiveModeTag').textContent = s.streamOn ? '直播模式 · 已开' : '直播模式 · 已关';
+  if ($('btnLiveModeTag')) {
+    const liveBtn = $('btnLiveModeTag');
+    liveBtn.textContent = s.streamOn ? '直播模式 · 已开' : '直播模式 · 已关';
+    liveBtn.classList.toggle('on', !!s.streamOn);
+    liveBtn.setAttribute('aria-pressed', s.streamOn ? 'true' : 'false');
+  }
   document.querySelectorAll('#streamCards button').forEach(x => x.classList.toggle('active', x.dataset.streamFx === s.streamFx));
   document.querySelectorAll('#streamBg button').forEach(x => x.classList.toggle('active', x.dataset.bg === s.streamBg));
   const ed = $('streamBoxEditor');
@@ -8490,6 +8495,7 @@ async function saveCurrentScheme() {
       }
     } catch {}
     closeSchemeSaveModal();
+    try { await loadTopSchemeSelect(); } catch {}
     const summaryMsg = $('summaryMsg');
     if (summaryMsg && $('summaryModal') && !$('summaryModal').hidden) summaryMsg.textContent = '方案已保存到本机：' + name;
     toast('方案已保存到本机：' + name);
@@ -8565,6 +8571,49 @@ async function openSchemeApplyPicker() {
     hint: '选择一个已保存的方案应用到当前演出（将恢复歌词样式、大屏画面、素材队列与互动配置）'
   });
 }
+let topSchemeBusy = false;
+
+/** 顶栏「开播方案」下拉：读取本机方案并切换当前选中方案 */
+async function loadTopSchemeSelect() {
+  const sel = $('topSchemeSelect');
+  if (!sel) return;
+  try {
+    const r = await api('/api/schemes');
+    const list = r && r.ok !== false && Array.isArray(r.schemes) ? r.schemes : [];
+    if (!list.length) {
+      sel.innerHTML = '<option value="">暂无方案</option>';
+      sel.disabled = true;
+      sel.value = '';
+      return;
+    }
+    const prev = sel.value;
+    sel.disabled = false;
+    sel.innerHTML = '<option value="">选择开播方案…</option>' + list.map(sc =>
+      '<option value="' + escHtml(sc.id) + '">' + escHtml(sc.name || '未命名方案') + '</option>'
+    ).join('');
+    const active = r.activeId && list.some(sc => sc.id === r.activeId) ? r.activeId : '';
+    sel.value = (prev && list.some(sc => sc.id === prev)) ? prev : active;
+  } catch (e) {
+    sel.innerHTML = '<option value="">方案读取失败</option>';
+    sel.disabled = true;
+  }
+}
+
+async function applyTopSchemeFromSelect() {
+  const sel = $('topSchemeSelect');
+  if (!sel) return;
+  const id = sel.value;
+  if (!id || topSchemeBusy) return;
+  topSchemeBusy = true;
+  try {
+    await applySchemeById(id);
+  } catch (e) {
+    topSchemeBusy = false;
+    toast('切换开播方案失败：' + (e.message || '网络异常'));
+    try { await loadTopSchemeSelect(); } catch {}
+  }
+}
+
 async function applySchemeFromPrompt() {
   const sel = $('schemePromptSelect');
   const id = sel && sel.value;
@@ -8722,6 +8771,8 @@ function initSchemeFeature() {
   if ($('schemePromptSkip')) $('schemePromptSkip').addEventListener('click', closeSchemePrompt);
   if ($('schemePromptApply')) $('schemePromptApply').addEventListener('click', applySchemeFromPrompt);
   if ($('schemePromptModal')) $('schemePromptModal').addEventListener('click', e => { if (e.target === $('schemePromptModal')) closeSchemePrompt(); });
+  if ($('topSchemeSelect')) $('topSchemeSelect').addEventListener('change', applyTopSchemeFromSelect);
+  loadTopSchemeSelect();
   if ($('djNotifyBar')) $('djNotifyBar').addEventListener('click', () => { clearTimeout(__djNotifyTimer); __djNotifyCurrent = null; nextDjNotify(); });
   setTimeout(() => { promptSchemeOnStartup().catch(() => {}); }, 700);
 }
