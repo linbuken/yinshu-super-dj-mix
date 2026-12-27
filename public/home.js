@@ -343,6 +343,8 @@ function fmtCloudTime(ms) {
 
 function renderCloudStatus(st) {
   cloudStatusCache = st || null;
+  /* 顶部云服务状态徽标跟随账号状态即时刷新（探测结果由 refreshCloudServiceStatus 更新） */
+  try { renderCloudServiceBadge(st); } catch (e) {}
   const modeEl = $('accMode'), idEl = $('accIdentity'), syncEl = $('accSync'), box = $('accountCloudBox');
   if (!modeEl || !box) return;
   if (!st || st.mode !== 'cloud') {
@@ -384,11 +386,91 @@ async function refreshCloudStatus(refresh) {
     const r = await api('/api/cloud/status' + (refresh ? '?refresh=1' : ''));
     if (!r.ok) throw new Error(r.error || '云端状态读取失败');
     renderCloudStatus(r.cloud);
+    if (refresh && r.cloud) renderCloudServiceBadge(r.cloud);
     if (r.cloud && r.cloud.account) syncCredits(r.cloud.account);
   } catch (e) {
     const box = $('accountCloudBox');
     if (box) box.innerHTML = `<div class="cloudHint">云端状态读取失败：${esc(e.message || '网络异常')}</div>`;
   }
+}
+
+/* ---------- 首页顶部：云服务状态徽标 ---------- */
+let cloudServiceProbeTimer = null;
+let cloudServiceProbeBusy = false;
+function renderCloudServiceBadge(st, errMsg, probed) {
+  const el = $('cloudSvcStatus');
+  if (!el) return;
+  const dot = el.querySelector('.cloudSvcDot');
+  const label = el.querySelector('.cloudSvcLabel');
+  let state = 'checking';
+  let text = '云服务：检测中…';
+  let title = '正在检测云服务连接状态';
+  const mode = st && st.mode ? String(st.mode) : '';
+  const connected = st && typeof st.connected === 'boolean' ? st.connected : null;
+  const loggedIn = !!(st && st.loggedIn);
+  const acc = (st && st.account) || {};
+  const who = loggedIn ? (acc.nickname || acc.username || '云端会员') : '';
+  if (errMsg) {
+    state = 'offline'; text = '云服务：离线'; title = '云服务状态读取失败：' + errMsg;
+  } else if (st && mode && mode !== 'cloud') {
+    state = 'local'; text = '云服务：本地模式'; title = '当前为本地工作室模式，未启用云端服务';
+  } else if (connected === false) {
+    state = 'offline'; text = '云服务：离线';
+    title = '云服务暂时无法连接' + (st && st.error ? '：' + st.error : '') + ' · 点击打开账号面板';
+  } else if (connected === true) {
+    if (loggedIn) {
+      state = 'ok'; text = '云服务：在线';
+      title = '云服务连接正常' + (who ? ' · 已登录：' + who : '') + ' · 点击查看账号';
+    } else {
+      state = 'warn'; text = '云服务：在线 · 未登录';
+      title = '云服务连接正常，但尚未登录云端账号 · 点击登录';
+    }
+  } else if (!probed) {
+    // 未带探测结果的本地缓存状态：不覆盖已探测到的在线/离线结果，仅在初始或已离线时兜底
+    if (el.dataset.state && el.dataset.state !== 'checking' && el.dataset.state !== 'offline') return;
+    if (loggedIn) { state = 'ok'; text = '云服务：在线'; title = '云服务已登录：' + (who || '云端会员') + ' · 点击查看账号'; }
+    else { state = 'warn'; text = '云服务：在线 · 未登录'; title = '尚未登录云端账号 · 点击登录'; }
+  }
+  el.dataset.state = state;
+  el.title = title;
+  el.setAttribute('aria-label', text + '，' + title);
+  if (label) label.textContent = text;
+  if (dot) dot.style.background = '';
+}
+
+async function refreshCloudServiceStatus(probe) {
+  const el = $('cloudSvcStatus');
+  if (!el) return;
+  if (cloudServiceProbeBusy) return;
+  cloudServiceProbeBusy = true;
+  try {
+    const r = await api('/api/cloud/status' + (probe ? '?refresh=1' : ''));
+    if (!r || !r.ok) throw new Error((r && r.error) || '云端状态读取失败');
+    renderCloudServiceBadge(r.cloud, '', true);
+  } catch (e) {
+    renderCloudServiceBadge(null, (e && e.message) || '网络异常', true);
+  } finally {
+    cloudServiceProbeBusy = false;
+  }
+}
+
+function initCloudServiceStatus() {
+  const el = $('cloudSvcStatus');
+  if (!el) return;
+  const openPanel = () => { try { openAccountModal(); } catch (e) {} };
+  el.addEventListener('click', openPanel);
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPanel(); }
+  });
+  refreshCloudServiceStatus(true);
+  if (!cloudServiceProbeTimer) {
+    cloudServiceProbeTimer = setInterval(() => {
+      if (!document.hidden) refreshCloudServiceStatus(true);
+    }, 60000);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshCloudServiceStatus(true);
+  });
 }
 
 async function cloudLogin() {
@@ -7770,6 +7852,7 @@ if (styleState && styleState.glyph === 'tc') {
 }
 
 loadMaterials();
+try { initCloudServiceStatus(); } catch {}
 refreshLive();
 setTimeout(() => { try { applyEcoPreviewVideo(); } catch {} }, 1500);
 loadQr();
