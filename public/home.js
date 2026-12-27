@@ -2269,6 +2269,7 @@ function refreshActionToggles() {
   paintActionToggle($('btnToggleGift'), g);
   paintActionToggle($('btnToggleSong'), sg);
   paintActionToggle($('btnToggleTicker'), !(styleState && styleState.l3Enable === false));
+  try { paintHomeStageSwitches(); } catch {}
 }
 
 async function loadActionPricing() {
@@ -2297,24 +2298,32 @@ async function saveActionEnabled(patch) {
   return actionPricing;
 }
 
+let actionToggleBusy = false;
+
 /** 置反：开启礼物 */
 async function toggleGiftOn() {
-  const cur = actionPricing.enabled ? actionPricing.enabled.gift !== false : true;
+  if (actionToggleBusy) return;
+  actionToggleBusy = true;
   try {
+    const cur = actionPricing.enabled ? actionPricing.enabled.gift !== false : true;
     const p = await saveActionEnabled({ gift: !cur });
     toast(!cur ? '礼物已开启：观众可在小程序送礼' : '礼物已关闭：观众端不再显示礼物');
     return p;
   } catch (e) { toast('切换礼物失败：' + (e.message || '网络异常')); }
+  finally { actionToggleBusy = false; paintHomeStageSwitches(); }
 }
 
 /** 置反：开启点歌 */
 async function toggleSongOn() {
-  const cur = actionPricing.enabled ? actionPricing.enabled.song !== false : true;
+  if (actionToggleBusy) return;
+  actionToggleBusy = true;
   try {
+    const cur = actionPricing.enabled ? actionPricing.enabled.song !== false : true;
     const p = await saveActionEnabled({ song: !cur });
     toast(!cur ? '点歌已开启：观众可在小程序点歌' : '点歌已关闭：观众端不能再点歌');
     return p;
   } catch (e) { toast('切换点歌失败：' + (e.message || '网络异常')); }
+  finally { actionToggleBusy = false; paintHomeStageSwitches(); }
 }
 
 /** 置反：顶部跑马灯 */
@@ -2335,6 +2344,183 @@ document.addEventListener('click', ev => {
   if (kind === 'gift') toggleGiftOn();
   else if (kind === 'song') toggleSongOn();
   else if (kind === 'ticker') toggleTickerOn();
+});
+
+/* ---------- 首页“大屏开关”快捷栏：与大屏控制面板双向同步 ---------- */
+const HOME_STAGE_SWITCH_LABELS = { warm: '暖场', bless: '祝福', album: '相册', gift: '礼物', song: '点歌', ticker: '跑马灯', dj: 'DJ 形象' };
+let homeStageBusy = false;
+let homeDjProfileCache = null;
+
+function setHomeStageSwitch(kind, on) {
+  const btn = document.querySelector('[data-home-stage-switch="' + kind + '"]');
+  if (!btn) return;
+  const label = HOME_STAGE_SWITCH_LABELS[kind] || kind;
+  btn.textContent = label + ' · ' + (on ? '开' : '关');
+  btn.classList.toggle('on', !!on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+function paintHomeStageSwitches() {
+  const w = screenState && screenState.welcome;
+  const b = screenState && screenState.blessing;
+  const en = (actionPricing && actionPricing.enabled) || { gift: true, song: true };
+  setHomeStageSwitch('warm', !!(w && w.show));
+  setHomeStageSwitch('bless', !!(b && b.show && b.mode !== 'album'));
+  setHomeStageSwitch('album', !!(b && b.show && b.mode === 'album'));
+  setHomeStageSwitch('gift', en.gift !== false);
+  setHomeStageSwitch('song', en.song !== false);
+  let tickerOn = true;
+  try { tickerOn = !(styleState && styleState.l3Enable === false); } catch {}
+  setHomeStageSwitch('ticker', tickerOn);
+  setHomeStageSwitch('dj', !!(screenState && screenState.djShow));
+}
+window.paintHomeStageSwitches = paintHomeStageSwitches;
+
+async function refreshHomeStageState() {
+  try {
+    const r = await api('/api/screen');
+    if (r && r.ok && r.screen) applyScreenState(r.screen);
+  } catch {}
+  return screenState || {};
+}
+
+function homeWelcomeSettingsForToggle() {
+  const cur = screenState && screenState.welcome;
+  if (cur && cur.settings && (cur.settings.text || cur.text)) return Object.assign({}, cur.settings, { text: cur.settings.text || cur.text });
+  try {
+    const raw = JSON.parse(localStorage.getItem('lyriclab.welcome.settings.v1') || 'null');
+    if (raw && typeof raw === 'object' && String(raw.text || '').trim()) return raw;
+  } catch {}
+  return { text: (cur && cur.text) || '欢迎来到我的现场', font: 'PingFang SC', size: 88, color: '#ffd576', motion: 'still', duration: 0, interval: 30, y: 50, displayMode: 'legacy', segmentSeconds: 10 };
+}
+
+async function toggleHomeStageWarm() {
+  if (homeStageBusy) return;
+  homeStageBusy = true;
+  try {
+    const s = await refreshHomeStageState();
+    const cur = s && s.welcome;
+    if (cur && cur.show) {
+      const res = await postScreen({ welcome: { show: false } });
+      if (res) {
+        applyScreenState(res); syncStageWelcome(); updateScreenChips();
+        toast('暖场已关闭');
+      }
+    } else {
+      const st = homeWelcomeSettingsForToggle();
+      const res = await postScreen({ welcome: { show: true, text: String(st.text || '欢迎来到我的现场'), settings: st, startedAt: Date.now(), repeat: false } });
+      if (res) {
+        applyScreenState(res); syncStageWelcome(); updateScreenChips();
+        toast('暖场已开启');
+      }
+    }
+  } finally { homeStageBusy = false; paintHomeStageSwitches(); }
+}
+
+async function toggleHomeStageBless() {
+  if (homeStageBusy) return;
+  homeStageBusy = true;
+  try {
+    const s = await refreshHomeStageState();
+    const b = s && s.blessing;
+    if (b && b.show) {
+      const res = await postScreen({ blessing: { action: 'hide' } });
+      if (res) {
+        applyScreenState(res); syncStageBlessing(); updateScreenChips();
+        toast('祝福已关闭');
+      }
+    } else {
+      const customText = String((b && (b.text || (b.settings && b.settings.text))) || '').trim();
+      const hasPhotos = !!(b && Array.isArray(b.photos) && b.photos.length);
+      let res = null;
+      if (customText) {
+        res = await postScreen({ blessing: { action: 'show-custom', mode: 'custom', text: customText, settings: (b && b.settings) || undefined, photos: (b && b.photos) || [], photoSettings: (b && b.photoSettings) || undefined, startedAt: Date.now() } });
+      } else if (hasPhotos) {
+        res = await postScreen({ blessing: { action: 'show-album', mode: 'album', photos: b.photos, photoSettings: (b && b.photoSettings) || undefined, settings: (b && b.settings) || undefined, startedAt: Date.now() } });
+      } else {
+        toast('请先在「大屏互动 → 大屏与祝福 / 祝福相册」设置祝福内容或照片');
+        return;
+      }
+      if (res) {
+        applyScreenState(res); syncStageBlessing(); updateScreenChips();
+        toast('祝福已开启');
+      }
+    }
+  } finally { homeStageBusy = false; paintHomeStageSwitches(); }
+}
+
+async function toggleHomeStageAlbum() {
+  if (homeStageBusy) return;
+  homeStageBusy = true;
+  try {
+    const s = await refreshHomeStageState();
+    const b = s && s.blessing;
+    let res = null;
+    if (b && b.show && b.mode === 'album') {
+      res = await postScreen({ blessing: { action: 'hide' } });
+      if (res) {
+        applyScreenState(res); syncStageBlessing(); updateScreenChips();
+        toast('相册已关闭');
+      }
+    } else if (b && Array.isArray(b.photos) && b.photos.length) {
+      res = await postScreen({ blessing: { action: 'show-album', mode: 'album', photos: b.photos, photoSettings: (b && b.photoSettings) || undefined, settings: (b && b.settings) || undefined, startedAt: Date.now() } });
+      if (res) {
+        applyScreenState(res); syncStageBlessing(); updateScreenChips();
+        toast('相册已开启');
+      }
+    } else {
+      toast('请先在「大屏互动 → 祝福相册」添加照片');
+    }
+  } finally { homeStageBusy = false; paintHomeStageSwitches(); }
+}
+
+async function loadHomeDjProfile() {
+  if (homeDjProfileCache) return homeDjProfileCache;
+  try {
+    const r = await fetch('/api/dj-profile', { cache: 'no-store' }).then(x => x.json());
+    if (r && r.ok && r.profile && r.profile.name) homeDjProfileCache = r.profile;
+  } catch {}
+  return homeDjProfileCache;
+}
+
+async function toggleHomeStageDj() {
+  if (homeStageBusy) return;
+  homeStageBusy = true;
+  try {
+    const s = await refreshHomeStageState();
+    const cur = !!(s && s.djShow);
+    if (cur) {
+      const res = await postScreen({ djShow: false });
+      if (res) {
+        applyScreenState(res); syncStage({ type: 'dj-show', on: false });
+        toast('DJ 形象已关闭');
+      }
+    } else {
+      const prof = await loadHomeDjProfile();
+      if (!prof) {
+        toast('请先在「DJ 形象」页面保存形象资料，再开启大屏展示');
+        return;
+      }
+      const res = await postScreen({ djShow: true });
+      if (res) {
+        applyScreenState(res); syncStage({ type: 'dj-show', on: true });
+        toast('DJ 形象已开启');
+      }
+    }
+  } finally { homeStageBusy = false; paintHomeStageSwitches(); }
+}
+
+document.addEventListener('click', ev => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('[data-home-stage-switch]') : null;
+  if (!btn) return;
+  const kind = btn.getAttribute('data-home-stage-switch');
+  if (kind === 'warm') return toggleHomeStageWarm();
+  if (kind === 'bless') return toggleHomeStageBless();
+  if (kind === 'album') return toggleHomeStageAlbum();
+  if (kind === 'gift') return toggleGiftOn();
+  if (kind === 'song') return toggleSongOn();
+  if (kind === 'ticker') return toggleTickerOn();
+  if (kind === 'dj') return toggleHomeStageDj();
 });
 
 function showHomeMain() {
@@ -4380,6 +4566,7 @@ function applyScreenState(raw, opts) {
   }
   updateScreenChips();
   try { syncHomeDynamicsFromScreen(screenState); } catch {}
+  try { paintHomeStageSwitches(); } catch {}
 }
 
 function setInteractTab(name) {
