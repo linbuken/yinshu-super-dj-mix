@@ -404,6 +404,14 @@
       if (afBox) afBox.checked = state.autoFollow;
       const arBox = document.getElementById('actionAutoRecognize');
       if (arBox) { arBox.checked = state.autoRecognize; arBox.disabled = !state.autoFollow; }
+      const aiBadge = document.getElementById('aiStateBadge');
+      if (aiBadge) {
+        const on = !!state.autoRecognize;
+        aiBadge.dataset.state = on ? 'on' : 'off';
+        const lab = aiBadge.querySelector('.aiStateLabel');
+        if (lab) lab.textContent = on ? 'AI 识别：已开启' : 'AI 识别：已关闭';
+        aiBadge.title = on ? 'AI 自动识别已开启（切歌后自动识别并上屏）' : 'AI 自动识别已关闭';
+      }
       try { renderWriteTargets(); } catch {}
 
       // tsFoot 已移除：msg / useLive 元素不再存在，无需更新
