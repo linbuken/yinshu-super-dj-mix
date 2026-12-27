@@ -9,6 +9,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 function parseArgs(argv) {
   const out = {
@@ -87,6 +88,88 @@ async function requestJson(url, options, label) {
   return json;
 }
 
+async function abortUpload(cfg, uploadId) {
+  if (!uploadId) return;
+  try {
+    await requestJson(cfg.base + '/admin/user/yinshu/release/uploadAbort?aid=' + encodeURIComponent(cfg.aid), {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + cfg.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upload_id: uploadId }),
+    }, '取消上传');
+  } catch (e) {
+    // 清理失败不覆盖原始上传错误
+  }
+}
+
+async function uploadCosFile(cfg, filePath, stat, fileName, initData, auth) {
+  const uploadId = initData.upload_id;
+  const partSize = Number(initData.part_size) || 0;
+  const total = Number(initData.total_parts) || 0;
+  const urls = Array.isArray(initData.upload_urls)
+    ? initData.upload_urls.slice().sort((a, b) => Number(a.part_number) - Number(b.part_number))
+    : [];
+  if (!uploadId || partSize <= 0 || total <= 0 || urls.length !== total) {
+    throw new Error('COS 直传初始化响应不完整（缺少 upload_id / part_size / upload_urls）');
+  }
+  const fd = fs.openSync(filePath, 'r');
+  const hash = crypto.createHash('sha512');
+  const parts = [];
+  try {
+    for (const item of urls) {
+      const n = Number(item.part_number);
+      if (!n || !item.url) throw new Error('预签名分片地址无效');
+      const offset = (n - 1) * partSize;
+      const len = Math.min(partSize, stat.size - offset);
+      if (len <= 0) throw new Error(`分片 ${n} 范围无效`);
+      const buf = Buffer.allocUnsafe(len);
+      let readTotal = 0;
+      while (readTotal < len) {
+        const read = fs.readSync(fd, buf, readTotal, len - readTotal, offset + readTotal);
+        if (read <= 0) throw new Error(`读取安装包分片 ${n} 失败`);
+        readTotal += read;
+      }
+      hash.update(buf);
+      let res;
+      try {
+        res = await fetch(item.url, { method: 'PUT', body: buf, signal: AbortSignal.timeout(600000) });
+      } catch (e) {
+        throw new Error(`分片 ${n} 直传 COS 失败：` + (e && e.message || e));
+      }
+      if (!res.ok) {
+        let detail = '';
+        try {
+          detail = String(await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+        } catch (e) {}
+        throw new Error(`分片 ${n} 直传 COS 失败（HTTP ${res.status}）` + (detail ? '：' + detail : ''));
+      }
+      const etag = res.headers.get('etag') || res.headers.get('ETag');
+      if (!etag) throw new Error(`分片 ${n} 响应缺少 ETag，请检查 COS 响应与桶配置`);
+      parts.push({ part_number: n, etag: etag.trim() });
+      const pct = Math.round((Math.min(stat.size, offset + len) / stat.size) * 100);
+      if (parts.length === total || pct % 10 === 0 || total <= 10) {
+        process.stdout.write(`  直传 COS ${fileName}: ${pct}% (${fmtBytes(Math.min(stat.size, offset + len))}/${fmtBytes(stat.size)})\n`);
+      }
+    }
+  } catch (e) {
+    await abortUpload(cfg, uploadId);
+    throw e;
+  } finally {
+    fs.closeSync(fd);
+  }
+  const sha512 = hash.digest('base64');
+  try {
+    const done = await requestJson(cfg.base + '/admin/user/yinshu/release/uploadComplete?aid=' + encodeURIComponent(cfg.aid), {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upload_id: uploadId, parts, size: stat.size, sha512 }),
+    }, '完成 COS 分片合并与校验');
+    return done.data;
+  } catch (e) {
+    await abortUpload(cfg, uploadId);
+    throw e;
+  }
+}
+
 async function uploadFile(cfg, filePath, fileType) {
   if (!fs.existsSync(filePath)) throw new Error('文件不存在：' + filePath);
   const stat = fs.statSync(filePath);
@@ -96,8 +179,11 @@ async function uploadFile(cfg, filePath, fileType) {
   const init = await requestJson(cfg.base + '/admin/user/yinshu/release/uploadInit' + q, {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ file_name: fileName, file_type: fileType, size: stat.size, platform: cfg.platform }),
+    body: JSON.stringify({ file_name: fileName, file_type: fileType, size: stat.size, platform: cfg.platform, version: cfg.version || '' }),
   }, '初始化上传');
+  if (init.data.storage === 'cos') {
+    return await uploadCosFile(cfg, filePath, stat, fileName, init.data, auth);
+  }
   const uploadId = init.data.upload_id;
   const chunkSize = Number(init.data.chunk_size) || 4 * 1024 * 1024;
   const total = Math.ceil(stat.size / chunkSize);
@@ -106,7 +192,12 @@ async function uploadFile(cfg, filePath, fileType) {
     for (let i = 0; i < total; i++) {
       const size = Math.min(chunkSize, stat.size - i * chunkSize);
       const buf = Buffer.allocUnsafe(size);
-      fs.readSync(fd, buf, 0, size, i * chunkSize);
+      let readTotal = 0;
+      while (readTotal < size) {
+        const read = fs.readSync(fd, buf, readTotal, size - readTotal, i * chunkSize + readTotal);
+        if (read <= 0) throw new Error(`读取安装包分片 ${i} 失败`);
+        readTotal += read;
+      }
       const form = new FormData();
       form.append('upload_id', uploadId);
       form.append('index', String(i));
@@ -194,6 +285,7 @@ async function main() {
       file_url: installer.file_url,
       size: installer.size,
       sha512: installer.sha512,
+      storage: installer.storage || (/^https?:\/\//i.test(String(installer.file_url || '')) ? 'cos' : 'local'),
     },
     blockmap: blockmap ? { file_name: blockmap.file_name, file_url: blockmap.file_url } : null,
   };
